@@ -1,0 +1,1039 @@
+# Smart Coaster Firmware Architecture
+
+This document describes how the Smart Coaster software is built and how it behaves at run time. It covers the
+application, the bootloader, the shared crates and the host update tools.
+
+- **Baseline:** commit `fcaa84b`, application 0.3.1, bootloader 0.4.0.
+- **Related documents:** [REQUIREMENTS.md](REQUIREMENTS.md) says what the system must do.
+  [DESIGN_NOTES.md](DESIGN_NOTES.md) is the original short guide to settings; sections 7.6 and 11 expand on it.
+- **Source of the content:** this describes the code as it is, not as it is planned. It was written by reading the
+  code. Timings marked *calculated* have not been measured on a device.
+
+Paths are relative to the repository root. `APP` means `smartcoaster-application/src` and `BL` means
+`smartcoaster-bootloader/src`.
+
+## Contents
+
+1. [System context](#1-system-context)
+2. [Hardware](#2-hardware)
+3. [Code structure](#3-code-structure)
+4. [Tasks and executors](#4-tasks-and-executors)
+5. [Communication between tasks](#5-communication-between-tasks)
+6. [Memory and stored data](#6-memory-and-stored-data)
+7. [Application behaviour](#7-application-behaviour)
+8. [Bootloader and firmware update](#8-bootloader-and-firmware-update)
+9. [Build and release](#9-build-and-release)
+10. [Common design rules](#10-common-design-rules)
+11. [How to extend the firmware](#11-how-to-extend-the-firmware)
+12. [Known limitations](#12-known-limitations)
+
+## 1. System context
+
+The coaster weighs a drinking vessel, works out how much has been drunk, and shows progress against a target on a
+small display and a ring of LEDs. It works on its own. A computer is only needed to update the firmware.
+
+```mermaid
+flowchart LR
+    user(["User"])
+    dev(["Developer"])
+    subgraph coaster["Smart Coaster"]
+        app["Application"]
+        bl["Bootloader"]
+    end
+    subgraph host["Computer"]
+        web["Web page<br/>(Web Serial + WASM)"]
+        cli["firmware-loader-cli"]
+    end
+    gh["GitHub<br/>releases and Pages"]
+
+    user -- "vessel, encoder, button" --> app
+    app -- "display, LEDs" --> user
+    user -- "hold button at power-on" --> bl
+    web -- "USB serial" --> bl
+    cli -- "USB serial" --> bl
+    gh -- "page and latest firmware" --> web
+    gh -- "firmware and tool downloads" --> cli
+    dev -- "tags a release" --> gh
+    dev -- "debug probe (probe-rs)" --> coaster
+```
+
+Only the bootloader uses USB data. The application does not start the USB peripheral.
+
+## 2. Hardware
+
+The target is PCB revision 1, selected by the `pcb_rev1` feature. The design is in
+[smart-coaster-hw](https://github.com/paulhampson/smart-coaster-hw).
+
+```mermaid
+flowchart LR
+    subgraph mcu["RP2040"]
+        core0["Core 0<br/>(core 1 is unused)"]
+        i2c0["I2C0"]
+        i2c1["I2C1"]
+        pio["PIO0 + DMA_CH0"]
+        gpio["GPIO"]
+        qspi["QSPI flash interface"]
+        usbp["USB (bootloader only)"]
+    end
+    oled["SH1106 OLED<br/>128 x 64"]
+    rtc["DS3231<br/>real-time clock"]
+    leds["12 x WS2812 LEDs"]
+    enc["Rotary encoder<br/>and push button"]
+    hx["HX711 ADC"]
+    cell["Load cell"]
+    flash["16 MB flash"]
+
+    i2c0 --- oled
+    i2c1 --- rtc
+    pio --- leds
+    gpio --- enc
+    gpio --- hx
+    hx --- cell
+    qspi --- flash
+```
+
+| Function | Pins | Peripheral |
+|---|---|---|
+| Display SDA, SCL | 20, 21 | I2C0 |
+| Clock SDA, SCL | 2, 3 | I2C1 |
+| LED data, LED power enable | 18, 15 | PIO0, DMA_CH0 |
+| Load cell clock, data | 16, 17 | GPIO, driven in software |
+| Encoder DT, CLK | 24, 23 | GPIO, pull-up |
+| Push button | 25 | GPIO, pull-up, pressed = low |
+
+Pins are grouped with `assign_resources!` in `APP/main.rs`, so each task owns only the pins it needs. The
+bootloader declares the same display and input pins in `BL/main.rs`; keep the two in step.
+
+## 3. Code structure
+
+### 3.1 Workspace crates
+
+```mermaid
+flowchart TD
+    subgraph device["Runs on the coaster (no_std)"]
+        app["smartcoaster-application"]
+        bl["smartcoaster-bootloader"]
+    end
+    subgraph shared["Shared"]
+        msgs["smartcoaster-messages<br/>update protocol"]
+        utils["smartcoaster-shared-utils<br/>message screen drawing"]
+    end
+    subgraph hostside["Runs on a computer"]
+        core["smartcoaster-host-core<br/>update session logic"]
+        cli["firmware-loader-cli"]
+        web["web-interface<br/>HTML and JavaScript"]
+    end
+    menu["simple-embedded-graphics-menu<br/>(separate repository)"]
+    xtask["xtask<br/>build and flash commands"]
+
+    app --> utils
+    app --> menu
+    bl --> utils
+    bl --> msgs
+    core --> msgs
+    cli --> core
+    web -- "WASM build" --> core
+    xtask -. "builds" .-> device
+    xtask -. "builds" .-> hostside
+```
+
+`smartcoaster-messages` is used at both ends of the USB link, so the device and host cannot disagree about the
+message format if they are built from the same version.
+
+### 3.2 Application modules
+
+| Module | Responsibility |
+|---|---|
+| `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. |
+| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. |
+| `hmi` | Encoder and button input, the display manager and all screens. |
+| `led` | Draws LED animations and sends them to the LED ring. |
+| `weight` | HX711 driver, noise reduction, tare and calibration. |
+| `rtc` | Reads and sets the clock and shares the time. |
+| `storage` | Flash access, settings and the consumption log. |
+
+The arrows show which modules use code from which others.
+
+```mermaid
+flowchart TD
+    application --> hmi
+    application --> drink_monitor
+    application --> led
+    application --> weight
+    application --> storage
+    hmi --> application
+    hmi --> drink_monitor
+    hmi --> rtc
+    hmi --> storage
+    drink_monitor --> application
+    drink_monitor --> hmi
+    drink_monitor --> weight
+    drink_monitor --> rtc
+    drink_monitor --> storage
+    led --> storage
+    weight --> storage
+    storage --> rtc
+```
+
+`application`, `hmi` and `drink_monitor` depend on each other. This is mostly because each owns message types
+that the others use. For example, `MonitoringTargetPeriodOptions` is defined in a settings menu module but is also
+used by the drink monitor and the LEDs. The lower modules (`led`, `weight`, `storage`, `rtc`) do not depend on
+those three.
+
+### 3.3 Key traits
+
+Hardware and storage are reached through traits, which keeps most of the logic independent of the RP2040.
+
+```mermaid
+classDiagram
+    class WeighingSystem {
+        <<trait>>
+        stabilize_measurements()
+        tare()
+        calibrate(mass)
+        get_instantaneous_weight_grams()
+        get_reading()
+    }
+    class AsyncStrainGaugeInterface {
+        <<trait>>
+        initialize()
+        get_next_reading()
+        get_adc_bit_count()
+    }
+    class SettingsAccessor {
+        <<trait>>
+        get_setting(id)
+        save_setting(id, value)
+    }
+    class LedControl {
+        <<trait>>
+        set_mode(mode)
+        set_brightness(value)
+        led_update()
+    }
+    class StorageManager {
+        <<trait>>
+        save_key_value_pair()
+        read_key_value_pair()
+        write_log_data()
+        get_log_items()
+        clear_log_data()
+    }
+    class UiInputHandler {
+        <<trait>>
+        ui_input_handler(input, publisher)
+    }
+    class UiDrawer {
+        <<trait>>
+        draw(display)
+    }
+
+    WeighingSystem <|.. WeightScale : real scale
+    WeighingSystem <|.. WeighingSystemOverChannel : proxy for other tasks
+    AsyncStrainGaugeInterface <|.. Hx711Async
+    WeightScale --> AsyncStrainGaugeInterface
+    WeightScale --> SettingsAccessor
+    WeighingManager --> WeighingSystem
+    ApplicationManager --> WeighingSystem
+    DrinkMonitoring --> WeighingSystem
+    SettingsAccessor <|.. FlashSettingsAccessor
+    LedControl <|.. LedController
+    LedManager --> LedControl
+    LedController --> SettingsAccessor
+    StorageManager <|.. StorageManagerSequentialStorage
+    UiInputHandler <|.. Screen
+    UiDrawer <|.. Screen
+    DisplayManager *-- Screen : one of each
+```
+
+`Screen` stands for the ten screen types, such as `MonitoringScreen` and `SettingMenu`; it is not a type in the
+code. `WeighingSystem` has two implementations: the real scale, and a proxy that sends the same calls over
+channels. Code that uses the scale does not need to know which it has.
+
+## 4. Tasks and executors
+
+The application uses [Embassy](https://embassy.dev/) and runs eight tasks on core 0. Two executors give two
+priority levels.
+
+```mermaid
+flowchart TB
+    subgraph hp["High priority: InterruptExecutor on SWI_IRQ_0, priority P2"]
+        hmi_t["hmi_input_task"]
+        led_t["led_task"]
+        weigh_t["weighing_task"]
+        rtc_t["rtc_task"]
+    end
+    subgraph lp["Low priority: thread-mode Executor"]
+        sto_t["storage_task"]
+        disp_t["display_task"]
+        app_t["application_task"]
+        drink_t["drink_monitor_task"]
+    end
+    hp -- "can interrupt" --> lp
+```
+
+| Task | Main object | Wakes on |
+|---|---|---|
+| `hmi_input_task` | `hmi_input_handler` | Encoder or button edges, debounced for 4 ms |
+| `led_task` | `LedManager` | Every 33 ms (about 30 Hz), application messages, drink monitor messages |
+| `weighing_task` | `WeighingManager` | Every 250 ms, weight requests |
+| `rtc_task` | `RtcControl` | Every 1 s |
+| `storage_task` | `storage` functions | 200 ms after its last pass finished |
+| `display_task` | `DisplayManager` | Every 200 ms, application messages, each clock update |
+| `application_task` | `ApplicationManager` | Depends on the state: UI requests, input, drink monitor messages, weight events |
+| `drink_monitor_task` | `DrinkMonitoring` | Weight changes, every 60 s, application messages, settings changes |
+
+Things to know:
+
+- **Tasks at the same level cooperate.** A task keeps the processor until it reaches an `.await` that has to wait.
+- **The display blocks its level.** The SH1106 driver uses blocking I2C and sends the whole 1024-byte frame each
+  time. At the default 100 kHz that is at least 92 ms (*calculated*). The code limits drawing to 30 frames per
+  second, but the bus allows only about 10. The other low-priority tasks wait during each frame.
+- **Flash work blocks both levels.** Flash is protected by a critical section, and erasing or programming turns
+  interrupts off until it finishes.
+- **Core 1 is unused.** The code can be split across cores with the `multicore` feature, but a `compile_error!`
+  blocks it until [embassy issue 1634](https://github.com/embassy-rs/embassy/issues/1634) is resolved. The
+  function `core1_main` runs on core 0 for now.
+
+## 5. Communication between tasks
+
+Tasks do not share data directly. They use broadcast channels (`PubSubChannel`), a `Watch` for the time, a
+`Signal` for setting the clock, and mutex-protected stores.
+
+### 5.1 Overview
+
+```mermaid
+flowchart TB
+    inp["hmi_input_task"]
+    disp["display_task"]
+    appm["application_task"]
+    led["led_task"]
+    drink["drink_monitor_task"]
+    weigh["weighing_task"]
+    rtc["rtc_task"]
+    sto["storage_task"]
+
+    inp -- "HMI_CHANNEL" --> appm
+    disp -- "UI_ACTION_CHANNEL" --> appm
+    appm -- "APP_CHANNEL" --> disp
+    appm -- "APP_CHANNEL" --> led
+    appm -- "APP_CHANNEL" --> drink
+    drink -- "DRINK_MONITOR_CHANNEL" --> appm
+    drink -- "DRINK_MONITOR_CHANNEL" --> led
+    appm -- "WEIGHT_REQUEST_CHANNEL" --> weigh
+    weigh -- "WEIGHT_CHANNEL" --> appm
+    weigh -- "WEIGHT_CHANNEL" --> drink
+    rtc -- "RTC_TIME_UPDATE" --> disp
+    rtc -- "RTC_TIME_UPDATE" --> drink
+    disp -- "RTC_SET_TIME" --> rtc
+    sto -- "LOG_READ_CHANNEL" --> drink
+```
+
+Settings and log writes go through the shared stores in section 5.3, so they are not shown here.
+
+`ApplicationManager` is the hub. Input goes to it first, and it passes input on to the display. It is the only
+publisher on `APP_CHANNEL`, so there is one place that decides the application state.
+
+### 5.2 Channels
+
+| Channel | Message type | Depth | Publisher | Subscribers |
+|---|---|---|---|---|
+| `HMI_CHANNEL` | `HmiMessage` | 20 | Input task | Application manager |
+| `UI_ACTION_CHANNEL` | `UiRequestMessage` | 20 | Display manager (all screens) | Application manager |
+| `APP_CHANNEL` | `ApplicationMessage` | 20 | Application manager | Display, LEDs, drink monitor |
+| `DRINK_MONITOR_CHANNEL` | `DrinkMonitoringUpdate` | 10 | Drink monitor | Application manager, LEDs |
+| `WEIGHT_REQUEST_CHANNEL` | `WeightRequest` | 10 | Application manager (drink monitor also holds a publisher) | Weighing manager |
+| `WEIGHT_CHANNEL` | `WeightEvents` | 10 | Weighing manager | Application manager, drink monitor |
+| `SETTINGS_CHANNEL` | `SettingsMessage` | 10 | Settings store | Drink monitor |
+| `LOG_READ_CHANNEL` | `HistoricalLogMessage` | 1 | Storage task | Drink monitor |
+| `RTC_TIME_UPDATE` (`Watch`) | `NaiveDateTime` | Latest value | Clock task | Display, drink monitor, log accessor |
+| `RTC_SET_TIME` (`Signal`) | `NaiveDateTime` | Latest value | Date and time screen | Clock task |
+
+There are two ways to publish, and the difference matters:
+
+| Call | When the channel is full |
+|---|---|
+| `publish(..).await` | Waits until **every** subscriber has read the oldest message. One subscriber that stops reading blocks the publisher. |
+| `publish_immediate(..)` | Drops the oldest message. Slow subscribers see `Lagged(n)`. |
+
+State changes, calibration steps and drink monitor updates use `publish`. Input, weights, settings changes and
+most other data use `publish_immediate`.
+
+### 5.3 Shared stores
+
+```mermaid
+flowchart LR
+    subgraph users["Any task"]
+        fsa["FlashSettingsAccessor"]
+        hla["HistoricalLogAccessor"]
+    end
+    subgraph stores["Static stores, async mutex"]
+        ss["SETTINGS_STORE<br/>cache + save queue (4)"]
+        ls["LOG_STORE<br/>write queue (7)<br/>read queue (3)"]
+        nv["NV_STORAGE<br/>sequential-storage"]
+    end
+    st["storage_task"]
+    fl[("Flash")]
+
+    fsa -- "read cache, queue save" --> ss
+    hla -- "queue write, clear or read" --> ls
+    st -- "process queues" --> ss
+    st -- "process queues" --> ls
+    ss --> nv
+    ls --> nv
+    nv --> fl
+```
+
+The accessors only touch the cache and queues. The storage task does all the flash work after start-up. The
+numbers are usable queue slots; `heapless` queues hold one less than their declared size.
+
+## 6. Memory and stored data
+
+### 6.1 Flash layout
+
+`memory_common.x` defines the layout and both `memory.x` files include it, so the bootloader and application
+agree. `FLASH_SIZE` and the storage sizes are repeated as constants in the Rust code and must be changed together.
+
+| Start | End | Size | Region |
+|---|---|---|---|
+| `0x10000000` | `0x10000100` | 256 B | `BOOT2`, RP2040 second-stage boot |
+| `0x10000100` | `0x10010000` | 64 KB less 256 B | Bootloader |
+| `0x10010000` | `0x10011000` | 4 KB | Bootloader state |
+| `0x10011000` | `0x10211000` | 2 MB | Active partition: the running application |
+| `0x10211000` | `0x10412000` | 2 MB + 4 KB | DFU partition: new or previous firmware |
+| `0x10412000` | `0x10FF6000` | About 11.9 MB | Unused |
+| `0x10FF6000` | `0x10FFE000` | 32 KB | Consumption log |
+| `0x10FFE000` | `0x11000000` | 8 KB | Settings |
+
+The DFU partition is one 4 KB page larger than the active one because the swap method needs a spare page.
+Settings and the log are outside both firmware partitions, so an update does not change them.
+
+RAM is 264 KB. The application has a 16 KB heap, set up at the start of `main`.
+
+### 6.2 Settings
+
+Settings are stored as key/value pairs with `sequential_storage::map`. All are loaded into a RAM cache at
+start-up, and reads come from the cache. A missing setting reads as `None`, and each user of a setting supplies its
+own default.
+
+| Key | Setting | Type | Used by |
+|---|---|---|---|
+| 0 | `WeighingSystemTareOffset` | Float | Scale |
+| 1 | `WeighingSystemCalibrationGradient` | Float | Scale |
+| 2 | `SystemLedBrightness` | u8 | LEDs |
+| 3 | `SystemDisplayBrightness` | u8 | Display |
+| 4 | `WeighingSystemBitsToDiscard` | u8 | Scale |
+| 5 | `MonitoringTargetType` | u8 | Drink monitor |
+| 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor |
+| 7 | `DisplayTimeoutMinutes` | u8 | Display |
+| 8 | `MonitoringDailyTargetTime` | Time | Drink monitor |
+| 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor |
+| 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen |
+
+Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
+
+### 6.3 Consumption log
+
+The log is a `sequential_storage::queue`. When it is full, the oldest entries are erased. Each entry has 40 bytes of
+data:
+
+| Bytes | Content |
+|---|---|
+| 0-9 | Timestamp: year (2, little-endian), month, day, hour, minute, second, nanoseconds (3) |
+| 10-14 | Hourly target (float) |
+| 15-19 | Daily target (u32) |
+| 20-21 | Target mode (u8) |
+| 22-26 | Total for the day (float) |
+| 27-34 | Daily target time |
+| 35-39 | Consumption since the last entry (float) |
+
+Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp and the last
+field. With at least one entry a minute, the log holds roughly 10-11 hours (*calculated*).
+
+## 7. Application behaviour
+
+### 7.1 Start-up
+
+```mermaid
+sequenceDiagram
+    participant M as main
+    participant HP as High-priority tasks
+    participant ST as storage_task
+    participant SS as SETTINGS_STORE
+    participant DI as display_task
+    participant AM as application_task
+    participant DM as drink_monitor_task
+
+    M->>M: Set up clocks and 16 KB heap
+    M->>HP: Start input, LED, weighing and clock tasks
+    HP->>SS: LED and weighing tasks wait for settings
+    M->>ST: Start storage task
+    M->>DI: Start display task
+    M->>AM: Start application task
+    M->>DM: Start drink monitor task
+    ST->>ST: mark_booted() confirms the firmware
+    ST->>ST: Open the storage partition
+    ST->>SS: Load all settings into the cache
+    Note over HP,DM: Tasks waiting for settings check every 200 ms
+    SS-->>HP: Brightness, calibration
+    SS-->>DI: Brightness, timeout, menu values
+    AM->>AM: Publish Startup, then Monitoring
+    DM->>DM: Wait for a stable weight
+    SS-->>DM: Target mode, value and time
+    DM->>ST: Read today's log entries
+    ST-->>DM: Entries, then EndOfRead
+    DM->>DM: Restore the day's total and last-hour figure
+```
+
+The order in which the low-priority tasks first run is not fixed. They are kept in step by waiting for settings,
+not by start order.
+
+### 7.2 Application states
+
+`ApplicationManager` holds the state. Each state is an async function that runs until it returns the next state.
+On entry it publishes `ApplicationStateUpdate`, which tells the display and LEDs what to show.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Startup
+    Startup --> Monitoring
+    Monitoring --> Settings: button
+    Settings --> Monitoring: Exit
+
+    Settings --> NumberEntry: Target
+    Settings --> TimeEntry: Daily Target Time
+    Settings --> ConfirmationScreen: Clear logged data
+    Settings --> SetSystemDateTime: Set Date/Time
+    Settings --> HeapStatus: Heap Status
+    Settings --> AboutScreen: About
+    Settings --> TestScreen: Test Mode
+    Settings --> Calibration: Calibration
+
+    NumberEntry --> Settings: Save or Cancel
+    TimeEntry --> Settings: Save or Cancel
+    ConfirmationScreen --> Settings: Yes or No
+    SetSystemDateTime --> Settings: Save or Cancel
+    HeapStatus --> Settings: button
+    AboutScreen --> Settings: button
+    TestScreen --> Settings: release after 2 s hold
+    Calibration --> Settings: complete
+
+    Calibration --> ErrorScreen: scale error
+    TestScreen --> ErrorScreen: scale error
+    ErrorScreen --> [*]: restart needed
+```
+
+`ErrorScreen` is `ErrorScreenWithMessage` in the code. `DateTimeEntry` also exists but nothing uses it yet.
+
+### 7.3 From input to screen
+
+Screens never change the application state themselves. They ask for a change, and the application manager decides.
+This example opens the settings menu.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant IN as hmi_input_task
+    participant AM as ApplicationManager
+    participant DI as DisplayManager
+    participant SC as MonitoringScreen
+    participant LE as LedManager
+
+    U->>IN: Press button
+    IN->>IN: Debounce for 4 ms
+    IN->>AM: HMI_CHANNEL PushButtonPressed(true)
+    AM->>DI: APP_CHANNEL HmiInput
+    DI->>SC: UiInput ButtonPress
+    SC->>AM: UI_ACTION_CHANNEL ChangeState(Settings)
+    AM->>AM: Leave Monitoring, enter Settings
+    par Same message to all subscribers
+        AM->>DI: APP_CHANNEL ApplicationStateUpdate(Settings)
+        DI->>DI: Draw settings menu
+    and
+        AM->>LE: APP_CHANNEL ApplicationStateUpdate(Settings)
+        LE->>LE: Solid purple
+    end
+```
+
+If `APP_CHANNEL` is full, the application manager discards the input rather than waiting.
+
+`DisplayManager` keeps one object for each screen and sends input to the one for the current state. It redraws
+after each message or tick, at most once every 33 ms, and turns the display off when the timeout expires.
+
+### 7.4 Weighing
+
+`WeighingManager` publishes a reading every 250 ms, whether or not anything asked for one.
+
+```mermaid
+flowchart LR
+    a["HX711<br/>24-bit signed value"] --> b["Drop noisy<br/>low-order bits"]
+    b --> c["Subtract<br/>tare offset"]
+    c --> d["Multiply by<br/>calibration gradient"]
+    d --> e["Weight in grams<br/>on WEIGHT_CHANNEL"]
+```
+
+Calibration uses the request and reply channels:
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant AM as ApplicationManager
+    participant PX as WeighingSystemOverChannel
+    participant WM as WeighingManager
+    participant WS as WeightScale
+    participant SS as SETTINGS_STORE
+
+    Note over AM: Display asks for an empty coaster
+    U->>AM: Button
+    AM->>PX: stabilize_measurements()
+    PX->>WM: WeightRequest Stabilisation
+    WM->>WS: Take 20 readings, find noise level
+    WS->>SS: Save bits to discard
+    WM-->>PX: RequestCompleted
+    AM->>PX: tare()
+    PX->>WM: WeightRequest Tare
+    WM->>WS: Average 20 readings
+    WS->>SS: Save tare offset
+    WM-->>PX: RequestCompleted
+    Note over AM: Display asks for the 500 g mass
+    U->>AM: Button
+    AM->>PX: calibrate(500)
+    PX->>WM: WeightRequest CalibrationAtMass
+    WM->>WS: Average 20 readings
+    WS->>SS: Save gradient
+    WM-->>PX: RequestCompleted
+    Note over AM: "Calibration complete" for 2 s, then Settings
+```
+
+- Replies do not say which request they answer. This is safe only while one task at a time makes requests.
+- `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
+  this as a scale error and stops.
+
+### 7.5 Drink monitoring
+
+The drink monitor tells the difference between a vessel being placed and removed, and compares each placed weight
+with the one before.
+
+```mermaid
+stateDiagram-v2
+    [*] --> WaitingForActivity
+    WaitingForActivity --> VesselPlaced: stable gain over 10 g
+    WaitingForActivity --> VesselRemoved: stable loss over 10 g
+    VesselPlaced --> VesselRemoved: stable loss over 10 g
+    VesselRemoved --> VesselPlaced: stable gain over 10 g
+    WaitingForActivity --> Error: scale error
+    VesselPlaced --> Error: scale error
+    VesselRemoved --> Error: scale error
+    Error --> [*]: restart needed
+```
+
+A weight is stable when four readings in a row are within 5 g.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant WM as WeighingManager
+    participant DM as DrinkMonitoring
+    participant LS as LOG_STORE
+    participant AM as ApplicationManager
+    participant LE as LedManager
+    participant DI as DisplayManager
+
+    U->>WM: Lift vessel
+    WM->>DM: WeightUpdate, changed by more than 10 g
+    DM->>DM: Wait for a stable weight
+    DM->>AM: VesselRemoved
+    AM->>DI: MonitoringUpdate
+    U->>WM: Drink, then replace vessel
+    WM->>DM: WeightUpdate, changed by more than 10 g
+    DM->>DM: Wait for a stable weight
+    DM->>AM: VesselPlaced
+    DM->>DM: consumption = last placed weight - new weight, minimum 0
+    DM->>AM: LastHourConsumptionRate
+    DM->>DM: Recalculate targets and average rate
+    DM->>AM: TargetConsumption, TargetRate, DayAverageHourlyConsumptionRate
+    DM->>LS: Queue log entry
+    DM->>AM: Consumption, TotalConsumed
+    AM->>DI: Each one as MonitoringUpdate
+    Note over DM,LE: LedManager gets the same updates directly<br/>and sets the LED colour from the rate and target
+```
+
+A refill makes the result negative, so it counts as 0. Weight is treated as volume: 1 g is 1 ml.
+
+Every 60 seconds the drink monitor also recalculates the last-hour figure from the log, updates the targets and
+rate, resets the total if the date has changed, and writes a log entry:
+
+```mermaid
+sequenceDiagram
+    participant DM as DrinkMonitoring
+    participant LS as LOG_STORE
+    participant ST as storage_task
+    participant FL as Flash
+
+    DM->>LS: Queue read from one hour ago
+    DM->>DM: Subscribe to LOG_READ_CHANNEL and wait
+    Note over ST: Up to 200 ms later
+    ST->>LS: Take the request and keep the lock
+    ST->>FL: Find the first entry, 5 at a time
+    loop Until there are no more entries
+        ST->>FL: Read up to 5 entries
+        ST->>DM: Record, one at a time (depth 1)
+        DM->>DM: Add to last-hour total
+    end
+    ST->>DM: EndOfRead
+    DM->>DM: Publish the new rate, targets and average
+    DM->>LS: Queue log entry
+    ST->>FL: Write entry on the next pass
+```
+
+The storage task cannot save settings or write to the log while it is sending entries.
+
+How the target rate is set:
+
+| Mode | Target rate |
+|---|---|
+| Daily | (daily target - total so far) / hours left until the target time. At least 1 hour is used, and the result is never below 0. |
+| Hourly | The hourly target, compared with consumption over the last hour. |
+
+### 7.6 Changing a setting
+
+There are two ways a setting reaches the part of the code that uses it. **Use flow 2 for new settings.**
+
+**Flow 1 (deprecated)** is used by LED brightness, display brightness and display timeout. The component that uses
+the setting also saves it.
+
+```mermaid
+sequenceDiagram
+    participant UI as SettingMenu
+    participant AM as ApplicationManager
+    participant CO as Component (LEDs or display)
+    participant SS as SETTINGS_STORE
+
+    UI->>AM: UI_ACTION_CHANNEL ChangeLedBrightness
+    AM->>CO: APP_CHANNEL ApplicationDataUpdate(LedBrightness)
+    CO->>CO: Apply value
+    CO->>SS: save_setting()
+```
+
+**Flow 2** is used by the monitoring targets. The UI saves the setting, and the store tells anything that has
+subscribed.
+
+```mermaid
+sequenceDiagram
+    participant UI as Settings screen
+    participant SS as SETTINGS_STORE
+    participant DM as DrinkMonitoring
+    participant ST as storage_task
+    participant FL as Flash
+
+    UI->>SS: save_setting(id, value)
+    SS->>SS: Add to save queue
+    SS-->>DM: SETTINGS_CHANNEL Change(id, value)
+    DM->>DM: Apply value, recalculate targets
+    Note over ST: Up to 200 ms later
+    ST->>SS: Process save queue
+    SS->>FL: Write key and value
+    SS->>SS: Update cache
+```
+
+- `save_setting` returns before the value is in flash or in the cache. Use the value in the message; reading it
+  back straight away can return the old one.
+- The queue has four free slots. When it is full, `save_setting` returns `SaveQueueFull` and sends no message.
+
+### 7.7 Setting the clock and clearing the log
+
+```mermaid
+sequenceDiagram
+    participant UI as SetDateTimeScreen
+    participant RT as rtc_task
+    participant HW as DS3231
+    participant RX as Display and drink monitor
+
+    UI->>RT: RTC_SET_TIME signal
+    Note over RT: On the next 1 s tick
+    RT->>HW: Set date and time
+    RT->>HW: Read date and time
+    RT->>RX: RTC_TIME_UPDATE
+```
+
+```mermaid
+sequenceDiagram
+    participant UI as ConfirmationScreen
+    participant AM as ApplicationManager
+    participant DM as DrinkMonitoring
+    participant ST as storage_task
+
+    UI->>AM: ClearHistoricalConsumptionLog
+    UI->>AM: ChangeState(Settings)
+    AM->>DM: APP_CHANNEL ClearHistoricalConsumptionLog
+    DM->>ST: Queue log clear
+    DM->>DM: Set totals to 0 and publish them
+    ST->>ST: Erase the log area
+```
+
+### 7.8 LED patterns
+
+| State | Pattern |
+|---|---|
+| Startup | Off |
+| Monitoring | Rotating green, amber or fast red, depending on how far the last-hour rate is behind the target rate (limits: 50 and 200 ml/hour) |
+| Settings | Solid purple |
+| Calibration | Solid red, pulsing purple, then rotating green |
+| About | Rainbow |
+| Test mode | Red, green and blue chase |
+| Error screen | Pulsing red |
+
+Other states keep the last pattern. In the final hour before the daily target time, the amount left to drink is
+used instead of the difference in rates.
+
+## 8. Bootloader and firmware update
+
+The bootloader is based on [embassy-boot](https://embassy.dev/book/#_bootloader). It keeps the running firmware and
+an incoming image in separate partitions and swaps them, so a failed update can be undone.
+
+### 8.1 Power-on
+
+```mermaid
+flowchart TD
+    start(["Power on"]) --> state{"Stored state<br/>is Boot?"}
+    state -- "No" --> prep
+    state -- "Yes" --> btn{"Button<br/>pressed?"}
+    btn -- "No" --> prep
+    btn -- "Yes" --> hold{"Still held<br/>after 2 s?"}
+    hold -- "No" --> prep
+    hold -- "Yes" --> dfu["Update mode:<br/>receive firmware over USB"]
+    dfu --> hash{"Image hash<br/>matches?"}
+    hash -- "Yes" --> mark["Mark as updated"]
+    hash -- "No" --> clear["Erase DFU partition,<br/>keep existing firmware"]
+    mark --> prep
+    clear --> prep
+    prep["embassy-boot prepares<br/>the active partition"] --> what{"Swap or<br/>revert needed?"}
+    what -- "New image" --> swap["Swap partitions"]
+    what -- "Last swap not<br/>confirmed" --> revert["Swap back"]
+    what -- "No" --> load
+    swap --> load
+    revert --> load
+    load(["Start application"])
+```
+
+The new firmware is installed and started in the same boot, with no restart in between.
+
+### 8.2 Bootloader state
+
+The state partition records what the bootloader must do on the next boot.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Boot
+    Boot --> Swap: mark_updated() by the bootloader<br/>after a good download
+    Swap --> Boot: mark_booted() by the application
+    Swap --> Revert: restarted before mark_booted()
+    Revert --> Boot: mark_booted() by the old application
+```
+
+The application calls `mark_booted()` at the start of its storage task. This proves that the new firmware starts, not
+that the display, scale or other parts work.
+
+`DfuDetach` is also an `embassy-boot` state. Here it is only held in a local variable to mean "enter update mode".
+
+### 8.3 Update protocol
+
+The coaster appears as a USB serial device (CDC-ACM, VID `0x1209`, PID `0x4004`). The host starts the session, then
+the device asks for each chunk in turn. There is never more than one chunk in progress, so no other flow control is
+needed.
+
+```mermaid
+sequenceDiagram
+    participant H as Host tool
+    participant B as Bootloader
+    participant F as DFU partition
+
+    H->>B: Hello
+    B->>H: HelloResp(mode, version)
+    H->>H: Calculate Ascon-Hash256 of the image
+    H->>B: ReadyToDownload(size, version, hash)
+    B->>H: ReadyToDownloadResponse(chunk size = 256)
+    B->>H: ChunkReq(0)
+    loop Until the whole image is received
+        H->>B: ChunkResp(number, 256 bytes, CRC32)
+        alt Correct number and CRC
+            B->>B: Add to running hash
+            B->>F: Write chunk
+            B->>H: ChunkReq(next), unless finished
+        else Wrong number or CRC
+            B->>H: ChunkReq(same number)
+        end
+    end
+    alt Hash matches
+        B->>B: mark_updated() in the state partition
+        B->>H: Goodbye(InstallingNewFirmware)
+    else Hash does not match
+        B->>F: Erase partition
+        B->>H: Goodbye(DownloadHashMismatch)
+    end
+    B->>B: Swap if needed, then start the application
+```
+
+### 8.4 Message format
+
+Every message is a two-byte big-endian length followed by that many bytes of
+[CBOR](https://www.rfc-editor.org/rfc/rfc8949). The CBOR part is an array: `[variant, [fields]]`.
+
+| Message | Direction | Variant | Fields | Total bytes |
+|---|---|---|---|---|
+| `Hello` | Host to device | General 0 | None | 6 |
+| `HelloResp` | Device to host | General 1 | Mode, version | 13 |
+| `ReadyToDownload` | Host to device | Bootloader 0 | Size, version, hash (32 bytes) | About 50 to 90 |
+| `ReadyToDownloadResponse` | Device to host | Bootloader 1 | Chunk size | 9 |
+| `ChunkReq` | Device to host | Bootloader 2 | Chunk number | 7 or more |
+| `ChunkResp` | Host to device | Bootloader 3 | Chunk number, data (256 bytes), CRC32 | About 270 to 540 |
+| `Goodbye` | Device to host | Bootloader 4 | Reason | 9 |
+
+- **Two groups share numbers.** `GeneralMessages` and `BootloaderMessages` both start at 0, so `Hello` and
+  `ReadyToDownload` have the same variant number. The receiver knows which group to expect from its current state.
+- **Byte arrays are encoded as lists of numbers.** Values of 24 and above take two bytes, so a chunk can take about
+  twice its size on the wire.
+- **The last chunk is padded with zeros.** The CRC32 (ISO-HDLC, little-endian) covers all 256 bytes. The image hash
+  covers only the real image bytes.
+- **Buffers:** 1024 bytes on the device and 4096 on the host.
+
+### 8.5 Session states
+
+Both ends use a small state machine. The host one is in `smartcoaster-host-core` and does no input or output itself.
+The caller passes in received bytes and collects bytes to send, so the same code works in the command-line tool and
+the browser.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Host session" as host {
+        [*] --> Start
+        Start --> WaitingHelloResp: send Hello
+        WaitingHelloResp --> WaitingReadyToDownloadResp: HelloResp, send ReadyToDownload
+        WaitingReadyToDownloadResp --> ChunkTransfer: ReadyToDownloadResponse
+        ChunkTransfer --> ChunkTransfer: ChunkReq, send ChunkResp
+        ChunkTransfer --> Done: Goodbye
+        Done --> [*]
+    }
+```
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Bootloader session" as device {
+        [*] --> WaitingForHello
+        WaitingForHello --> WaitingForReadyToDownload: Hello
+        WaitingForReadyToDownload --> WaitingForChunk: ReadyToDownload, send ChunkReq
+        WaitingForChunk --> WaitingForChunk: more chunks or retry
+        WaitingForChunk --> DownloadFinished: last chunk
+        DownloadFinished --> [*]: send Goodbye
+    }
+```
+
+### 8.6 Bootloader tasks
+
+| Task | Role |
+|---|---|
+| `main` | Checks the button, receives the firmware, runs `embassy-boot` and starts the application |
+| `display_task` | Shows progress from `STATUS_CHANNEL` (depth 1) |
+| `usb_task` | Runs the USB device; started only in update mode |
+
+A hard fault in the bootloader resets the device.
+
+## 9. Build and release
+
+`cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
+update tools send.
+
+```mermaid
+flowchart TD
+    push["Push to main<br/>or pull request"] --> builds
+    vtag["Tag such as v1.2.3"] --> builds
+    wtag["Tag such as<br/>web-interface-v1.2.3"] --> builds
+
+    subgraph builds["CI jobs, run every time"]
+        fw["build<br/>bootloader, application"]
+        cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
+        wasm["build-wasm<br/>web page + latest released firmware"]
+    end
+
+    fw -- "v tag only" --> rel["release<br/>draft GitHub release"]
+    cli -- "v tag only" --> rel
+    wasm -- "web tag only" --> pages["page-release<br/>pages-live branch"]
+```
+
+The web page includes a copy of the firmware from the latest published release at the time it is built. After
+publishing a firmware release, push a new `web-interface-v` tag so that the page offers it.
+
+The application records its version, git commit and tag at build time with the `built` crate, for the About screen.
+
+## 10. Common design rules
+
+- **One owner for state.** Only `ApplicationManager` changes the application state. Screens send requests.
+- **Choose the publish call deliberately.** Use `publish_immediate` for data that will be replaced by newer data. Use
+  `publish` only when every message matters *and* every subscriber keeps reading in every state.
+- **Read every subscription.** A subscriber that is created but not read will block any publisher that uses
+  `publish`.
+- **Keep flash work in the storage task.** Other tasks use the accessors.
+- **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
+- **Errors:**
+  - Scale errors during monitoring, calibration and test mode show a message and need a restart.
+  - Display, clock and storage errors are logged, and the device carries on.
+  - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
+- **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
+  module.
+- **Testing:** there are no real automated tests yet. The trait boundaries in section 3.3 and the host session code
+  are good places to start.
+
+## 11. How to extend the firmware
+
+### Add a setting
+
+1. Add an entry to `SettingsAccessorId` in `APP/storage/settings/mod.rs`. For a number, add its limits to
+   `get_numeric_properties`.
+2. Add an entry with the **next free key** to `StoredSettings` in `settings_store.rs`, and to its `value()` function.
+3. Map one to the other in `get_setting` and `save_setting` in `accessor.rs`.
+4. Add it to the menu in `APP/hmi/screens/settings_menu/mod.rs`. The UI limits the choices and turns them into stored
+   values, such as High to 255.
+5. Save it from the UI with `save_setting` (flow 2).
+6. Where it is used, read it once at start-up with a default, then use `FlashSettingsMonitor` to receive changes. Raise
+   `CHANNEL_SUBS` in `settings/messaging.rs` if there are more than two subscribers.
+
+### Add a screen
+
+1. Create a type that implements `UiInputHandler` and `UiDrawer` in `APP/hmi/screens`.
+2. Add a state to `ApplicationState`.
+3. Add the state to `ApplicationManager::run`, with a function that publishes the state and handles its messages.
+4. Add the screen to `DisplayManager`, in the constructor, `update_now` and `route_ui_input`.
+5. Choose an LED pattern in `LedManager`. The compiler will report this and the other `match` statements to update.
+6. Add a menu item that requests `ChangeState`.
+
+### Add a monitoring layout
+
+1. Implement `MonitoringScreenContent` in a new file in `APP/hmi/screens/monitoring`.
+2. Add it to `get_screen_layout` and increase `MAX_SCREENS`. The debug layout is at index 5, so move it up.
+3. For new data, add an entry to `DrinkMonitoringUpdate` and a field to `MonitoringData`.
+
+### Change the update protocol
+
+1. Change the types in `smartcoaster-messages`. Add new variants and fields with new numbers.
+2. Update both `BL/usb/firmware_downloader.rs` and `smartcoaster-host-core`.
+3. Remember that coasters keep their old bootloader. Updates over USB replace only the application, so host tools must
+   still work with released bootloaders.
+
+## 12. Known limitations
+
+| Limitation | Section | Tracked in |
+|---|---|---|
+| Drink monitor messages are read only in the Monitoring state. In other states the drink monitor blocks after 10 messages, and input can then stop working. | 5.2, 7.2 | [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7) |
+| Drink monitor updates count as activity, so the display does not time out while monitoring. | 7.3 | [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) |
+| A new display timeout overflows until restart. | 7.6 | [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) |
+| Host tools ignore the reason in `Goodbye`. | 8.3 | [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10) |
+| A full settings queue can cause a panic on the monitoring screen. | 7.6 | [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11) |
+| The midnight reset does not publish the new total. | 7.5 | [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) |
+| Menu navigation bugs. | - | [Menu library issues](https://github.com/paulhampson/simple-embedded-graphics-menu/issues) |
+| The log is too short to restore a full day's total after a restart. | 6.3 | MON-08 in [REQUIREMENTS.md](REQUIREMENTS.md) |
+| The bootloader does not check the image size before the transfer. | 8.3 | BOOT-10 in [REQUIREMENTS.md](REQUIREMENTS.md) |
+| Version numbers in `HelloResp` and `ReadyToDownload` are always 0.0.0. | 8.3 | BOOT-07 in [REQUIREMENTS.md](REQUIREMENTS.md) |
+| Display updates block the other low-priority tasks. | 4 | Not tracked |
+| [MESSAGE_SPECS.md](MESSAGE_SPECS.md) says msgpack, but the code uses CBOR. Section 8.4 is correct. | 8.4 | Not tracked |

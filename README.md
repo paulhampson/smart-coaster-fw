@@ -98,4 +98,5 @@ from the [latest release](https://github.com/paulhampson/smart-coaster-fw/releas
 
 # Design
 
-See [DESIGN_NOTES.md](docs/DESIGN_NOTES.md)
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture, [REQUIREMENTS.md](docs/REQUIREMENTS.md) for the
+requirements and [DESIGN_NOTES.md](docs/DESIGN_NOTES.md) for the original notes on settings.
