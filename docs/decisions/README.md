@@ -9,7 +9,9 @@ Newest last. IDs always increase and are never reused.
 
 | ID | Title | Status |
 |---|---|---|
-| - | *No records yet. The first is DR-0001.* | - |
+| [DR-0001](DR-0001-on-target-tests-in-rust.md) | Write the on-target tests in Rust | Proposed |
+| [DR-0002](DR-0002-manual-on-target-report-gates-releases.md) | Gate firmware releases on a manually produced on-target report | Proposed |
+| [DR-0003](DR-0003-agents-md-as-single-rule-source.md) | Keep agent rules in AGENTS.md, and point CLAUDE.md to it | Proposed |
 
 ## Status
 
