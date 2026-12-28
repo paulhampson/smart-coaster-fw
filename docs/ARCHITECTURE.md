@@ -5,7 +5,8 @@ application, the bootloader, the shared crates and the host update tools.
 
 - **Baseline:** commit `fcaa84b`, application 0.3.1, bootloader 0.4.0.
 - **Related documents:** [REQUIREMENTS.md](REQUIREMENTS.md) says what the system must do.
-  [DESIGN_NOTES.md](DESIGN_NOTES.md) is the original short guide to settings; sections 7.6 and 11 expand on it.
+  This document replaces [DESIGN_NOTES.md](archive/DESIGN_NOTES.md) and
+  [MESSAGE_SPECS.md](archive/MESSAGE_SPECS.md), which are kept in the archive.
 - **Source of the content:** this describes the code as it is, not as it is planned. It was written by reading the
   code. Timings marked *calculated* have not been measured on a device.
 
@@ -1036,4 +1037,3 @@ The application records its version, git commit and tag at build time with the `
 | The bootloader does not check the image size before the transfer. | 8.3 | BOOT-10 in [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Version numbers in `HelloResp` and `ReadyToDownload` are always 0.0.0. | 8.3 | BOOT-07 in [REQUIREMENTS.md](REQUIREMENTS.md) |
 | Display updates block the other low-priority tasks. | 4 | Not tracked |
-| [MESSAGE_SPECS.md](MESSAGE_SPECS.md) says msgpack, but the code uses CBOR. Section 8.4 is correct. | 8.4 | Not tracked |
