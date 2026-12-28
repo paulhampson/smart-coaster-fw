@@ -98,5 +98,6 @@ from the [latest release](https://github.com/paulhampson/smart-coaster-fw/releas
 
 # Design
 
-See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture and
-[REQUIREMENTS.md](docs/REQUIREMENTS.md) for the requirements. Superseded documents are in [docs/archive](docs/archive).
+See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full architecture,
+[UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) for the user interface and [REQUIREMENTS.md](docs/REQUIREMENTS.md) for
+the requirements. Superseded documents are in [docs/archive](docs/archive).

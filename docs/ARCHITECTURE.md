@@ -5,6 +5,7 @@ application, the bootloader, the shared crates and the host update tools.
 
 - **Baseline:** commit `fcaa84b`, application 0.3.1, bootloader 0.4.0.
 - **Related documents:** [REQUIREMENTS.md](REQUIREMENTS.md) says what the system must do.
+  [UI_SPECIFICATION.md](UI_SPECIFICATION.md) describes the screens, controls and LEDs.
   This document replaces [DESIGN_NOTES.md](archive/DESIGN_NOTES.md) and
   [MESSAGE_SPECS.md](archive/MESSAGE_SPECS.md), which are kept in the archive.
 - **Source of the content:** this describes the code as it is, not as it is planned. It was written by reading the
