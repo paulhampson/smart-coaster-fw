@@ -983,8 +983,8 @@ The application records its version, git commit and tag at build time with the `
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
   module.
-- **Testing:** there are no real automated tests yet. The trait boundaries in section 3.3 and the host session code
-  are good places to start.
+- **Testing:** there are no real automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the
+  planned CI and on-target tests.
 
 ## 11. How to extend the firmware
 
