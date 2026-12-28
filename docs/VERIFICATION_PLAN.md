@@ -4,7 +4,8 @@ How the firmware, host tools and web page are verified against [REQUIREMENTS.md]
 
 - **Status:** a plan. The test suites, command interface and display capture described here are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
-- **On target:** automated tests on a real coaster, connected by SWD, USB and UART, that must pass before a release.
+- **On target:** automated tests on a real coaster, connected by SWD, USB and UART. A person starts them, and they
+  produce a test report. A firmware release is published only if a CI check accepts that report.
 - **Bugs** are tracked in GitHub issues, not here. Section 8.3 says how tests refer to them.
 
 ## Contents
@@ -29,7 +30,7 @@ How the firmware, host tools and web page are verified against [REQUIREMENTS.md]
 | L1 Unit | One function or type gives the right answer | CI | Same |
 | L2 Component | One task behaves correctly over time with its neighbours faked; every screen looks right | CI | Same |
 | L3 System | The whole application, the update protocol, the command-line tool and the web page work together | CI | Same |
-| L4 On target | The real binaries work on the real board | Rig | Release gate, and on request |
+| L4 On target | The real binaries work on the real board | Rig, started by hand | Before each firmware release, and whenever useful |
 
 A test belongs in the lowest layer that can prove the point. L4 is for what only hardware can show: drivers, timing,
 flash, interrupts, memory and the bootloader. It is not a second copy of L2.
@@ -48,8 +49,9 @@ flowchart TB
         RT["L4 release image<br/>shorter suite on the exact files to be released"]
         HT --> RT
     end
-    L3 -- "release tag" --> HT
-    RT -- "all passed" --> rel["Draft release"]
+    L3 -- "draft release" --> HT
+    RT -- "test report" --> gate["Release gate in CI"]
+    gate -- "accepted" --> rel["Published release"]
 ```
 
 Three decisions shape the plan:
@@ -287,7 +289,7 @@ The capture shows what the coaster sent to the display. It does not show that th
 
 ```mermaid
 flowchart LR
-    subgraph host["Rig computer: self-hosted GitHub runner"]
+    subgraph host["Rig computer"]
         py["pytest suite"]
         prs["probe-rs"]
         ldr["firmware-loader-cli"]
@@ -321,8 +323,12 @@ flowchart LR
   project's own command-line tool for updates.
 - **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
   application. Tests that change settings restore them.
-- **Useful extra:** a USB hub with switchable power allows real power cuts. Without it, SWD reset stands in for a power
-  cycle.
+- **Real power cuts:** a hub that can switch each port from a script, such as the Yepkit YKUSH. Without one, SWD reset
+  stands in for a power cycle. Three points matter:
+  - Put both the coaster and the debug probe on switched ports and turn both off. A powered probe can feed the coaster
+    through its UART and SWD lines, so the coaster would not lose power fully.
+  - Leave the battery header (H2) empty.
+  - When the rig is built, measure that 3.3 V on the coaster really falls to near zero.
 
 **Operating the release image over SWD.** The debug port can write the same pad registers while the firmware runs:
 
@@ -392,49 +398,85 @@ RT-08 needs a small fixture application, kept in the repository and never releas
 
 ```mermaid
 flowchart LR
-    pr["Pull request or<br/>push to main"] --> static["static"] & unit["unit and component"] & system["system"] & web["web"] & build["build"]
-    tag["Tag v*"] --> static & unit & system & web & build
-    static & unit & system & web & build --> gate{"All passed,<br/>and a v* tag?"}
-    gate -- yes --> hil["on-target<br/>HT, then RT"]
-    hil -- passed --> rel["release<br/>draft with the tested files"]
-    hil -- failed --> stop["No release<br/>results attached to the run"]
+    tag["Tag v*"] --> ci["All CI jobs"]
+    ci -- passed --> draft["release job<br/>draft with files<br/>and SHA256SUMS"]
+    draft --> run["Run on the rig<br/>by a person"]
+    run -- "report" --> up["Report added<br/>to the draft"]
+    up --> gate{"publish workflow<br/>checks the report"}
+    gate -- accepted --> pub["Release published"]
+    gate -- refused --> stop["Stays a draft<br/>reasons listed"]
 ```
 
-| Job | Contents | Time target |
-|---|---|---|
-| `static` | ST-1, ST-3 to ST-6 | 5 min |
-| `unit and component` | UT, CT, UI | 5 min |
-| `system` | SIM, XFR, CLI | 10 min |
-| `web` | WEB | 5 min |
-| `build` | ST-2; stores the images with their SHA-256 values | As today |
-| `on-target` | HT and RT | 90 min |
+| Job | Contents | Runs on | Time target |
+|---|---|---|---|
+| `static` | ST-1, ST-3 to ST-6 | Every pull request, push to `main` and tag | 5 min |
+| `unit and component` | UT, CT, UI | Same | 5 min |
+| `system` | SIM, XFR, CLI | Same | 10 min |
+| `web` | WEB | Same | 5 min |
+| `build` | ST-2; stores the release files and the test image | Same | As today |
+| `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |
+| `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
 
-The times are targets to design towards, not measurements. Jobs run in parallel, so a pull request should finish in about
-10 minutes.
+The on-target suite (HT and RT) is not a CI job. Its time target is 90 minutes. All times are targets to design towards,
+not measurements.
 
-### 8.2 Release rules
+### 8.2 Release steps and the gate
 
-- The existing `release` job gains `on-target` as a required earlier job. A failure means no draft release is made.
-- The release contains the same files that were tested. They are not rebuilt.
-- Every HT and RT test must pass, apart from HT tests marked as expected failures (section 8.3). A test
-  that could not run counts as a failure.
-- The rig may repeat a test once only after a rig fault, such as a lost probe. A failed check is never retried.
-- The run keeps the JUnit report, `defmt` logs, UART transcript and all screen captures. A summary is attached to the
-  release.
-- `web-interface-v*` releases need the `web` job, but not the rig.
-- The on-target job can also be started by hand on `main`, so problems are found before a tag is made.
+1. Push the `v*` tag. CI builds and tests, then creates the draft release.
+2. On the rig computer, check out the tag and run `cargo xtask on-target <tag>`. It downloads the built files, checks
+   them against `SHA256SUMS`, runs HT and RT, and writes the report. It never rebuilds the files.
+3. Do the manual checks in section 10. The command asks for each result and adds it to the report.
+4. Run `cargo xtask on-target upload <tag>` to add the report to the draft release.
+5. Start the `publish` workflow for the tag. It publishes the release only if the report is accepted.
 
-**Rig security.** The repository is public, so a self-hosted runner must never run code from a pull request:
+**The report** is `on-target-report.json`, with a zip of the evidence: JUnit file, `defmt` logs, UART transcript and all
+screen captures. Both stay attached to the release. The JSON holds:
 
-- The on-target job runs only for `v*` tags and manual starts, in a protected GitHub environment that needs approval.
-- The runner has no access to anything except the rig, and uses a read-only repository token.
+- Report format version, tag, commit, and whether the test source had local changes
+- SHA-256 of every file tested, including the test image and the previous release used for RT-04
+- Rig details: PCB revision, probe, tool versions, and whether power was really switched
+- Start and end time, and who ran it
+- One entry per test: ID, result, duration, number of attempts, and the issue number for an expected failure
+- Manual check results
+- SHA-256 of the evidence zip
+
+**The gate refuses the report if any of these is true:**
+
+| Check | Refused when |
+|---|---|
+| Right files | A SHA-256 in the report differs from the file attached to the draft, or from `SHA256SUMS` |
+| Right tests | The commit is not the tagged commit, or the test source had local changes |
+| Complete | A test in the tagged commit's list is missing, skipped or did not run |
+| Passed | Any test failed, apart from HT tests marked as expected failures (section 8.3) |
+| Honest retries | A test was repeated for any reason other than a recorded rig fault, or more than once |
+| Manual checks | One is missing or failed |
+| Evidence | The zip is missing or its SHA-256 differs |
+
+The list of required tests comes from the tagged source, not from the report, so leaving a test out cannot go unnoticed.
+
+**Other rules:**
+
+- `cargo xtask on-target --image <file>` runs the suite on any local build. Such a report is marked as a trial, and the
+  gate refuses it.
+- `cargo xtask on-target check <report>` runs the gate's checks locally, using the same code.
+- `web-interface-v*` releases need the `web` job, but no on-target report.
+
+**Security.** No GitHub runner is connected to the rig, so nothing submitted to this public repository can run there. A
+person chooses the tag to test. The `publish` workflow only reads the report as data.
+
+**What the gate cannot do:**
+
+- It checks that a report is complete and matches the files. It cannot prove that the tests were really run, because
+  anyone with write access could create a report.
+- GitHub still lets a maintainer publish a draft by hand, without the gate. The rule is to publish only through the
+  workflow. A published firmware release with no accepted report is visible, because the report is missing from it.
 
 ### 8.3 Tests for known bugs
 
 - A test for an open bug is written to check the correct behaviour and marked as an expected failure with its issue
   number.
 - If such a test starts to pass, the run fails until the mark is removed. Fixed bugs therefore gain a permanent test.
-- Expected failures are listed in the release summary. An expected failure in RT blocks the release.
+- Expected failures are listed in the on-target report. The gate refuses an expected failure in RT.
 
 ## 9. Requirement coverage
 
@@ -576,13 +618,14 @@ the pull request that builds it.
 | The LEDs light with the right colours; the LED data line gives no feedback | Same manual look |
 | The load cell measures a real mass correctly | Manual check with a 500 g mass, for each release and after hardware changes |
 | The feel of the encoder and button | Manual, after hardware changes |
-| Real power loss, if the rig has no switchable USB power | SWD reset; add a switchable hub if possible |
+| Real power loss, if the rig has no switchable USB power | SWD reset. The report records it |
 | Clock accuracy and battery backup | Manual, once per hardware revision |
 | Windows and macOS command-line tool with a real coaster | CI builds them and tests the shared code; manual check when serial code changes |
 | Web Serial in a real browser with a real coaster | Manual check for each web page release |
 | Enclosure (HW-01, HW-02) | Inspection |
 
-The manual checks for a firmware release take a few minutes. Their results go in the draft release before it is published.
+The manual checks for a firmware release take a few minutes. Their results go in the on-target report,
+and the gate requires them.
 
 ## 11. Delivery order
 
@@ -594,5 +637,5 @@ Each stage is useful by itself.
 | 2 | T1 to T4; UT-CALC, UT-WGH, UT-SET, UT-LOG; CT tests | Core behaviour covered; SYS-08 met |
 | 3 | T5 and T6; golden images; simulated coaster with the command interface; XFR, CLI and WEB | All off-device layers in place |
 | 4 | T7; try the pad override and capture on a coaster; build the rig; HT-01 to HT-04 | First on-target results, started by hand |
-| 5 | Remaining HT and RT tests | Full on-target suite, reporting only |
-| 6 | Make `on-target` required for a release, after 10 clean runs in a row | Release gate active |
+| 5 | Remaining HT and RT tests; the report | Full on-target suite, producing reports |
+| 6 | The `publish` workflow, once the suite has run cleanly 5 times in a row | Release gate active |
