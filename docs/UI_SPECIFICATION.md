@@ -1,0 +1,440 @@
+# Smart Coaster User Interface Specification
+
+This document specifies the user interface of the Smart Coaster: the display, the encoder and button, the LED ring, the
+update-mode screens and the host update tools. It was derived from the existing implementation.
+
+- **Baseline:** commit `fcaa84b`, application 0.3.1, bootloader 0.4.0.
+- **Related documents:** [REQUIREMENTS.md](REQUIREMENTS.md) gives the requirements and their status. IDs such as DSP-02 refer
+  to it. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the software works.
+- **What it describes:** sections 1 to 9 describe what the current code does. Where that looks unintended, section 10
+  lists it. Section 11 lists planned UI changes.
+- **Screenshots:** these were drawn on a computer by the firmware's own screen code, using example values. They show
+  every pixel at three times its size, but they are not photographs of a coaster. The behaviour has not been checked
+  on a device.
+
+## Contents
+
+1. [User interface hardware](#1-user-interface-hardware)
+2. [Interaction rules](#2-interaction-rules)
+3. [Screen map](#3-screen-map)
+4. [Display conventions](#4-display-conventions)
+5. [Monitoring screens](#5-monitoring-screens)
+6. [Settings menu](#6-settings-menu)
+7. [Other screens](#7-other-screens)
+8. [LED ring](#8-led-ring)
+9. [Firmware update interface](#9-firmware-update-interface)
+10. [Known problems and points to review](#10-known-problems-and-points-to-review)
+11. [Planned changes](#11-planned-changes)
+
+## 1. User interface hardware
+
+| Part | Description | Use |
+|---|---|---|
+| Display | SH1106 OLED, 128 x 64 pixels, one colour | All text and graphics |
+| Rotary encoder | Turns in steps, with no end stops | Move or change a value |
+| Push button | Built into the encoder | Select |
+| LED ring | 12 WS2812 colour LEDs | Progress at a glance, and state |
+| Weighing platform | Load cell under the vessel | Detects placing, lifting and drinking |
+
+There is no sound or touch input. Everything can be done with the encoder and button (SET-01).
+
+## 2. Interaction rules
+
+### 2.1 Inputs
+
+| Input | Meaning |
+|---|---|
+| Turn clockwise | Next item, or increase the value being edited |
+| Turn counter-clockwise | Previous item, or decrease the value being edited |
+| Press | Select. Acts when the button goes down, not when it is released. |
+| Release | Only used in test mode |
+| Hold for 2 s, then release | Leaves test mode |
+| Hold for 2 s at power-on | Starts update mode (section 9) |
+
+- The encoder and button are debounced for 4 ms.
+- Each encoder step counts as one. Turning faster does not speed up changes.
+- Lists and fields wrap round: moving past the last item goes to the first, and the other way round.
+
+### 2.2 Editing a value
+
+The number, time, and date and time screens all work the same way.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Moving between fields<br/>(field underlined)" as Move
+    state "Editing a field<br/>(field inverted)" as Edit
+    [*] --> Move
+    Move --> Move: turn
+    Move --> Edit: press on a field
+    Edit --> Edit: turn changes the value
+    Edit --> Move: press
+    Move --> [*]: press on Save or Cancel
+```
+
+- `[Save]` stores the value and returns to the settings menu. `[Cancel]` returns without storing it.
+- Save and Cancel are inverted when highlighted, because pressing them acts at once.
+- There is no confirmation message after saving.
+
+### 2.3 Display timeout
+
+- The display goes blank after a period with no activity (DSP-10). The user can choose 5, 10, 15, 30 or 60 minutes.
+- Button and encoder input, a change of screen, a brightness change and new monitoring data all count as activity.
+- Any input turns the display back on. **That input is also carried out**, so a press on a blank monitoring screen
+  opens the settings menu.
+- Calibration and the full-screen errors (7.7) are exceptions: input there does not count as activity or turn the
+  display back on.
+- The LEDs are not affected by the timeout.
+
+## 3. Screen map
+
+```mermaid
+stateDiagram-v2
+    [*] --> Starting
+    Starting --> Monitoring: automatic
+    Monitoring --> Settings: press
+    Settings --> Monitoring: Exit
+    state "Settings menu" as Settings {
+        [*] --> Root
+        Root --> DrinkMonitoring: select
+        DrinkMonitoring --> Root: Back
+        Root --> DeviceSystem: select
+        DeviceSystem --> Root: Back
+    }
+    Settings --> Screen: select an action
+    Screen --> Settings: done
+    state "Target, Target time, Confirmation,<br/>Date and time, Calibration,<br/>Test mode, Heap status, About" as Screen
+    Screen --> Error: scale failure in<br/>calibration or test mode
+    Error --> [*]: restart needed
+```
+
+Returning from a screen opens the menu with the same item highlighted.
+
+## 4. Display conventions
+
+| Element | Style |
+|---|---|
+| Background | Black. All drawing is white. |
+| Highlighted menu item | Whole row inverted |
+| Field that can be edited | Underlined |
+| Field being edited, and highlighted Save or Cancel | Inverted |
+| Action or submenu | Right-pointing arrow at the right edge |
+| Back or Exit | Left-pointing arrow at the right edge |
+| Full-screen message | 6 x 10 font, centred, wrapped between words to 21 characters a line |
+
+| Font (pixels) | Used for |
+|---|---|
+| 9 x 15 bold | Values on monitoring screen 1 |
+| 8 x 13 bold | Values on monitoring screens 2 to 5 |
+| 8 x 13 | Editable values, Save and Cancel |
+| 7 x 13 bold | Menu headings |
+| 6 x 13 bold | Titles of editing screens |
+| 6 x 10 | Menu items, messages, status bar, diagnostics |
+| 5 x 7 | Labels on monitoring screens 1 to 3 |
+
+- **Language and units:** English, millilitres and grams. 1 g is treated as 1 ml.
+- **Date and time:** `YYYY-MM-DD` and 24-hour `HH:MM` in the status bar. The editing screen uses `DD-MMM-YYYY`, for example
+  `14-Mar-2026`.
+- **Refresh:** the screen is redrawn after each input or data change and at least every 200 ms.
+
+## 5. Monitoring screens
+
+Monitoring is the normal state after start-up. The top 10 pixels are a status bar with the date on the left and the
+time on the right (DSP-01).
+
+### 5.1 States
+
+| Waiting for activity | Vessel placed | Vessel removed | Scale error |
+|---|---|---|---|
+| ![Waiting for activity](images/ui/mon-waiting.png) | ![Vessel placed](images/ui/mon-1.png) | ![Vessel removed](images/ui/mon-removed.png) | ![Scale error](images/ui/mon-error.png) |
+
+| State | Shown when | Encoder | Button |
+|---|---|---|---|
+| Waiting for activity | From start-up until the first stable weight change of more than 10 g | No effect | Opens settings |
+| Vessel placed | A stable increase of more than 10 g | Changes layout | Opens settings |
+| Vessel removed | A stable decrease of more than 10 g | Changes layout | Opens settings |
+| Scale error | The scale cannot be read. A restart is needed. | No effect | See section 10, item 9 |
+
+On layouts 1 to 4 the cup is shown only while a vessel is on the coaster. The line under it is always shown (DSP-09).
+
+### 5.2 Layouts
+
+Turning the encoder steps through five layouts and wraps round (DSP-02). The choice is saved and restored after a power
+cycle (DSP-08). Layout 1 is the default.
+
+| 1. Average and total | 2. Average against target | 3. Last hour against target |
+|---|---|---|
+| ![Layout 1](images/ui/mon-1.png) | ![Layout 2](images/ui/mon-2.png) | ![Layout 3](images/ui/mon-3.png) |
+
+| 4. Amount to drink | 5. Amount to drink, with progress | Layout 2 in hourly mode |
+|---|---|---|
+| ![Layout 4](images/ui/mon-4.png) | ![Layout 5](images/ui/mon-5.png) | ![Layout 2 in hourly mode](images/ui/mon-2-hourly.png) |
+
+| Label on screen | Value | Layouts |
+|---|---|---|
+| `average ml/hr`, `average ml/hour` | Average rate for the day | 1, 2 |
+| `current ml/hour` | Amount drunk in the last hour | 3 |
+| `target ml/hour` | Daily mode: rate needed to reach the target in time. Hourly mode: the hourly target. | 2, 3 |
+| `ml today`, `today's total ml` | Total since midnight | 1, 2, 3 |
+| `target total ml` | Daily target, or `--` in hourly mode | 2, 3 |
+| `Drink N ml to stay on track` | Target rate minus the last hour's consumption, never below 0. In the final hour before the target time, and after it, this is all that is left of the daily target. | 4, 5 |
+| Progress bar | Today's total as a share of the daily target, stopping at full | 5 |
+
+Values are shown as whole numbers.
+
+## 6. Settings menu
+
+Pressing the button on a monitoring screen opens this menu (SET-02). A heading stays at the top, with up to five rows
+below it.
+
+| Settings | Drink Monitoring | Device & System | Device & System, scrolled |
+|---|---|---|---|
+| ![Settings](images/ui/menu-root.png) | ![Drink Monitoring](images/ui/menu-drink.png) | ![Device and System](images/ui/menu-device.png) | ![Device and System, scrolled](images/ui/menu-device-system.png) |
+
+### 6.1 Contents
+
+| Menu | Item | Type | Options or result | Shown if never set |
+|---|---|---|---|---|
+| **Settings** | Drink Monitoring | Submenu | | |
+| | Device & System | Submenu | | |
+| | About | Action | About screen (7.6) | |
+| | Exit | Exit | Monitoring | |
+| **Drink Monitoring** | Target type | Selector | Daily, Hourly | Daily |
+| | Target | Action | Target screen for the current type (7.1) | 0 |
+| | Daily Target Time | Action | Time screen (7.2) | 00:00 |
+| | Clear logged data | Action | Confirmation screen (7.3) | |
+| | Back | Back | Settings | |
+| **Device & System** | *LEDs* | Section | | |
+| | LED Brightness | Selector | Off, Low, Medium, High, Max | Medium |
+| | *Display* | Section | | |
+| | Brightness | Selector | Low, Medium, High | Medium |
+| | Display timeout | Selector | 5, 10, 15, 30, 60 min | 30 min |
+| | *System* | Section | | |
+| | Set Date/Time | Action | Date and time screen (7.2) | |
+| | Calibration | Action | Calibration (7.4) | |
+| | Test Mode | Action | Test screen (7.5) | |
+| | Heap Status | Action | Heap screen (7.5) | |
+| | Back | Back | Settings | |
+
+### 6.2 Behaviour
+
+- **Selectors:** each press moves to the next option and wraps round. The change applies and is saved at once. There is
+  no undo.
+- **Sections** are centred headings. They cannot be selected and the highlight skips them.
+- **Scrolling:** the highlighted item is the second row, with the one before it above. The first item is an exception
+  when it is at the top.
+- **Back** opens the Settings menu with its first item highlighted.
+- The menu stays open until the user chooses Exit.
+
+## 7. Other screens
+
+### 7.1 Target
+
+| Moving between digits | Editing a digit | Save highlighted | Hourly target |
+|---|---|---|---|
+| ![Digit underlined](images/ui/num-hover.png) | ![Digit inverted](images/ui/num-active.png) | ![Save highlighted](images/ui/num-save.png) | ![Hourly target](images/ui/num-hourly.png) |
+
+| Target type | Title | Range | Digits |
+|---|---|---|---|
+| Daily | `Daily Target` | 0 to 10000 ml/day | 5 |
+| Hourly | `Hourly Target` | 0 to 1000 ml/hour | 4 |
+
+- The leftmost digit is selected first, then the order is left to right, Save, Cancel.
+- Each step adds or subtracts the place value of the digit, so it carries into the others. For example, adding 100 to
+  1950 gives 2050.
+- The value stops at the ends of the range. Subtracting more than is left gives 0.
+
+### 7.2 Time, and date and time
+
+| Daily target time | Date and time | Editing the month |
+|---|---|---|
+| ![Daily target time](images/ui/time.png) | ![Date and time](images/ui/datetime.png) | ![Editing the month](images/ui/datetime-active.png) |
+
+| Screen | Field order | On Save |
+|---|---|---|
+| `Daily Target Time` | Hour, minute, Save, Cancel | Stores the time |
+| `System Date & Time` | Day, month, year, hour, minute, Save, Cancel | Sets the clock within about 1 s |
+
+- Minutes carry into hours. On the date and time screen, hours carry into days, and days into months. On the target
+  time screen, the time wraps at midnight.
+- Changing the month or year keeps the day, or uses the last day of the month if that day does not exist.
+- The date and time screen starts from the current time and does not advance while it is open.
+
+### 7.3 Confirmation
+
+![Confirmation](images/ui/confirm.png)
+
+Shown before clearing the logged data. `[No]` is highlighted first (SET-10). Turning either way swaps between
+`[Yes]` and `[No]`. Both return to the settings menu. `[Yes]` also clears the log and sets the day's total and
+last-hour figure to 0.
+
+### 7.4 Calibration
+
+| 1 | 2 | 3 | 4 |
+|---|---|---|---|
+| ![Remove items](images/ui/cal-1.png) | ![Please wait](images/ui/cal-2.png) | ![Put 500 g on](images/ui/cal-3.png) | ![Complete](images/ui/cal-4.png) |
+
+| Step | User action | Next |
+|---|---|---|
+| 1. Empty the coaster | Press | 2, while it measures the empty weight |
+| 2. Please wait | None | 3, or 4 the second time |
+| 3. Add a 500 g mass | Press | 2, while it measures the mass |
+| 4. Complete | None | Settings menu after 2 s |
+
+The encoder has no effect, and there is no way to cancel. If the scale fails, the error screen (7.7) appears.
+
+### 7.5 Diagnostics
+
+| Test mode | Heap status |
+|---|---|
+| ![Test mode](images/ui/test.png) | ![Heap status](images/ui/heap.png) |
+
+- **Test mode** counts encoder steps each way and button presses, and shows the live weight, date and time. Counts are
+  kept until restart. Hold the button for at least 2 s and release it to leave (SYS-02). The screen does not say this.
+- **Heap status** shows memory use when the screen was opened. Press to leave.
+
+### 7.6 About
+
+![About](images/ui/about.png)
+
+Shows the package name and version, commit, release tag, licence and repository address (SET-12). A `+` after the
+commit means the firmware was built with uncommitted changes. If there is no release tag, `No tag` is shown.
+
+Lines that are too long scroll left by one character at each redraw, then start again. Turning the encoder moves the list
+up or down by one line; turning back stops at the first line. Press to leave.
+
+### 7.7 Start-up and errors
+
+| Starting | Error |
+|---|---|
+| ![Starting](images/ui/startup.png) | ![Error](images/ui/error.png) |
+
+| Message | Cause |
+|---|---|
+| `Scale calibration failed` | The scale failed during calibration |
+| `Scale reading failed` | The scale failed in test mode |
+
+Both error screens ignore all input. The coaster must be restarted.
+
+## 8. LED ring
+
+| When | Colour (RGB) | Pattern |
+|---|---|---|
+| Starting | Off | |
+| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, 0.25 turns/s |
+| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, 0.25 turns/s |
+| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, 0.75 turns/s |
+| Settings menu | Purple (191, 64, 191) | Steady |
+| Calibration: empty the coaster | Red (255, 0, 0) | Steady |
+| Calibration: add the mass | Violet (177, 3, 252) | Pulsing, 3 times/s |
+| Calibration: complete | Green (0, 255, 0) | Rotating, 1 turn/s |
+| About | Rainbow | Rotating, 0.5 turns/s |
+| Test mode | Red, then green, then blue | One LED at a time round the ring, 10 s for all three |
+| Error screen | Red (255, 0, 0) | Pulsing, 3 times/s |
+
+- **"Behind target"** is the target rate minus the amount drunk in the last hour. In daily mode, in the final hour before
+  the target time and after it, the amount still to drink is used instead.
+- **Rotating** patterns fade from bright to dark round the ring: three times while monitoring, and twice for
+  calibration.
+- **Other screens** keep the pattern from the screen before. The number, time, date, confirmation and heap screens
+  therefore stay purple.
+- **Brightness** follows the LED Brightness setting on every screen. Off turns all patterns off.
+
+| Setting | Off | Low | Medium | High | Max |
+|---|---|---|---|---|---|
+| LED level (0-255) | 0 | 75 | 128 | 200 | 255 |
+| Display contrast (0-255) | - | 0 | 128 | 255 | - |
+
+## 9. Firmware update interface
+
+### 9.1 On the coaster
+
+Hold the button while powering on, and keep holding it for 2 s (BOOT-01).
+
+| Step | Screen | Shown |
+|---|---|---|
+| 1 | ![Bootloader starting](images/ui/boot-1.png) | Briefly at every power-on |
+| 2 | ![Hold button](images/ui/boot-2.png) | While the button is held. Releasing it early starts the coaster normally. |
+| 3 | ![Waiting for firmware](images/ui/boot-3.png) | After 2 s, until a transfer starts |
+| 4 | ![Transferring](images/ui/boot-4.png) | During the transfer, with the number of chunks received |
+| 5 | ![Installing](images/ui/boot-5.png) | When the firmware has been received and checked |
+
+- A normal start shows `Starting up...`, the same message as the application, so the change-over is not visible.
+- If the firmware fails its check, no message is shown and the existing firmware starts.
+- There is no way to cancel update mode except to remove power.
+- The display is at full brightness, and the bootloader does not drive the LEDs.
+
+### 9.2 Web page
+
+The page needs a browser with Web Serial, such as Chrome, Edge or Opera.
+
+| Control | Action |
+|---|---|
+| **Load Latest Release** | Loads the latest release. The version is shown beside the button. |
+| **Select Local Firmware File** | Loads a `.bin` file. The size is shown. |
+| **Connect and Upload to Device** | Asks the user to choose a serial port, then starts the upload at once |
+| **Disconnect** | Closes the connection. Available only while connected. |
+
+| Status | Meaning |
+|---|---|
+| `Ready` | Waiting for the user |
+| `Downloading latest release...` | Fetching the release |
+| `Download Failed` | The release could not be fetched |
+| `Connected`, `Initializing...`, `Uploading...` | Upload stages. A progress bar and chunk count are shown. |
+| `Complete` | The session ended. Changes to `Disconnected` after about 0.5 s. |
+| `Upload Failed` | The upload stopped. Choose Disconnect before trying again. |
+| `Connection Failed` | The port could not be opened, no port was chosen, or the browser has no Web Serial |
+| `Disconnected` | The connection is closed |
+
+The log shows successes in green and errors in red, each with a time. Choosing Connect with no firmware loaded only
+adds an error to the log. An upload stops with an error after 120 s.
+
+### 9.3 Command-line tool
+
+```text
+firmware-loader-cli [--port <port>] [--log-level <level>] <firmware.bin>
+```
+
+| Option | Default | Values |
+|---|---|---|
+| `--port` | The first port found | Any serial port. The tool lists those available. |
+| `--log-level` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
+
+It shows a progress bar with the chunk count and time left.
+
+## 10. Known problems and points to review
+
+"Bug" items already have an issue. "Review" items were found while writing this document. They come from reading the code
+and have no issue yet. Some may be intended.
+
+| # | Type | Behaviour | Section | Tracked in |
+|---|---|---|---|---|
+| 1 | Bug | After a few minutes in the settings menu, or on any screen other than monitoring, the coaster can stop responding. | 6 | [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7) |
+| 2 | Bug | The display does not time out while monitoring. | 2.3 | [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) |
+| 3 | Bug | A new display timeout is wrong until restart. | 2.3 | [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) |
+| 4 | Bug | Host tools report success when the coaster rejects the firmware. | 9 | [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10) |
+| 5 | Bug | Turning quickly through the layouts can crash the coaster. | 5.2 | [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11) |
+| 6 | Bug | Yesterday's total stays on screen after midnight. | 5.2 | [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) |
+| 7 | Bug | Menu problems: selector changes are forgotten after Back, the menu reopens on Exit, the first turn or press in Device & System does nothing, and turning back can stop on a section. | 6 | [Menu library issues](https://github.com/paulhampson/simple-embedded-graphics-menu/issues) |
+| 8 | Review | If the display timeout has never been set, the menu shows 30 min but 15 min is used. | 6.1 | SET-07 |
+| 9 | Review | After a scale error while monitoring, the drink monitor stops reading messages. Input is expected to stop working after about 20 more messages. | 5.1 | - |
+| 10 | Review | A scale error while monitoring does not change the LEDs. They can stay green. | 8 | - |
+| 11 | Review | After leaving settings, the LEDs stay purple until the next monitoring update, up to about 60 s. | 8 | - |
+| 12 | Review | The daily target time starts as 00:00, which has always passed. Until it is set, the whole daily target is treated as due now. | 5.2, 8 | - |
+| 13 | Review | The input that wakes the display is also carried out. | 2.3 | - |
+| 14 | Review | The last letter of `Heap Free: 14852 bytes` is cut off at the right edge. | 7.5 | - |
+| 15 | Review | Layout 1 uses `ml/hr`, and the others use `ml/hour`. | 5.2 | - |
+| 16 | Review | The web page hides information messages, including "Please wait for device to load firmware and boot". | 9.2 | - |
+
+## 11. Planned changes
+
+These requirements would change this specification. [REQUIREMENTS.md](REQUIREMENTS.md) has the full text.
+
+| Area | Requirements |
+|---|---|
+| Monitoring screens | DSP-11 to DSP-16: celebration, flight path, bar graph, cup icon in the status bar, history graph, custom screens |
+| Settings | SET-11 long press to clear data, SET-13 menu timeout, SET-14 factory reset |
+| Calibration | WGH-08 cancel |
+| LEDs | LED-04 to LED-12: reminders, timeout, thresholds, colours, patterns without motion, smooth changes |
+| Time | TIM-03 to TIM-07: time zone, daylight saving, display format, alarm, Pomodoro |
+| Update mode | BOOT-09 start from the settings menu |
