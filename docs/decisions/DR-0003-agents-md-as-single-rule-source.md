@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-28 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-28 |
 | **Requirements** | None |
 | **Related** | [AGENTS.md](../../AGENTS.md) |
 

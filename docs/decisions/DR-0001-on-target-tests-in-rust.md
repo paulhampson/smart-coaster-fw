@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-28 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-28 |
 | **Requirements** | SYS-09, SYS-10, SYS-12 |
 | **Related** | [Verification plan](../VERIFICATION_PLAN.md), section 6.1; DR-0002; OI-0002 |
 
