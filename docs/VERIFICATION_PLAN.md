@@ -1,0 +1,598 @@
+# Smart Coaster Verification Plan
+
+How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
+
+- **Status:** a plan. The test suites, command interface and display capture described here are not built yet.
+- **Off device:** four layers of automated tests that run in CI on every pull request.
+- **On target:** automated tests on a real coaster, connected by SWD, USB and UART, that must pass before a release.
+- **Bugs** are tracked in GitHub issues, not here. Section 8.3 says how tests refer to them.
+
+## Contents
+
+1. [Approach](#1-approach)
+2. [Changes needed to make the firmware testable](#2-changes-needed-to-make-the-firmware-testable)
+3. [Off-device tests](#3-off-device-tests)
+4. [Test command interface](#4-test-command-interface)
+5. [Display capture](#5-display-capture)
+6. [On-target test rig](#6-on-target-test-rig)
+7. [On-target tests](#7-on-target-tests)
+8. [CI and the release gate](#8-ci-and-the-release-gate)
+9. [Requirement coverage](#9-requirement-coverage)
+10. [What automation does not cover](#10-what-automation-does-not-cover)
+11. [Delivery order](#11-delivery-order)
+
+## 1. Approach
+
+| Layer | What it proves | Runs on | When |
+|---|---|---|---|
+| L0 Static | The code is formatted, lint-free, builds for every target and fits in memory | CI | Every pull request and push to `main` |
+| L1 Unit | One function or type gives the right answer | CI | Same |
+| L2 Component | One task behaves correctly over time with its neighbours faked; every screen looks right | CI | Same |
+| L3 System | The whole application, the update protocol, the command-line tool and the web page work together | CI | Same |
+| L4 On target | The real binaries work on the real board | Rig | Release gate, and on request |
+
+A test belongs in the lowest layer that can prove the point. L4 is for what only hardware can show: drivers, timing,
+flash, interrupts, memory and the bootloader. It is not a second copy of L2.
+
+```mermaid
+flowchart TB
+    subgraph ci["CI, no hardware"]
+        L0["L0 Static<br/>format, lint, build, size"]
+        L1["L1 Unit<br/>calculations, encoding, framing"]
+        L2["L2 Component<br/>one task, virtual clock, golden images"]
+        L3["L3 System<br/>simulated coaster, update protocol, tools"]
+        L0 --> L1 --> L2 --> L3
+    end
+    subgraph rig["Rig, real coaster"]
+        HT["L4 test image<br/>full suite through the command interface"]
+        RT["L4 release image<br/>shorter suite on the exact files to be released"]
+        HT --> RT
+    end
+    L3 -- "release tag" --> HT
+    RT -- "all passed" --> rel["Draft release"]
+```
+
+Three decisions shape the plan:
+
+1. **One command interface, two devices.** The simulated coaster in L3 and the real coaster in L4 accept the same
+   commands, so system test scripts can run on both. A script is developed in CI and then reused on the rig.
+2. **Two images on target.** Commands that inject weights should not be in a released product, so they are compiled only
+   into a test image. The release image is then tested separately, using only SWD and USB.
+3. **Time is controlled.** Much of the behaviour depends on minutes, hours and midnight. Off device, tests use a virtual
+   clock. On target, tests set the real-time clock close to the moment of interest.
+
+### Starting point
+
+- CI builds the bootloader, application, command-line tool and web page, but runs no tests.
+- The only two tests in the repository are placeholders.
+- `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` already build and run tests on a
+  computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
+
+## 2. Changes needed to make the firmware testable
+
+| ID | Change | Why |
+|---|---|---|
+| T1 | Move hardware-independent application code into a new library crate, `smartcoaster-core`. The application crate keeps `main.rs`, pin assignments and drivers. | Lets the code run on a computer |
+| T2 | Replace the remaining hardware types in that code with traits (table below). | Same |
+| T3 | Put `defmt` behind a small logging layer that uses `log` on a computer. | `defmt` needs a target-side logger to link |
+| T4 | Split the drink monitor's calculations (rates, targets, hours left, daily reset) from its message handling, as plain functions. | Needed for SYS-08; unit tests need no tasks or channels |
+| T5 | Make the bootloader's download loop generic over a byte stream, a flash device and a status sink. | It is tied to `embassy-usb` types today |
+| T6 | Add the display recorder (section 5). | Capture on both images |
+| T7 | Add the `test-cli` feature and UART task (section 4). | On-target control |
+
+Hardware types to abstract in T2:
+
+| Today | Used by | Replace with |
+|---|---|---|
+| `embassy_rp::gpio::Input` | `Debouncer`, rotary encoder | `embedded-hal` `InputPin` and `embedded-hal-async` `Wait`, as the HX711 driver already does |
+| `Ds323x` on `I2C1` | `RtcControl` | A small `Clock` trait: get and set date and time |
+| `embassy_rp::flash::Flash` | Storage manager type aliases | A type parameter. `StorageManagerSequentialStorage` is already generic over `NorFlash` |
+| `PioWs2812` | `LedController` | A `write(&[RGB8])` trait |
+| `sh1106` over I2C | `DisplayManager` | Nothing to do. It is already generic over `DisplayInterface` |
+
+`AsyncStrainGaugeInterface`, `WeighingSystem` and `SettingsAccessor` already exist as traits, so weights, calibration and
+settings can be faked without further change.
+
+**Rules for tests:**
+
+- **Virtual clock:** use the `mock-driver` feature of `embassy-time`. A quick trial ran an hour of a repeating
+  60-second timer in about 2 ms.
+- **One process per test:** the application's channels and stores are `static`. Run tests with `cargo nextest`, which
+  starts a process for each test, so no state leaks between them.
+- **Flash model:** a RAM-backed `NorFlash` with the real page and sector sizes. It rejects writes to flash that has not
+  been erased, and can fail or stop part-way through an operation on demand.
+- **No sleeps:** a test waits for a condition with a time limit, never for a fixed delay.
+
+## 3. Off-device tests
+
+### 3.1 L0: static checks
+
+| ID | Check | Fails when |
+|---|---|---|
+| ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference or warning |
+| ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails |
+| ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated |
+| ST-4 | The release image contains no test command code | A `test_cli` symbol is found |
+| ST-5 | `cargo deny` | A dependency has a known vulnerability or an incompatible licence |
+| ST-6 | Requirement coverage (section 9) | An Implemented or Partial requirement has no test |
+
+For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static RAM for the application, including its
+16 KB heap, and 56 KB of flash for the bootloader. There is ample room for the test interface.
+
+### 3.2 L1: unit tests
+
+| ID | Subject | Main cases |
+|---|---|---|
+| UT-CALC | Consumption calculations | Day average with less than 1 hour elapsed; last-hour sum at the edges of the window; hours left at, before and after the target time; target already met; daily reset across midnight, month and year ends; targets of 0 and the maximum |
+| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; negative loads; sign extension at 24 bits; calibration with no mass placed |
+| UT-SET | Settings values | Round trip of every setting; every option in the menu converts to the value used; unset and corrupt values give the documented default |
+| UT-LOG | Log records | Encode and decode; records from older firmware still decode; corrupt data gives an error, not a panic |
+| UT-MSG | USB messages | Round trip of every message; CRC and framing errors; split and joined frames; property tests with random bytes, which must never panic |
+| UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
+| UT-UTIL | Shared drawing helpers | Text fitting and alignment |
+
+UT-CALC and UT-MSG also use property tests (`proptest`), such as "the total never decreases within a day" and "decoding
+an encoded message gives the original".
+
+### 3.3 L2: component tests
+
+Each test runs one real task with fake neighbours and the virtual clock.
+
+| ID | Component | Main cases |
+|---|---|---|
+| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+| CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery |
+| CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
+| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running |
+| CT-LED | LED manager and controller | Pattern for each state; colour at each threshold; brightness; 30 frames per second |
+| CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; fast turning; long press |
+| CT-RTC | Clock task | Set, read, update once per second, read failure |
+
+### 3.4 L2: golden screen images
+
+| ID | Subject |
+|---|---|
+| UI-MON | The five monitoring layouts, with typical, zero, maximum and over-target values |
+| UI-MENU | Every settings menu page, highlighted item and option |
+| UI-SET | Number, time, date, confirmation, calibration, test mode, About, heap and error screens |
+| UI-BOOT | Every bootloader screen |
+
+- The real screen code draws into the display recorder, and the result is compared with a stored PNG. Every pixel must
+  match.
+- A failure uploads the expected image, the actual image and a highlighted difference.
+- Reference images change only through `cargo xtask update-golden`, so every visual change appears in the pull request.
+- Date, version and commit are fixed values in these tests.
+- [UI_SPECIFICATION.md](UI_SPECIFICATION.md) can use the same images, so its screenshots stay up to date.
+
+### 3.5 L3: system tests
+
+**Simulated coaster.** `smartcoaster-sim` is a computer program that runs every application task from `smartcoaster-core`
+with fake drivers. It offers the section 4 command interface on a pseudo-terminal, which looks like a serial port. An
+extra command, `sim advance <seconds>`, moves its clock.
+
+| ID | Scenario |
+|---|---|
+| SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
+| SIM-SET | Change every setting through the menu, restart, and check each is kept and used |
+| SIM-CAL | Calibrate through the screens, then check a known mass |
+| SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working |
+| SIM-SOAK | 30 simulated days of random but repeatable input; no panic, no stall, no heap growth |
+
+**Firmware update and tools.**
+
+| ID | Subject | Main cases |
+|---|---|---|
+| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage |
+| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; rejection gives an error and non-zero exit code; no port found; options |
+| WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
+
+## 4. Test command interface
+
+A text interface on UART0, compiled only with the `test-cli` feature.
+
+- **Connection:** header H4 on PCB revision 1. Pin 3 is the coaster's TX (GPIO0), pin 1 its RX (GPIO1) and pin 2 ground.
+  115200 baud, 8N1, 3.3 V. The firmware uses neither GPIO today.
+- **Runs in:** the high-priority executor, so it still answers when the display or storage task is busy or stuck.
+- **Never changes behaviour:** commands act on the coaster's inputs and read its state. They do not call application
+  logic directly.
+
+### 4.1 Format
+
+A request is `<sequence> <command>`. A reply is any number of data lines, then one final line. Each reply line ends with
+a CRC-16 of the line.
+
+```text
+> 17 weight set 412.5
+< 17 ok *3F2A
+> 18 status
+< 18 : state=Monitoring substate=VesselPlaced total=250 rate=125 *91C4
+< 18 ok *77B0
+> 19 weight set abc
+< 19 err bad-argument *0D11
+```
+
+*The CRC values are examples.*
+
+- Requests are at most 128 characters and reply lines at most 160. The host waits for the
+  final line before sending the next request.
+- If no final line arrives within 1 second, the host sends the same line again. The coaster repeats its stored reply to a
+  repeated sequence number and does not carry out the command twice. This matters because interrupts are off while flash
+  is erased, so received characters can be lost.
+
+### 4.2 Commands
+
+| Command | Action |
+|---|---|
+| `version` | Version, commit, build type, PCB revision |
+| `status` | Application state, monitoring state, total, rates, targets, active layout |
+| `btn press\|release\|click\|hold <ms>` | Drive the button input |
+| `enc <n>` | Turn the encoder `n` steps; negative is anticlockwise |
+| `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
+| `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
+| `rtc get\|set <ISO date-time>` | Read or set the clock chip |
+| `setting get\|set <name> [value]` | Read or write a stored setting |
+| `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
+| `log fill <n>` | Write `n` generated records, to test a full log quickly |
+| `display info` | Frame number, display on or off, contrast |
+| `display dump` | Send the current frame (section 5) |
+| `led get` | The last 12 colours sent to the LEDs |
+| `tasks` | Time since each task last ran, and messages waiting in each channel |
+| `mem` | Heap used and peak, and peak stack use |
+| `reset` | Restart the coaster |
+
+**How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the switch connects them to ground. The
+command overrides the pad's output so that the RP2040 itself pulls the line low, then lets go. The pin voltage really
+changes, so interrupts, the debouncer and the encoder decoder are all tested. The line is only ever pulled low, so using
+the physical knob at the same time does no harm.
+
+**How weights are injected.** The replacement is at `AsyncStrainGaugeInterface`, the lowest software level above the
+HX711 driver. Filtering, calibration and drink detection therefore run as normal. `weight set` converts grams to counts
+with the stored calibration.
+
+## 5. Display capture
+
+A **recorder** sits between the `sh1106` driver and the I2C bus. It forwards everything and keeps a copy of what was sent.
+
+```mermaid
+flowchart LR
+    screens["Screens"] --> gm["sh1106 GraphicsMode"] --> rec["Recorder"]
+    rec --> i2c["I2C"] --> panel["Display"]
+    rec --> mir["DISPLAY_MIRROR<br/>static, about 1 KB"]
+    mir -- "test image: display dump" --> uart["UART"]
+    mir -- "either image: memory read" --> swd["SWD"]
+    uart --> png["PNG"]
+    swd --> png
+```
+
+- **What it stores:** 1024 bytes of pixels, a frame counter, on/off state and contrast, in a fixed, unmangled static.
+  Test scripts find its address in the ELF file.
+- **In both images:** it costs about 1 KB of RAM and lets the release image be checked over SWD while it runs.
+- **Whole frames only:** the counter is odd while a frame is being written and even when it is complete. A reader accepts
+  a frame only if the counter is even and the same before and after reading.
+- **Transfer:** `display dump` sends 16 lines of 64 bytes in hexadecimal, each with the usual CRC. A frame takes about
+  0.2 seconds at 115200 baud.
+- **Same decoder everywhere:** L2, L3 and L4 all produce the same PNG format and can share reference images.
+- **Trial:** a recorder of this design, run against the real `sh1106` 0.5.0 driver on a computer, matched the drawn image
+  in all 8,192 pixels. The driver writes from column 2 of the controller's 132, so the recorder removes that offset.
+
+**How tests compare a capture:**
+
+1. Wait until the screen is stable or a condition is met, with a time limit.
+2. Mask areas that change by themselves, such as the clock, and compare the rest exactly.
+3. Save every capture with the results, whether it passed or failed.
+
+The capture shows what the coaster sent to the display. It does not show that the panel lit up (section 10).
+
+## 6. On-target test rig
+
+```mermaid
+flowchart LR
+    subgraph host["Rig computer: self-hosted GitHub runner"]
+        py["pytest suite"]
+        prs["probe-rs"]
+        ldr["firmware-loader-cli"]
+        py --> prs
+        py --> ldr
+    end
+    dbg["Debug probe<br/>SWD and UART"]
+    subgraph dut["Smart Coaster, PCB revision 1"]
+        h5["H5 SWD"]
+        h4["H4 UART0"]
+        usb["USB-C"]
+    end
+    prs --> dbg
+    py -- "commands" --> dbg
+    dbg --> h5
+    dbg --> h4
+    ldr -- "firmware update" --> usb
+    host -- "power" --> usb
+```
+
+| Connection | Used for |
+|---|---|
+| SWD (H5: 3 SWDIO, 2 ground, 1 SWCLK) | Flashing, reset, `defmt` log, reading `DISPLAY_MIRROR`, operating inputs on the release image |
+| UART (H4) | Test commands |
+| USB | Power, and firmware update in the bootloader |
+
+- **Equipment:** one coaster with scale, display and LEDs fitted, used only for testing, and one probe that offers both
+  SWD and a serial port, such as the Raspberry Pi Debug Probe. No other wiring is needed.
+- **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
+- **Test language:** Python with `pytest`, for its fixtures, image handling and JUnit reports. The scripts call the
+  project's own command-line tool for updates.
+- **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
+  application. Tests that change settings restore them.
+- **Useful extra:** a USB hub with switchable power allows real power cuts. Without it, SWD reset stands in for a power
+  cycle.
+
+**Operating the release image over SWD.** The debug port can write the same pad registers while the firmware runs:
+
+| Input | Register | Pull low | Let go |
+|---|---|---|---|
+| Encoder A (GPIO23) | `0x400140BC` | `0x3205` | `0x0005` |
+| Encoder B (GPIO24) | `0x400140C4` | `0x3205` | `0x0005` |
+| Button (GPIO25) | `0x400140CC` | `0x3205` | `0x0005` |
+
+Firmware sets these registers when it starts, so a press must begin after that. The bootloader reads the button
+immediately after setting it up, so the update-mode test stops at a breakpoint there, pulls the line low, and continues.
+Tests that only need update mode can instead write the bootloader's "update requested" value (`0xE0`) to its state
+sector at `0x10010000`.
+
+These register values come from the RP2040 definitions in `embassy-rp`. They have not been tried on a coaster, so that is
+the first task in stage 4 (section 11).
+
+## 7. On-target tests
+
+**Applied to every test:** the `defmt` log is recorded. A panic, an unexpected reset or an unexpected error-level message
+fails the test, even if its own checks pass.
+
+### 7.1 Test image
+
+| ID | Test | Pass when |
+|---|---|---|
+| HT-01 | Start-up | The monitoring wait screen appears within 5 s; no errors in the log |
+| HT-02 | Real scale | Readings arrive at least 4 times per second; noise with no load is within the agreed limit; driver errors are zero over 60 s |
+| HT-03 | Calibration | Following the screens with injected loads gives a 500 g reading within 1 g, and it survives a reset |
+| HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change is ignored |
+| HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
+| HT-06 | Midnight | Clock set to 23:59:50; the total resets and the screen shows it within 60 s |
+| HT-07 | Monitoring layouts | Each of the five layouts matches its reference image; the choice survives a reset |
+| HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed |
+| HT-09 | Menu | Every item is reached with the encoder and matches its reference image |
+| HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset |
+| HT-11 | Date and time | Setting them through the screens changes the clock chip; time keeps running across a reset |
+| HT-12 | History | Fill the log past its limit; the oldest records go, the rest read back; clearing asks first and defaults to "No" |
+| HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
+| HT-14 | Display timeout | With a 5-minute timeout the screen blanks at 5 minutes ± 5 s and wakes on input |
+| HT-15 | LEDs | The colours sent match the state and thresholds; 30 ± 3 updates per second, including during a 60-second log read |
+| HT-16 | Scale fault | The error screen and LED pattern appear, and input still works |
+| HT-17 | Test mode, About and heap screens | Values match `status`, `version` and `mem`; a 2 s hold leaves test mode |
+| HT-18 | Load | 15 minutes of combined drinks, menu use and log writes: every task keeps running, input reaches the screen within 500 ms, heap returns to its starting level, and stack has at least 25% spare |
+
+### 7.2 Release image and bootloader
+
+These use the exact files to be released, controlled only by SWD and USB.
+
+| ID | Test | Pass when |
+|---|---|---|
+| RT-01 | Identity | SHA-256 of each file matches the build job; the About screen shows the release version and commit |
+| RT-02 | Start-up and use | Starts to the wait screen; the menu opens, scrolls and closes; no panic in 5 minutes |
+| RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; screens match their references |
+| RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept |
+| RT-05 | Damaged image | A wrong hash is refused, the tool reports failure, and the old application still runs |
+| RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds |
+| RT-07 | Interrupted installation | Reset at 10 points during the swap; the coaster always ends with a working application |
+| RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
+| RT-09 | USB identity | The coaster appears as a serial device with the expected names |
+
+RT-08 needs a small fixture application, kept in the repository and never released.
+
+## 8. CI and the release gate
+
+### 8.1 Jobs
+
+```mermaid
+flowchart LR
+    pr["Pull request or<br/>push to main"] --> static["static"] & unit["unit and component"] & system["system"] & web["web"] & build["build"]
+    tag["Tag v*"] --> static & unit & system & web & build
+    static & unit & system & web & build --> gate{"All passed,<br/>and a v* tag?"}
+    gate -- yes --> hil["on-target<br/>HT, then RT"]
+    hil -- passed --> rel["release<br/>draft with the tested files"]
+    hil -- failed --> stop["No release<br/>results attached to the run"]
+```
+
+| Job | Contents | Time target |
+|---|---|---|
+| `static` | ST-1, ST-3 to ST-6 | 5 min |
+| `unit and component` | UT, CT, UI | 5 min |
+| `system` | SIM, XFR, CLI | 10 min |
+| `web` | WEB | 5 min |
+| `build` | ST-2; stores the images with their SHA-256 values | As today |
+| `on-target` | HT and RT | 90 min |
+
+The times are targets to design towards, not measurements. Jobs run in parallel, so a pull request should finish in about
+10 minutes.
+
+### 8.2 Release rules
+
+- The existing `release` job gains `on-target` as a required earlier job. A failure means no draft release is made.
+- The release contains the same files that were tested. They are not rebuilt.
+- Every HT and RT test must pass, apart from HT tests marked as expected failures (section 8.3). A test
+  that could not run counts as a failure.
+- The rig may repeat a test once only after a rig fault, such as a lost probe. A failed check is never retried.
+- The run keeps the JUnit report, `defmt` logs, UART transcript and all screen captures. A summary is attached to the
+  release.
+- `web-interface-v*` releases need the `web` job, but not the rig.
+- The on-target job can also be started by hand on `main`, so problems are found before a tag is made.
+
+**Rig security.** The repository is public, so a self-hosted runner must never run code from a pull request:
+
+- The on-target job runs only for `v*` tags and manual starts, in a protected GitHub environment that needs approval.
+- The runner has no access to anything except the rig, and uses a read-only repository token.
+
+### 8.3 Tests for known bugs
+
+- A test for an open bug is written to check the correct behaviour and marked as an expected failure with its issue
+  number.
+- If such a test starts to pass, the run fails until the mark is removed. Fixed bugs therefore gain a permanent test.
+- Expected failures are listed in the release summary. An expected failure in RT blocks the release.
+
+## 9. Requirement coverage
+
+Tests carry the IDs of the requirements they check, for example `#[doc = "req: MON-05"]` in Rust and
+`@pytest.mark.req("MON-05")` in Python. ST-6 collects these and compares them with REQUIREMENTS.md.
+
+The tables cover every requirement that is Implemented or Partial. A Planned requirement gains a row, and its tests, in
+the pull request that builds it.
+
+**Weighing and calibration**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| WGH-01 | CT-WGH | HT-02 |
+| WGH-02 | CT-APP, SIM-CAL, UI-SET | HT-03 |
+| WGH-03 | UT-WGH, CT-WGH | HT-03 |
+| WGH-04 | CT-STO, SIM-CAL | HT-03 |
+| WGH-05 | CT-WGH, CT-APP, SIM-ERR | HT-16 |
+
+**Drink monitoring**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| MON-01 | CT-MON | HT-04 |
+| MON-02 | CT-MON | HT-04 |
+| MON-03 | UT-CALC, CT-MON | HT-04 |
+| MON-04 | CT-MON, SIM-DAY | HT-04 |
+| MON-05 | UT-CALC, CT-MON, SIM-DAY | HT-06 |
+| MON-06 | UT-CALC | HT-05 |
+| MON-07 | UT-CALC, CT-MON | HT-05 |
+| MON-08 | CT-MON, CT-STO | HT-05 |
+| MON-09 | CT-MON, CT-APP | HT-13 |
+
+**Targets**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| TGT-01 | CT-MON, SIM-SET | HT-05 |
+| TGT-02 | UT-SET, UI-SET | HT-10 |
+| TGT-03 | UT-SET, SIM-SET | HT-10 |
+| TGT-04 | UT-CALC | HT-05 |
+| TGT-05 | CT-MON | HT-05 |
+| TGT-06 | UT-CALC, CT-MON | HT-05 |
+
+**Display**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| DSP-01 | UI-MON | HT-07 |
+| DSP-02 | CT-APP, SIM-SOAK | HT-07, HT-08 |
+| DSP-03 | UI-MON | HT-07 |
+| DSP-04 | UI-MON | HT-07 |
+| DSP-05 | UI-MON | HT-07 |
+| DSP-06 | UI-MON | HT-07 |
+| DSP-07 | UI-MON | HT-07 |
+| DSP-08 | CT-STO, SIM-SET | HT-07 |
+| DSP-09 | UI-MON | HT-07 |
+| DSP-10 | CT-APP, SIM-SET | HT-14 |
+
+**Settings and input**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| SET-01 | CT-HMI | HT-08 |
+| SET-02 | CT-APP | HT-09, RT-02 |
+| SET-03 | UI-MENU | HT-09 |
+| SET-04 | UI-MENU, SIM-SET | HT-09 |
+| SET-05 | UI-MENU, CT-APP | HT-09 |
+| SET-06 | UT-SET, SIM-SET | HT-10 |
+| SET-07 | UT-SET, SIM-SET | HT-10, HT-14 |
+| SET-08 | UT-SET, CT-LED | HT-10 |
+| SET-09 | UI-SET, CT-APP | HT-10, HT-11 |
+| SET-10 | UI-SET, CT-STO | HT-12 |
+| SET-12 | UI-SET | HT-17, RT-01 |
+
+**LEDs**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| LED-01 | CT-LED | HT-15 |
+| LED-02 | CT-LED | HT-15, HT-16 |
+| LED-03 | CT-LED | HT-15 |
+
+**Time**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| TIM-01 | CT-RTC | HT-11 |
+| TIM-02 | UI-SET, CT-RTC | HT-11 |
+
+**Storage**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| NVM-01 | CT-STO, SIM-SET | HT-10 |
+| NVM-02 | UT-LOG, UT-SET | RT-04 |
+| NVM-03 | CT-MON, SIM-DAY | HT-12 |
+| NVM-04 | CT-STO | HT-12 |
+| NVM-05 | CT-STO | HT-15, HT-18 |
+
+**Bootloader**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| BOOT-01 | - | RT-03 |
+| BOOT-02 | UI-BOOT | RT-03 |
+| BOOT-03 | XFR | RT-04, RT-09 |
+| BOOT-04 | UT-MSG, XFR | RT-04 |
+| BOOT-05 | XFR | RT-05 |
+| BOOT-06 | - | RT-08 |
+| BOOT-07 | UT-MSG, XFR | RT-04 |
+
+**Host tools**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| HOST-01 | CLI, ST-2 | RT-04 |
+| HOST-02 | CLI | RT-04 |
+| HOST-03 | WEB | - |
+| HOST-04 | UT-HOST, CLI, WEB | RT-05 |
+| HOST-05 | WEB | - |
+
+**System**
+
+| Requirement | Off device | On target |
+|---|---|---|
+| SYS-01 | - | HT-01, HT-02, HT-11, HT-15 |
+| SYS-02 | CT-APP, UI-SET | HT-17 |
+| SYS-03 | UI-SET | HT-17 |
+| SYS-04 | - | HT-15, HT-18 |
+| SYS-05 | ST-2 | - |
+| SYS-06 | - | Shown by the release workflow running |
+
+## 10. What automation does not cover
+
+| Gap | Handling |
+|---|---|
+| The panel shows what was sent to it | Manual look at each release: test mode, one monitoring screen |
+| The LEDs light with the right colours; the LED data line gives no feedback | Same manual look |
+| The load cell measures a real mass correctly | Manual check with a 500 g mass, for each release and after hardware changes |
+| The feel of the encoder and button | Manual, after hardware changes |
+| Real power loss, if the rig has no switchable USB power | SWD reset; add a switchable hub if possible |
+| Clock accuracy and battery backup | Manual, once per hardware revision |
+| Windows and macOS command-line tool with a real coaster | CI builds them and tests the shared code; manual check when serial code changes |
+| Web Serial in a real browser with a real coaster | Manual check for each web page release |
+| Enclosure (HW-01, HW-02) | Inspection |
+
+The manual checks for a firmware release take a few minutes. Their results go in the draft release before it is published.
+
+## 11. Delivery order
+
+Each stage is useful by itself.
+
+| Stage | Work | Result |
+|---|---|---|
+| 1 | L0 checks; UT-MSG, UT-HOST and UT-UTIL; add the test jobs to CI | Real tests in CI with no change to the firmware |
+| 2 | T1 to T4; UT-CALC, UT-WGH, UT-SET, UT-LOG; CT tests | Core behaviour covered; SYS-08 met |
+| 3 | T5 and T6; golden images; simulated coaster with the command interface; XFR, CLI and WEB | All off-device layers in place |
+| 4 | T7; try the pad override and capture on a coaster; build the rig; HT-01 to HT-04 | First on-target results, started by hand |
+| 5 | Remaining HT and RT tests | Full on-target suite, reporting only |
+| 6 | Make `on-target` required for a release, after 10 clean runs in a row | Release gate active |
