@@ -208,5 +208,3 @@ These come from reading the code. None has been reproduced on a device. For F1, 
 | F5 | **Fast screen switching can crash the device.** Each step queues a setting save. The queue holds 4, and a full queue causes a panic. This is most likely during the log read each minute. | DSP-02 |
 | F6 | **Scrolling up in a submenu can land on a heading.** `navigate_up` in the menu library checks the root menu instead of the open submenu. | SET-04 |
 | F7 | **The day's total stays on screen after midnight.** The reset does not send the new total to the display, so yesterday's figure shows until the next drink. | MON-05 |
-
-`docs/MESSAGE_SPECS.md` also says messages use msgpack, but the code uses CBOR.
