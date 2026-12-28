@@ -131,6 +131,11 @@ Dependencies already in use when this rule was added have not been reviewed.
 | List all commands | `cargo xtask help` |
 
 - `cargo test` on the whole workspace does not work, because the application and bootloader build only for the RP2040.
+- **Building firmware:**
+  - Do not set `CARGO_TARGET_DIR` with `cargo xtask build`. It expects the output in `target/` and fails without it.
+  - `arm-none-eabi-objcopy` must be installed. It makes the `.bin` files.
+  - A first build is slow, 7 minutes in one case, mostly because of the icon crate. Run it in the background and wait
+    for it. Do not assume it has failed.
 - **Formatting:** much of the existing code does not match `rustfmt`. Format the code you write, but do not reformat lines
   you are not otherwise changing.
 - **Licence header:** start each new source file with the header used in the other source files.
