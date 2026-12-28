@@ -6,8 +6,8 @@ update-mode screens and the host update tools. It was derived from the existing 
 - **Baseline:** commit `fcaa84b`, application 0.3.1, bootloader 0.4.0.
 - **Related documents:** [REQUIREMENTS.md](REQUIREMENTS.md) gives the requirements and their status. IDs such as DSP-02 refer
   to it. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the software works.
-- **What it describes:** sections 1 to 9 describe what the current code does. Where that looks unintended, section 10
-  lists it. Section 11 lists planned UI changes.
+- **What it describes:** sections 1 to 9 describe what the current code does. Section 10 lists planned UI changes.
+  Bugs are tracked in [GitHub issues](https://github.com/paulhampson/smart-coaster-fw/issues), not here.
 - **Screenshots:** these were drawn on a computer by the firmware's own screen code, using example values. They show
   every pixel at three times its size, but they are not photographs of a coaster. The behaviour has not been checked
   on a device.
@@ -23,8 +23,7 @@ update-mode screens and the host update tools. It was derived from the existing 
 7. [Other screens](#7-other-screens)
 8. [LED ring](#8-led-ring)
 9. [Firmware update interface](#9-firmware-update-interface)
-10. [Known problems and points to review](#10-known-problems-and-points-to-review)
-11. [Planned changes](#11-planned-changes)
+10. [Planned changes](#10-planned-changes)
 
 ## 1. User interface hardware
 
@@ -153,7 +152,7 @@ time on the right (DSP-01).
 | Waiting for activity | From start-up until the first stable weight change of more than 10 g | No effect | Opens settings |
 | Vessel placed | A stable increase of more than 10 g | Changes layout | Opens settings |
 | Vessel removed | A stable decrease of more than 10 g | Changes layout | Opens settings |
-| Scale error | The scale cannot be read. A restart is needed. | No effect | See section 10, item 9 |
+| Scale error | The scale cannot be read. A restart is needed. | No effect | Opens settings |
 
 On layouts 1 to 4 the cup is shown only while a vessel is on the coaster. The line under it is always shown (DSP-09).
 
@@ -402,31 +401,7 @@ firmware-loader-cli [--port <port>] [--log-level <level>] <firmware.bin>
 
 It shows a progress bar with the chunk count and time left.
 
-## 10. Known problems and points to review
-
-"Bug" items already have an issue. "Review" items were found while writing this document. They come from reading the code
-and have no issue yet. Some may be intended.
-
-| # | Type | Behaviour | Section | Tracked in |
-|---|---|---|---|---|
-| 1 | Bug | After a few minutes in the settings menu, or on any screen other than monitoring, the coaster can stop responding. | 6 | [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7) |
-| 2 | Bug | The display does not time out while monitoring. | 2.3 | [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) |
-| 3 | Bug | A new display timeout is wrong until restart. | 2.3 | [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) |
-| 4 | Bug | Host tools report success when the coaster rejects the firmware. | 9 | [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10) |
-| 5 | Bug | Turning quickly through the layouts can crash the coaster. | 5.2 | [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11) |
-| 6 | Bug | Yesterday's total stays on screen after midnight. | 5.2 | [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) |
-| 7 | Bug | Menu problems: selector changes are forgotten after Back, the menu reopens on Exit, the first turn or press in Device & System does nothing, and turning back can stop on a section. | 6 | [Menu library issues](https://github.com/paulhampson/simple-embedded-graphics-menu/issues) |
-| 8 | Review | If the display timeout has never been set, the menu shows 30 min but 15 min is used. | 6.1 | SET-07 |
-| 9 | Review | After a scale error while monitoring, the drink monitor stops reading messages. Input is expected to stop working after about 20 more messages. | 5.1 | - |
-| 10 | Review | A scale error while monitoring does not change the LEDs. They can stay green. | 8 | - |
-| 11 | Review | After leaving settings, the LEDs stay purple until the next monitoring update, up to about 60 s. | 8 | - |
-| 12 | Review | The daily target time starts as 00:00, which has always passed. Until it is set, the whole daily target is treated as due now. | 5.2, 8 | - |
-| 13 | Review | The input that wakes the display is also carried out. | 2.3 | - |
-| 14 | Review | The last letter of `Heap Free: 14852 bytes` is cut off at the right edge. | 7.5 | - |
-| 15 | Review | Layout 1 uses `ml/hr`, and the others use `ml/hour`. | 5.2 | - |
-| 16 | Review | The web page hides information messages, including "Please wait for device to load firmware and boot". | 9.2 | - |
-
-## 11. Planned changes
+## 10. Planned changes
 
 These requirements would change this specification. [REQUIREMENTS.md](REQUIREMENTS.md) has the full text.
 

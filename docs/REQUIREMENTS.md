@@ -35,11 +35,11 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
 | MON-03 | When a vessel is placed, the device shall count the weight lost since the last placement as consumption, at 1 g = 1 ml. | Implemented | `drink_monitoring.rs` |
 | MON-04 | A weight gain between placements shall be treated as a refill and not change consumption. | Implemented | `drink_monitoring.rs` |
-| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See finding F7. |
+| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). |
 | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
 | MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |
-| MON-09 | Monitoring shall continue while the user is in the settings menu. | Partial | Monitoring stalls after about 2-3 minutes outside the monitoring screen. See finding F1. |
+| MON-09 | Monitoring shall continue while the user is in the settings menu. | Partial | Monitoring stalls after about 2-3 minutes outside the monitoring screen. See [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). |
 | MON-10 | The user shall be able to add or subtract consumption manually. | Planned | TN: Monitoring functionality |
 | MON-11 | When a drink exceeds a large-consumption threshold, the device shall ask whether the vessel was changed. | Planned | TN: Application logic. Whether to use a fixed threshold or learned history is undecided. |
 | MON-12 | The large-consumption threshold shall be settable. | Planned | TN: Settings menu |
@@ -66,7 +66,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
 | DSP-01 | The monitoring screen shall show the date and time in a top status bar. | Implemented | `monitoring/top_status_bar.rs` |
-| DSP-02 | The user shall be able to switch between monitoring screens by turning the encoder. | Partial | Works, but turning quickly can crash the device. See finding F5. |
+| DSP-02 | The user shall be able to switch between monitoring screens by turning the encoder. | Partial | Works, but turning quickly can crash the device. See [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11). |
 | DSP-03 | One screen shall show the day's average rate and total. | Implemented | `monitoring_screen_1.rs` |
 | DSP-04 | One screen shall show the day's average rate and total against their targets. | Implemented | `monitoring_screen_2.rs` |
 | DSP-05 | One screen shall show the last-hour rate and day's total against their targets. | Implemented | `monitoring_screen_3.rs` |
@@ -74,7 +74,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-07 | One screen shall show how much to drink to stay on track, with a progress bar towards the daily target. | Implemented | `monitoring_screen_5.rs`. The bar has no defined meaning in hourly mode. |
 | DSP-08 | The selected monitoring screen shall be restored after a power cycle. | Implemented | `monitoring/mod.rs` |
 | DSP-09 | Screens 1-4 shall show whether a vessel is on the coaster. | Implemented | `monitoring_screen_1.rs` to `_4.rs` |
-| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | It does not stay off while monitoring, and new timeout values are applied wrongly. See findings F2 and F3. |
+| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | It does not stay off while monitoring, and new timeout values are applied wrongly. See [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) and [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9). |
 | DSP-11 | The device shall show a celebration screen when the daily target is reached. | Planned | TN: Monitoring functionality |
 | DSP-12 | A screen shall show progress against the target "flight path". | Planned | TN: Display ideas |
 | DSP-13 | A screen shall show consumption rate over the last N hours as a bar graph. | Planned | TN: Display ideas |
@@ -89,10 +89,10 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Implemented | `APP/hmi/inputs.rs` |
 | SET-02 | Pressing the button on the monitoring screen shall open the settings menu. | Implemented | `monitoring/mod.rs` |
 | SET-03 | The settings menu shall group options under Drink Monitoring, Device & System, and About. | Implemented | `settings_menu/mod.rs` |
-| SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Partial | In Device & System, two clicks are needed before scrolling starts (TN), and scrolling up can stop on a section heading. See finding F6. |
+| SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Partial | In Device & System, two clicks are needed before scrolling starts (TN), and scrolling up can stop on a section heading. See [menu library #1](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/1) and [#3](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/3). |
 | SET-05 | Opening the settings menu shall start at the first item. | Partial | TN: it returns to "Exit". |
 | SET-06 | The user shall be able to set display brightness to low, medium or high. | Implemented | `settings_menu/display_options.rs` |
-| SET-07 | The user shall be able to set the display timeout to 5, 10, 15, 30 or 60 minutes. | Partial | The value is saved, but it is wrong until restart (F3). When unset, the menu shows 30 min but 15 min is used. |
+| SET-07 | The user shall be able to set the display timeout to 5, 10, 15, 30 or 60 minutes. | Partial | The value is saved, but it is wrong until restart. When unset, the menu shows 30 min but 15 min is used. See [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) and [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13). |
 | SET-08 | The user shall be able to set LED brightness to off, low, medium, high or max. | Implemented | `settings_menu/led_brightness_options.rs` |
 | SET-09 | Number, time and date screens shall let the user edit each field or digit, then save or cancel. | Implemented | `settings_screens/set_*.rs` |
 | SET-10 | The user shall be able to clear the consumption history after confirming; the default choice shall be "No". | Implemented | `settings_screens/confirmation.rs` |
@@ -168,7 +168,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | HOST-01 | A command-line tool for Linux, Windows and macOS shall send a firmware file to the device and show progress. | Partial | Works when a file is given. If the file path is left out, the tool uses its own program file as the firmware. |
 | HOST-02 | The command-line tool shall let the user choose the serial port and log level. | Implemented | `firmware-loader-cli/src` |
 | HOST-03 | A web page shall update the device through Web Serial, using the latest release or a local file. | Implemented | `web-interface/index.html` |
-| HOST-04 | The host tools shall report whether the device accepted the firmware. | Partial | A rejected image is treated as a success. See finding F4. |
+| HOST-04 | The host tools shall report whether the device accepted the firmware. | Partial | A rejected image is treated as a success. See [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10). |
 | HOST-05 | The web page shall show its own version and the latest firmware version. | Implemented | `index.html`, `rust.yml` |
 
 ## 11. System, diagnostics and build (SYS)
@@ -194,17 +194,3 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | HW-04 | The device shall reduce LED use when on battery. | Deferred | TN |
 | HW-05 | The device shall log data and detailed errors to an SD card. | Deferred | TN: no hardware support |
 | HW-06 | The device shall play tones, clicks and alarms through a speaker. | Deferred | TN: no hardware support |
-
-## Findings behind the Partial statuses
-
-These come from reading the code. None has been reproduced on a device. For F1, a small test program confirmed that the message queue blocks at the 11th unread message; for F3, one confirmed the overflow values.
-
-| ID | Finding | Affects |
-|---|---|---|
-| F1 | **Settings can freeze the device.** Outside the monitoring screen, nothing reads the application's copy of the drink-monitor messages. That queue holds 10, so the monitor blocks after about 2-3 minutes. It then stops reading application messages, and once that 20-message queue fills, button and encoder input is discarded. Only a power cycle recovers it. | MON-09 |
-| F2 | **The display does not stay off while monitoring.** The 60 s monitoring update counts as activity, so timeouts of 5 minutes or more never expire. | DSP-10 |
-| F3 | **A new display timeout is wrong until restart.** `new_display_timeout * 60` overflows a `u8`: 5, 10, 15, 30 and 60 min become 44, 88, 132, 8 and 16 s in a release build. | DSP-10, SET-07 |
-| F4 | **A rejected update looks successful.** The host code ignores the reason in the device's goodbye message. The web page shows "Complete" and the command-line tool exits without an error. | HOST-04 |
-| F5 | **Fast screen switching can crash the device.** Each step queues a setting save. The queue holds 4, and a full queue causes a panic. This is most likely during the log read each minute. | DSP-02 |
-| F6 | **Scrolling up in a submenu can land on a heading.** `navigate_up` in the menu library checks the root menu instead of the open submenu. | SET-04 |
-| F7 | **The day's total stays on screen after midnight.** The reset does not send the new total to the display, so yesterday's figure shows until the next drink. | MON-05 |
