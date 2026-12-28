@@ -27,7 +27,6 @@ Paths are relative to the repository root. `APP` means `smartcoaster-application
 9. [Build and release](#9-build-and-release)
 10. [Common design rules](#10-common-design-rules)
 11. [How to extend the firmware](#11-how-to-extend-the-firmware)
-12. [Known limitations](#12-known-limitations)
 
 ## 1. System context
 
@@ -1022,19 +1021,3 @@ The application records its version, git commit and tag at build time with the `
 2. Update both `BL/usb/firmware_downloader.rs` and `smartcoaster-host-core`.
 3. Remember that coasters keep their old bootloader. Updates over USB replace only the application, so host tools must
    still work with released bootloaders.
-
-## 12. Known limitations
-
-| Limitation | Section | Tracked in |
-|---|---|---|
-| Drink monitor messages are read only in the Monitoring state. In other states the drink monitor blocks after 10 messages, and input can then stop working. | 5.2, 7.2 | [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7) |
-| Drink monitor updates count as activity, so the display does not time out while monitoring. | 7.3 | [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) |
-| A new display timeout overflows until restart. | 7.6 | [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) |
-| Host tools ignore the reason in `Goodbye`. | 8.3 | [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10) |
-| A full settings queue can cause a panic on the monitoring screen. | 7.6 | [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11) |
-| The midnight reset does not publish the new total. | 7.5 | [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) |
-| Menu navigation bugs. | - | [Menu library issues](https://github.com/paulhampson/simple-embedded-graphics-menu/issues) |
-| The log is too short to restore a full day's total after a restart. | 6.3 | MON-08 in [REQUIREMENTS.md](REQUIREMENTS.md) |
-| The bootloader does not check the image size before the transfer. | 8.3 | BOOT-10 in [REQUIREMENTS.md](REQUIREMENTS.md) |
-| Version numbers in `HelloResp` and `ReadyToDownload` are always 0.0.0. | 8.3 | BOOT-07 in [REQUIREMENTS.md](REQUIREMENTS.md) |
-| Display updates block the other low-priority tasks. | 4 | Not tracked |
