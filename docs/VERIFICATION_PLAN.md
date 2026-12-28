@@ -57,7 +57,7 @@ flowchart TB
 Three decisions shape the plan:
 
 1. **One command interface, two devices.** The simulated coaster in L3 and the real coaster in L4 accept the same
-   commands, so system test scripts can run on both. A script is developed in CI and then reused on the rig.
+   commands, so system tests can run on both. A test is developed in CI and then reused on the rig.
 2. **Two images on target.** Commands that inject weights should not be in a released product, so they are compiled only
    into a test image. The release image is then tested separately, using only SWD and USB.
 3. **Time is controlled.** Much of the behaviour depends on minutes, hours and midnight. Off device, tests use a virtual
@@ -267,7 +267,7 @@ flowchart LR
 ```
 
 - **What it stores:** 1024 bytes of pixels, a frame counter, on/off state and contrast, in a fixed, unmangled static.
-  Test scripts find its address in the ELF file.
+  The test program finds its address in the ELF file.
 - **In both images:** it costs about 1 KB of RAM and lets the release image be checked over SWD while it runs.
 - **Whole frames only:** the counter is odd while a frame is being written and even when it is complete. A reader accepts
   a frame only if the counter is even and the same before and after reading.
@@ -290,11 +290,11 @@ The capture shows what the coaster sent to the display. It does not show that th
 ```mermaid
 flowchart LR
     subgraph host["Rig computer"]
-        py["pytest suite"]
-        prs["probe-rs"]
+        ot["smartcoaster-on-target<br/>test program"]
+        prs["probe-rs library"]
         ldr["firmware-loader-cli"]
-        py --> prs
-        py --> ldr
+        ot --> prs
+        ot --> ldr
     end
     dbg["Debug probe<br/>SWD and UART"]
     subgraph dut["Smart Coaster, PCB revision 1"]
@@ -303,7 +303,7 @@ flowchart LR
         usb["USB-C"]
     end
     prs --> dbg
-    py -- "commands" --> dbg
+    ot -- "commands" --> dbg
     dbg --> h5
     dbg --> h4
     ldr -- "firmware update" --> usb
@@ -319,18 +319,42 @@ flowchart LR
 - **Equipment:** one coaster with scale, display and LEDs fitted, used only for testing, and one probe that offers both
   SWD and a serial port, such as the Raspberry Pi Debug Probe. No other wiring is needed.
 - **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
-- **Test language:** Python with `pytest`, for its fixtures, image handling and JUnit reports. The scripts call the
-  project's own command-line tool for updates.
+- **Test program:** a Rust crate in this workspace, `smartcoaster-on-target` (section 6.1).
 - **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
   application. Tests that change settings restore them.
-- **Real power cuts:** a hub that can switch each port from a script, such as the Yepkit YKUSH. Without one, SWD reset
-  stands in for a power cycle. Three points matter:
+- **Real power cuts:** a USB hub whose power can be switched from the test program, for example with `uhubctl`. It may
+  switch all its ports together, because everything on it goes off at the same time. Without one, SWD reset stands in for
+  a power cycle. Points that matter:
   - Put both the coaster and the debug probe on switched ports and turn both off. A powered probe can feed the coaster
     through its UART and SWD lines, so the coaster would not lose power fully.
   - Leave the battery header (H2) empty.
-  - When the rig is built, measure that 3.3 V on the coaster really falls to near zero.
+  - Keep anything the rig computer needs, such as its disk, keyboard or network adapter, off the switched ports.
+  - Some hubs cut only the data connection. When the rig is built, measure that 3.3 V on the coaster really falls to near
+    zero.
 
-**Operating the release image over SWD.** The debug port can write the same pad registers while the firmware runs:
+### 6.1 Test program
+
+- **One program, one probe connection.** It holds a single `probe-rs` session for the whole run, and uses it to flash,
+  reset, read the `defmt` log, read the display and operate inputs. Separate tools would compete for the probe.
+- **Tests run one at a time, in a fixed order.** This is an ordinary binary with its own list of tests, not `cargo test`
+  or `cargo nextest`, which would reconnect to the coaster for every test.
+- **Each test** is a function registered with its ID, requirement IDs, time limit and image (test or release). It gets a
+  `Coaster` object with methods such as `click()`, `turn(n)`, `set_weight(g)`, `wait_for_screen(image)` and
+  `power_cycle()`.
+- **Clean-up is automatic.** Before each test the program restores a known state: default settings, no faults, inputs let
+  go, simulated weight zero. A panic in a test is caught, recorded as a failure, and the run continues.
+- **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
+  off-device tests, so there is no second copy to maintain.
+- **Two connections behind one trait.** `Coaster` works over UART to a real coaster, or over a pseudo-terminal to the
+  simulated one. The SIM tests in section 3.5 use it in CI.
+- **Output:** the JSON report and JUnit file (section 8.2), and the evidence zip.
+- **Trying things by hand:** `cargo xtask on-target shell` opens an interactive prompt that accepts the section 4 commands
+  and can save the display as a PNG.
+- **Selecting tests:** `--only HT-04` runs one test. Such a report is a trial, which the gate refuses.
+
+### 6.2 Operating the release image over SWD
+
+The debug port can write the same pad registers while the firmware runs:
 
 | Input | Register | Pull low | Let go |
 |---|---|---|---|
@@ -480,8 +504,9 @@ person chooses the tag to test. The `publish` workflow only reads the report as 
 
 ## 9. Requirement coverage
 
-Tests carry the IDs of the requirements they check, for example `#[doc = "req: MON-05"]` in Rust and
-`@pytest.mark.req("MON-05")` in Python. ST-6 collects these and compares them with REQUIREMENTS.md.
+Tests carry the IDs of the requirements they check, for example `#[req("MON-05")]`. A small attribute macro
+records them, and the on-target program also lists them with `--list`. ST-6 collects these and compares them with
+REQUIREMENTS.md.
 
 The tables cover every requirement that is Implemented or Partial. A Planned requirement gains a row, and its tests, in
 the pull request that builds it.
