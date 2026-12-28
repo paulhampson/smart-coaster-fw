@@ -186,7 +186,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-09 | A test build shall provide a command interface over UART to operate the inputs, inject weights and faults, and read the device state. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
 | SYS-10 | The image shown on the display shall be readable by automated tests, over UART in the test build and over SWD in any build. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 5 |
 | SYS-11 | Release builds shall not include the test command interface. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
-| SYS-12 | A firmware release shall be created only if the on-target tests pass on the files being released. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 8 |
+| SYS-12 | A firmware release shall be published only if CI accepts a report showing that the on-target tests passed on the files being released. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 8 |
 
 ## 12. Hardware and enclosure (HW)
 
