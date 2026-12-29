@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-29 |
-| **Approved by** | *Waiting for the developer* |
+| **Approved by** | Paul Hampson, 2026-12-29 |
 | **Requirements** | SYS-09, SYS-10, SYS-11 |
-| **Related** | [Verification plan](../VERIFICATION_PLAN.md), sections 4 to 6; DR-0001; OI-0002; proposed OI-0004 and OI-0005; NVM-10, NVM-11 |
+| **Related** | [Verification plan](../VERIFICATION_PLAN.md), sections 4 to 6; DR-0001; OI-0002; OI-0004; OI-0005; NVM-10, NVM-11 |
 
 ## Context
 
@@ -89,7 +89,7 @@ coaster (L3), then the real USB connection on a coaster (L4). ST-4 checks that t
 
 ## Changes to grounding documents
 
-The exact changes to the verification plan and requirements, and two new open items. They will be applied once approved.
+The exact changes to the verification plan and requirements, and two new open items. Applied after approval.
 
 ```diff
 diff --git a/docs/OPEN_ITEMS.md b/docs/OPEN_ITEMS.md

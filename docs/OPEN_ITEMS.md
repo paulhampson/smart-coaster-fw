@@ -10,3 +10,5 @@ IDs always increase and are never reused. Closed items stay in the table.
 | OI-0001 | Once the daily target time has passed, all of the remaining target is treated as due now, until midnight. Is that intended? See [#17](https://github.com/paulhampson/smart-coaster-fw/issues/17). | Open | 2026-12-28 | | |
 | OI-0002 | Operating the button and encoder through the RP2040 pad registers has not been tried on a coaster. The on-target tests depend on it (verification plan, sections 4.2 and 6.2). | Open | 2026-12-28 | | |
 | OI-0003 | Choose a USB hub that can switch off power for the test rig, and check that it really cuts power (verification plan, section 6). | Open | 2026-12-28 | | |
+| OI-0004 | The USB command interface has not been tried on a coaster. Check that it answers within 1 second during flash erases and heavy load, and that it reconnects after a reset (verification plan, section 4). | Open | 2026-12-29 | | |
+| OI-0005 | The planned USB features NVM-10 and NVM-11 will also need the application's USB connection. Decide how the test image offers both them and the test commands. | Open | 2026-12-29 | | |
