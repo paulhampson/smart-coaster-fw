@@ -55,6 +55,11 @@ jobs:
         run: >
           cargo clippy --workspace --exclude smartcoaster-application --exclude smartcoaster-bootloader
           --all-targets -- -D warnings
+      # The web page bindings are compiled only for this target, so the host lint does not see them
+      - name: Add the WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Lint WebAssembly bindings
+        run: cargo clippy --package smartcoaster-host-core --target wasm32-unknown-unknown -- -D warnings
       # Each firmware crate is linted by itself, because their combined features do not build
       - name: Lint application
         run: cargo clippy --package smartcoaster-application --target thumbv6m-none-eabi -- -D warnings

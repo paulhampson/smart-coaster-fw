@@ -127,10 +127,10 @@ impl WasmFirmwareLoader {
     pub fn get_bytes_to_send(&self) -> Option<Vec<u8>> {
         let mut session_lock = self.session.lock().unwrap();
 
-        if let Some(ref mut session) = *session_lock {
-            if let Some(bytes) = SmartcoasterHostFirmwareLoader::get_bytes_to_send(session) {
-                return Some(bytes.to_vec());
-            }
+        if let Some(ref mut session) = *session_lock
+            && let Some(bytes) = SmartcoasterHostFirmwareLoader::get_bytes_to_send(session)
+        {
+            return Some(bytes.to_vec());
         }
         None
     }
