@@ -33,7 +33,7 @@ It is compiled only for tests on a computer. It is not linked into the firmware,
 | **Unsafe code** and build scripts | Five unsafe blocks in its own source, no build script. Some crates it brings in have both: `libc`, `getrandom`, `cpufeatures` | [Source](https://github.com/proptest-rs/proptest/tree/main/proptest/src) |
 | **Dependencies it brings in** | Nine crates new to `Cargo.lock` or in a second version: `chacha20`, `core_detect`, `cpufeatures`, `getrandom`, `r-efi`, `rand`, `rand_core`, `rand_xorshift`, `unarray`. It also needs newer versions of `bitflags` (2.9.0 to 2.13.3) and `libc` (0.2.172 to 0.2.192). They were not reviewed one by one | Trial of the change; [crates.io](https://crates.io/crates/proptest/1.12.0/dependencies) |
 | **Licence:** compatible with GPL-3.0? | MIT or Apache-2.0, and so are the crates it brings in. `cargo deny check` passes with it added | [crates.io](https://crates.io/crates/proptest) |
-| **Firmware only:** `no_std`, flash and RAM cost | Not applicable. The firmware uses `bitflags` 2 and `libc` only in a build script (`built`, which uses `git2`) | `cargo tree` |
+| **Firmware only:** `no_std`, flash and RAM cost | Not applicable. The firmware uses `bitflags` 2 and `libc` only in build scripts (`built`, through `git2`, and the PIO parser, through `lalrpop`). Section sizes are the same before and after. The order of functions changes | `cargo tree`, and a comparison of both images |
 
 ## Alternatives considered
 
