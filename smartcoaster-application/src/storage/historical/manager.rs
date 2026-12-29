@@ -12,25 +12,26 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::historical::LogEncodeDecode;
-use crate::storage::historical::accessor::RetrievedLogEntry;
-use crate::storage::historical::messaging::{
-    HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
-};
-use crate::storage::settings::StorageError;
-use crate::storage::storage_manager::{NV_STORAGE, StorageManager, StoredLogConfig};
+use crate::storage::storage_manager::NV_STORAGE;
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use core::fmt::Debug;
 use defmt::{Debug2Format, debug, error, info, trace};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use heapless::spsc::Queue;
+use smartcoaster_core::storage::historical::messaging::{
+    HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
+};
+use smartcoaster_core::storage::historical::{
+    DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
+};
+use smartcoaster_core::storage::settings::StorageError;
+use smartcoaster_core::storage::storage_manager::{StorageManager, StoredLogConfig};
 
 pub static LOG_STORE: LogManagerMutex = Mutex::new(HistoricalLogManager::new());
 
 pub type LogManagerMutex = Mutex<CriticalSectionRawMutex, HistoricalLogManager>;
 
-pub const DATA_BUFFER_SIZE: usize = 64;
 pub const MAX_READ_CHUNK_SIZE: usize = 5;
 
 struct ReadLogQueueEntry {

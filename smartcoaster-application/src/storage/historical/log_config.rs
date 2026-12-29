@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::ACTIVITY_LOG_NVM_FLASH_OFFSET_RANGE;
-use crate::storage::storage_manager::StoredLogConfig;
+use smartcoaster_core::storage::storage_manager::StoredLogConfig;
 
 pub enum Logs {
     ConsumptionLog,

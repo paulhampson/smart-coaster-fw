@@ -12,12 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::application::application_state::ApplicationState;
-use crate::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
-use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
-use crate::rtc;
 use crate::storage::settings::accessor::FlashSettingsAccessor;
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use chrono::{Datelike, Months, TimeDelta, Timelike};
 use core::cmp::PartialEq;
 use core::fmt::Write;
@@ -32,6 +27,11 @@ use embedded_graphics::prelude::DrawTarget;
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use heapless::String;
+use smartcoaster_core::application::application_state::ApplicationState;
+use smartcoaster_core::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
+use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use smartcoaster_core::rtc;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 
 #[derive(PartialEq, Debug)]
 enum Element {

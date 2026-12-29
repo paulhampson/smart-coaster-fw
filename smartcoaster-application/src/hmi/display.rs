@@ -12,32 +12,32 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::application::application_state::{ApplicationState, ConfirmationId};
-use crate::application::messaging::{
-    ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
-};
-use crate::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
-use crate::hmi::rotary_encoder::Direction;
-use crate::hmi::screens::monitoring::MonitoringScreen;
-use crate::hmi::screens::settings_menu::SettingMenu;
-use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use crate::hmi::screens::settings_screens::about::AboutScreen;
-use crate::hmi::screens::settings_screens::calibration::CalibrationScreens;
-use crate::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
-use crate::hmi::screens::settings_screens::heap_status::HeapStatusScreen;
 use crate::hmi::screens::settings_screens::set_date_time::SetDateTimeScreen;
 use crate::hmi::screens::settings_screens::set_number::SetNumberScreen;
 use crate::hmi::screens::settings_screens::set_time::SetTimeScreen;
-use crate::hmi::screens::settings_screens::test_mode::TestModeScreen;
-use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
-use crate::rtc::accessor::RtcAccessor;
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use chrono::{NaiveDateTime, NaiveTime};
 use defmt::{Debug2Format, debug, error, trace, warn};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Instant, Ticker};
 use sh1106::mode::GraphicsMode;
+use smartcoaster_core::application::application_state::{ApplicationState, ConfirmationId};
+use smartcoaster_core::application::messaging::{
+    ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
+};
+use smartcoaster_core::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
+use smartcoaster_core::hmi::rotary_encoder::Direction;
+use smartcoaster_core::hmi::screens::monitoring::MonitoringScreen;
+use smartcoaster_core::hmi::screens::settings_menu::SettingMenu;
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::hmi::screens::settings_screens::about::{AboutScreen, BuildInfo};
+use smartcoaster_core::hmi::screens::settings_screens::calibration::CalibrationScreens;
+use smartcoaster_core::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
+use smartcoaster_core::hmi::screens::settings_screens::heap_status::HeapStatusScreen;
+use smartcoaster_core::hmi::screens::settings_screens::test_mode::TestModeScreen;
+use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use smartcoaster_core::rtc::accessor::RtcAccessor;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_shared_utils::screen_text::draw_message_screen;
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
@@ -83,6 +83,7 @@ where
         app_channel_subscriber: ApplicationChannelSubscriber<'static>,
         ui_action_publisher: UiActionChannelPublisher<'static>,
         settings: &'a SA,
+        build_info: &'static BuildInfo,
     ) -> Self {
         let _ = display.init().map_err(|_| error!("Failed to init display"));
         display.clear();
@@ -127,7 +128,7 @@ where
                 "Default",
                 UiRequestMessage::ClearHistoricalConsumptionLog(),
             ),
-            about_screen: AboutScreen::new(),
+            about_screen: AboutScreen::new(build_info),
 
             settings,
             rtc_accessor,

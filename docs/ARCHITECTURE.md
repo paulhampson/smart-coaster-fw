@@ -11,8 +11,8 @@ application, the bootloader, the shared crates and the host update tools.
 - **Source of the content:** this describes the code as it is, not as it is planned. It was written by reading the
   code. Timings marked *calculated* have not been measured on a device.
 
-Paths are relative to the repository root. `APP` means `smartcoaster-application/src` and `BL` means
-`smartcoaster-bootloader/src`.
+Paths are relative to the repository root. `APP` means `smartcoaster-application/src`, `CORE` means
+`smartcoaster-core/src` and `BL` means `smartcoaster-bootloader/src`.
 
 ## Contents
 
@@ -115,7 +115,8 @@ flowchart TD
         app["smartcoaster-application"]
         bl["smartcoaster-bootloader"]
     end
-    subgraph shared["Shared"]
+    subgraph shared["Shared: runs on both"]
+        appcore["smartcoaster-core<br/>application logic with no hardware types"]
         msgs["smartcoaster-messages<br/>update protocol"]
         utils["smartcoaster-shared-utils<br/>message screen drawing"]
     end
@@ -128,8 +129,10 @@ flowchart TD
     xtask["xtask<br/>build and flash commands"]
     tm["smartcoaster-test-macros<br/>requirement tags on tests"]
 
+    app --> appcore
+    appcore --> utils
+    appcore --> menu
     app --> utils
-    app --> menu
     bl --> utils
     bl --> msgs
     core --> msgs
@@ -142,17 +145,23 @@ flowchart TD
 `smartcoaster-messages` is used at both ends of the USB link, so the device and host cannot disagree about the
 message format if they are built from the same version.
 
+`smartcoaster-core` holds the application code that does not name a hardware type. It builds for the coaster and for a
+computer, so that it can be tested in CI. `smartcoaster-application` holds `main.rs`, the pin assignments, the drivers,
+and the code that still depends on them.
+
 ### 3.2 Application modules
 
-| Module | Responsibility |
-|---|---|
-| `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. |
-| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. |
-| `hmi` | Encoder and button input, the display manager and all screens. |
-| `led` | Draws LED animations and sends them to the LED ring. |
-| `weight` | HX711 driver, noise reduction, tare and calibration. |
-| `rtc` | Reads and sets the clock and shares the time. |
-| `storage` | Flash access, settings and the consumption log. |
+Most modules are split between the two crates, under the same module names.
+
+| Module | Responsibility | Still in `APP` |
+|---|---|---|
+| `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. | - |
+| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. | `DrinkMonitoring` |
+| `hmi` | Encoder and button input, the display manager and all screens. | Input drivers, `DisplayManager`, and the number, time and date entry screens |
+| `led` | Draws LED animations and sends them to the LED ring. | `LedController` |
+| `weight` | HX711 driver, noise reduction, tare and calibration. | - |
+| `rtc` | Reads and sets the clock and shares the time. | `RtcControl` |
+| `storage` | Flash access, settings and the consumption log. | The flash device, and the settings and log stores that use it |
 
 The arrows show which modules use code from which others.
 
@@ -987,27 +996,30 @@ The application records its version, git commit and tag at build time with the `
   - Display, clock and storage errors are logged, and the device carries on.
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
-  module.
-- **Testing:** CI runs unit tests for the messages, the host session and the shared drawing helpers. The application and
-  bootloader have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
+  module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
+  on a computer.
+- **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
+  The application and bootloader crates have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md)
+  describes the full plan.
 
 ## 11. How to extend the firmware
 
 ### Add a setting
 
-1. Add an entry to `SettingsAccessorId` in `APP/storage/settings/mod.rs`. For a number, add its limits to
+1. Add an entry to `SettingsAccessorId` in `CORE/storage/settings/mod.rs`. For a number, add its limits to
    `get_numeric_properties`.
-2. Add an entry with the **next free key** to `StoredSettings` in `settings_store.rs`, and to its `value()` function.
-3. Map one to the other in `get_setting` and `save_setting` in `accessor.rs`.
-4. Add it to the menu in `APP/hmi/screens/settings_menu/mod.rs`. The UI limits the choices and turns them into stored
+2. Add an entry with the **next free key** to `StoredSettings` in `APP/storage/settings/settings_store.rs`, and to its
+   `value()` function.
+3. Map one to the other in `get_setting` and `save_setting` in `accessor.rs`, next to it.
+4. Add it to the menu in `CORE/hmi/screens/settings_menu/mod.rs`. The UI limits the choices and turns them into stored
    values, such as High to 255.
 5. Save it from the UI with `save_setting` (flow 2).
 6. Where it is used, read it once at start-up with a default, then use `FlashSettingsMonitor` to receive changes. Raise
-   `CHANNEL_SUBS` in `settings/messaging.rs` if there are more than two subscribers.
+   `CHANNEL_SUBS` in `CORE/storage/settings/messaging.rs` if there are more than two subscribers.
 
 ### Add a screen
 
-1. Create a type that implements `UiInputHandler` and `UiDrawer` in `APP/hmi/screens`.
+1. Create a type that implements `UiInputHandler` and `UiDrawer` in `CORE/hmi/screens`.
 2. Add a state to `ApplicationState`.
 3. Add the state to `ApplicationManager::run`, with a function that publishes the state and handles its messages.
 4. Add the screen to `DisplayManager`, in the constructor, `update_now` and `route_ui_input`.
@@ -1016,7 +1028,7 @@ The application records its version, git commit and tag at build time with the `
 
 ### Add a monitoring layout
 
-1. Implement `MonitoringScreenContent` in a new file in `APP/hmi/screens/monitoring`.
+1. Implement `MonitoringScreenContent` in a new file in `CORE/hmi/screens/monitoring`.
 2. Add it to `get_screen_layout` and increase `MAX_SCREENS`. The debug layout is at index 5, so move it up.
 3. For new data, add an entry to `DrinkMonitoringUpdate` and a field to `MonitoringData`.
 

@@ -12,11 +12,6 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-pub mod about;
-pub mod calibration;
-pub mod confirmation;
-pub mod heap_status;
 pub mod set_date_time;
 pub mod set_number;
 pub mod set_time;
-pub mod test_mode;

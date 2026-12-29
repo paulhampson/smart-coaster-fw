@@ -15,6 +15,5 @@
 pub mod debouncer;
 pub mod display;
 pub mod inputs;
-pub mod messaging;
 pub mod rotary_encoder;
-pub(crate) mod screens;
+pub mod screens;

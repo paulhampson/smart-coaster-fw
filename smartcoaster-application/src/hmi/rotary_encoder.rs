@@ -17,29 +17,7 @@ use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::{Input, Level};
 use embassy_time::Duration;
-
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum Direction {
-    Clockwise,
-    CounterClockwise,
-    None,
-}
-
-impl From<u8> for Direction {
-    fn from(s: u8) -> Self {
-        match s {
-            0b0001 | 0b0111 | 0b1000 | 0b1110 => Direction::Clockwise,
-            0b0010 | 0b0100 | 0b1011 | 0b1101 => Direction::CounterClockwise,
-            _ => Direction::None,
-        }
-    }
-}
-
-/// Rotary encoder interface
-pub trait RotaryEncoder {
-    /// Wait for a state change
-    async fn state_change(&mut self) -> Direction;
-}
+use smartcoaster_core::hmi::rotary_encoder::{Direction, RotaryEncoder};
 
 pub struct DebouncedRotaryEncoder<'a> {
     debounced_dt: Debouncer<'a>,

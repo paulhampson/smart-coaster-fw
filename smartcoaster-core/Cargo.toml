@@ -1,0 +1,60 @@
+[package]
+name = "smartcoaster-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+embedded-hal = "1.0"
+embedded-hal-async = "1.0"
+
+embassy-sync = { version = "0.7.2" }
+embassy-time = { version = "0.5.0" }
+embassy-futures = "0.1.1"
+
+embedded-graphics = "0.8.1"
+heapless = "0.8.0"
+smart-leds = "0.4.0"
+micromath = { version = "2.1.0", features = ["statistics", "vector"] }
+embedded-alloc = "0.6.0"
+embedded-layout = "0.4.2"
+simple-embedded-graphics-menu = { git = "https://github.com/paulhampson/simple-embedded-graphics-menu.git" }
+sequential-storage = "4.0.1"
+embedded-storage-async = "0.4.1"
+ds323x = "0.6.0"
+chrono = { version = "0.4.41", default-features = false, features = ["serde"] }
+embedded-icon = { version = "0.0.1", features = ["32px", "48px", "24px", "iconoir", "mdi"] }
+
+smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
+
+# The logging layer (src/logging.rs) uses defmt on the coaster and log on a computer
+[target.'cfg(target_os = "none")'.dependencies]
+defmt = "1.0.1"
+sequential-storage = { version = "4.0.1", features = ["defmt-03"] }
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+log = "0.4"
+
+[dev-dependencies]
+critical-section = { version = "1.2.0", features = ["std"] }
+embassy-time = { version = "0.5.0", features = ["mock-driver", "generic-queue-8"] }
+smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
+
+# Findings that came with the code from smartcoaster-application. Do not add to this list (OI-0006).
+[lints.clippy]
+assign_op_pattern = "allow"
+collapsible_match = "allow"
+derivable_impls = "allow"
+field_reassign_with_default = "allow"
+identity_op = "allow"
+len_zero = "allow"
+let_and_return = "allow"
+module_inception = "allow"
+needless_borrow = "allow"
+needless_late_init = "allow"
+new_without_default = "allow"
+single_match = "allow"
+unnecessary_unwrap = "allow"
+
+# A test for a known bug must say which failure is expected (verification plan, section 8.3)
+should_panic_without_expect = "warn"
