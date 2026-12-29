@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-29 |
-| **Approved by** | *Not yet approved* |
+| **Approved by** | Paul Hampson, 2026-12-29 |
 | **Requirements** | BOOT-04, BOOT-05, BOOT-07, HOST-01, HOST-04 |
-| **Related** | [Dependency review of proptest](../dependency-review/proptest.md), [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10) |
+| **Related** | [Dependency review of proptest](../dependency-review/proptest.md), [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10), [#30](https://github.com/paulhampson/smart-coaster-fw/issues/30), [#31](https://github.com/paulhampson/smart-coaster-fw/issues/31), [#32](https://github.com/paulhampson/smart-coaster-fw/issues/32) |
 
 ## Context
 
@@ -18,14 +18,14 @@ Correct tests will fail today, because the code has bugs. The plan (section 8.3)
 failures with an issue number, but not how. The plan also says each test carries the IDs of the requirements it checks,
 with a macro that does not exist yet.
 
-A trial of the tests found these bugs. Only the first has an issue:
+A trial of the tests found these bugs. The last three were new, and were given issues while this record was being reviewed:
 
 | Bug | Seen in the trial |
 |---|---|
 | A rejected image counts as success ([#10](https://github.com/paulhampson/smart-coaster-fw/issues/10)) | `Goodbye(DownloadHashMismatch)` ends the session exactly like a success |
-| The host session panics on an unexpected chunk size | A size of 0 divides by zero, and a size over 256 reads past the end of a buffer. Both also happen in release builds. Released bootloaders always ask for 256, so this needs a faulty or different device. An empty firmware file also panics, in debug builds only |
-| The number of chunks shown is one too low when the image is one byte longer than a whole number of chunks | A 257-byte image gives 1 instead of 2, and a 1-byte image gives 0 |
-| Text wrapping | The hyphen of a split word goes past the edge. The word after a split word is joined to it. Each line keeps a space at its end, so centred text is 3 pixels too far left, and a line of 21 characters loses its first pixels. Text over 100 characters, or a long word with accented letters, panics. No message in the firmware today is known to be cut off or to panic |
+| The host session panics on an unexpected chunk size ([#30](https://github.com/paulhampson/smart-coaster-fw/issues/30)) | A size of 0 divides by zero, and a size over 256 reads past the end of a buffer. Both also happen in release builds. Released bootloaders always ask for 256, so this needs a faulty or different device. An empty firmware file also panics, in debug builds only |
+| The number of chunks shown is one too low when the image is one byte longer than a whole number of chunks ([#31](https://github.com/paulhampson/smart-coaster-fw/issues/31)) | A 257-byte image gives 1 instead of 2, and a 1-byte image gives 0 |
+| Text wrapping ([#32](https://github.com/paulhampson/smart-coaster-fw/issues/32)) | The hyphen of a split word goes past the edge. The word after a split word is joined to it. Each line keeps a space at its end, so centred text is 3 pixels too far left, and a line of 21 characters loses its first pixels. Text over 100 characters, or a long word with accented letters, panics. No message in the firmware today is known to be cut off or to panic |
 
 ## Decision
 

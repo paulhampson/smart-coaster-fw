@@ -66,8 +66,8 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. It runs no product tests.
-- The only two tests in the repository are placeholders.
+  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL.
+- No firmware application code has tests yet.
 - `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` already build and run tests on a
   computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
@@ -101,7 +101,8 @@ settings can be faked without further change.
 - **Virtual clock:** use the `mock-driver` feature of `embassy-time`. A quick trial ran an hour of a repeating
   60-second timer in about 2 ms.
 - **One process per test:** the application's channels and stores are `static`. Run tests with `cargo nextest`, which
-  starts a process for each test, so no state leaks between them.
+  starts a process for each test, so no state leaks between them. The first unit tests do not use that code, so they run
+  with `cargo test`. `cargo nextest` is added with the first tests that need it.
 - **Flash model:** a RAM-backed `NorFlash` with the real page and sector sizes. It rejects writes to flash that has not
   been erased, and can fail or stop part-way through an operation on demand.
 - **No sleeps:** a test waits for a condition with a time limit, never for a fixed delay.
@@ -134,8 +135,9 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
 | UT-UTIL | Shared drawing helpers | Text fitting and alignment |
 
-UT-CALC and UT-MSG also use property tests (`proptest`), such as "the total never decreases within a day" and "decoding
-an encoded message gives the original".
+UT-CALC, UT-MSG, UT-HOST and UT-UTIL also use property tests (`proptest`), such as "the total never decreases within a
+day" and "decoding an encoded message gives the original". CI uses a fixed seed, so that a pull request cannot fail on a
+random case that has nothing to do with it. Runs on a developer's computer use a new seed each time.
 
 ### 3.3 L2: component tests
 
@@ -511,14 +513,18 @@ person chooses the tag to test. The `publish` workflow only reads the report as 
 
 - A test for an open bug is written to check the correct behaviour and marked as an expected failure with its issue
   number.
+- Off device, the mark is `#[should_panic(expected = "issue #10:")]`, and only the check that fails because of the bug has
+  `issue #10:` in its message. A failure anywhere else in the test is still a failure. `clippy` refuses `#[should_panic]`
+  without an expected message.
 - If such a test starts to pass, the run fails until the mark is removed. Fixed bugs therefore gain a permanent test.
 - Expected failures are listed in the on-target report. The gate refuses an expected failure in RT.
 
 ## 9. Requirement coverage
 
-Tests carry the IDs of the requirements they check, for example `#[req("MON-05")]`. A small attribute macro
-records them, and the on-target program also lists them with `--list`. ST-6 collects these and compares them with
-REQUIREMENTS.md.
+Tests carry the IDs of the requirements they check, for example `#[req("MON-05")]`. A small attribute macro in
+`smartcoaster-test-macros` checks the form of the ID and leaves the test unchanged. The on-target program also lists the
+IDs with `--list`. ST-6 collects them from the source and compares them with REQUIREMENTS.md. A test of a shared helper
+that no requirement describes, such as UT-UTIL, has no ID.
 
 The tables cover every requirement that is Implemented or Partial. A Planned requirement gains a row, and its tests, in
 the pull request that builds it.
@@ -621,8 +627,8 @@ the pull request that builds it.
 | BOOT-01 | - | RT-03 |
 | BOOT-02 | UI-BOOT | RT-03 |
 | BOOT-03 | XFR | RT-04, RT-09 |
-| BOOT-04 | UT-MSG, XFR | RT-04 |
-| BOOT-05 | XFR | RT-05 |
+| BOOT-04 | UT-MSG, UT-HOST, XFR | RT-04 |
+| BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | - | RT-08 |
 | BOOT-07 | UT-MSG, XFR | RT-04 |
 
@@ -630,7 +636,7 @@ the pull request that builds it.
 
 | Requirement | Off device | On target |
 |---|---|---|
-| HOST-01 | CLI, ST-2 | RT-04 |
+| HOST-01 | UT-HOST, CLI, ST-2 | RT-04 |
 | HOST-02 | CLI | RT-04 |
 | HOST-03 | WEB | - |
 | HOST-04 | UT-HOST, CLI, WEB | RT-05 |

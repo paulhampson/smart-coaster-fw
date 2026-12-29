@@ -6,8 +6,8 @@
 | **Kind** | Development dependency (tests only) |
 | **Used by** | Tests of `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` |
 | **Date reviewed** | 2026-12-29 |
-| **Result** | Proposed: adopt |
-| **Approved by** | *Not yet approved* |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-29 |
 | **Decision record** | [DR-0007](../decisions/DR-0007-unit-tests-in-ci.md) |
 
 ## Why it is needed

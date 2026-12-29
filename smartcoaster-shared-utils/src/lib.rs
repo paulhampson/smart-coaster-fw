@@ -14,11 +14,3 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 pub mod screen_text;
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn it_works() {
-        assert_eq!(0, 0);
-    }
-}

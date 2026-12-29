@@ -126,6 +126,7 @@ flowchart TD
     end
     menu["simple-embedded-graphics-menu<br/>(separate repository)"]
     xtask["xtask<br/>build and flash commands"]
+    tm["smartcoaster-test-macros<br/>requirement tags on tests"]
 
     app --> utils
     app --> menu
@@ -954,12 +955,14 @@ flowchart TD
 
     subgraph builds["CI jobs, run every time"]
         st["static<br/>format, lint, dependencies"]
+        ut["unit and component<br/>unit tests"]
         fw["build<br/>bootloader, application, size check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
     end
 
     st -- "v tag only" --> rel["release<br/>draft GitHub release"]
+    ut -- "v tag only" --> rel
     fw -- "v tag only" --> rel
     cli -- "v tag only" --> rel
     wasm -- "web tag only" --> pages["page-release<br/>pages-live branch"]
@@ -985,8 +988,8 @@ The application records its version, git commit and tag at build time with the `
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
   module.
-- **Testing:** there are no real automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the
-  planned CI and on-target tests.
+- **Testing:** CI runs unit tests for the messages, the host session and the shared drawing helpers. The application and
+  bootloader have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 
 ## 11. How to extend the firmware
 
