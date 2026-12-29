@@ -14,6 +14,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0003](DR-0003-agents-md-as-single-rule-source.md) | Keep agent rules in AGENTS.md, and point CLAUDE.md to it | Approved |
 | [DR-0004](DR-0004-test-commands-over-usb-serial.md) | Carry the test commands over USB serial instead of UART | Approved |
 | [DR-0005](DR-0005-static-checks-in-ci.md) | Run the static checks in CI | Approved |
+| [DR-0007](DR-0007-unit-tests-in-ci.md) | Run unit tests in CI and mark known bugs as expected failures | Proposed |
 
 ## Status
 
