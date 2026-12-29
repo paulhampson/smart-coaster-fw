@@ -12,6 +12,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0001](DR-0001-on-target-tests-in-rust.md) | Write the on-target tests in Rust | Approved |
 | [DR-0002](DR-0002-manual-on-target-report-gates-releases.md) | Gate firmware releases on a manually produced on-target report | Approved |
 | [DR-0003](DR-0003-agents-md-as-single-rule-source.md) | Keep agent rules in AGENTS.md, and point CLAUDE.md to it | Approved |
+| [DR-0004](DR-0004-test-commands-over-usb-serial.md) | Carry the test commands over USB serial instead of UART | Proposed |
 
 ## Status
 
