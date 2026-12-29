@@ -359,11 +359,15 @@ fn uses_a_smaller_chunk_size_when_asked() {
 }
 
 /// A device that asks for something impossible must give an error, not a panic.
+///
+/// Only the steps that use the chunk size may panic. The set-up is outside `catch_unwind`, so that a failure there is not
+/// taken for issue #30.
 fn assert_chunk_size_refused(chunk_size: u32) {
+    let session = waiting_for_ready_response(image(1000));
+    let (response, request) = (ready_response(chunk_size), chunk_req(0));
     let result = catch_unwind(|| {
-        let session = waiting_for_ready_response(image(1000));
-        let session = Loader::session_handler(session, &ready_response(chunk_size))?;
-        Loader::session_handler(session, &chunk_req(0)).map(|_| ())
+        let session = Loader::session_handler(session, &response)?;
+        Loader::session_handler(session, &request).map(|_| ())
     });
     assert!(
         matches!(result, Ok(Err(_))),
@@ -383,22 +387,21 @@ fn refuses_a_chunk_size_over_the_maximum() {
     assert_chunk_size_refused(CHUNK_SIZE as u32 + 1);
 }
 
-/// The error may come at any point before the first chunk is sent.
+/// The error may come at any step before the transfer starts. An error for the first chunk is too late: it says that the
+/// device asked for too much, not that the image is empty.
 #[test]
 #[should_panic(expected = "issue #30:")]
 fn refuses_an_empty_image() {
-    let result = catch_unwind(|| {
-        let mut session = Loader::new(Vec::new());
-        for received in [
-            vec![],
-            hello_resp(SystemMode::Bootloader),
-            ready_response(256),
-            chunk_req(0),
-        ] {
-            session = Loader::session_handler(session, &received)?;
-        }
-        Ok::<(), SessionHandlerError>(())
-    });
+    let hello_resp = hello_resp(SystemMode::Bootloader);
+    let session = Loader::session_handler(Loader::new(Vec::new()), &[])
+        .and_then(|session| Loader::session_handler(session, &hello_resp));
+    let Ok(session) = session else {
+        return; // Refused
+    };
+
+    // Only this step may panic because of issue #30
+    let response = ready_response(CHUNK_SIZE as u32);
+    let result = catch_unwind(|| Loader::session_handler(session, &response).map(|_| ()));
     assert!(
         matches!(result, Ok(Err(_))),
         "issue #30: an empty image was not refused with an error"

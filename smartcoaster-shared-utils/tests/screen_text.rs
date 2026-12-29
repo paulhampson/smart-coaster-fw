@@ -127,7 +127,8 @@ fn a_split_word_leaves_room_for_the_hyphen() {
 #[test]
 #[should_panic(expected = "issue #32:")]
 fn a_space_follows_a_split_word() {
-    let lines = visible_lines("abcdefghij kl", 6);
+    // The end of the split word is short, so "kl" fits after it wherever the word is split
+    let lines = visible_lines("abcdefgh kl", 6);
     let words = lines.join(" ");
     assert!(
         words.ends_with(" kl"),
@@ -146,7 +147,8 @@ fn text_that_does_not_fit_the_result_does_not_panic() {
 #[test]
 #[should_panic(expected = "issue #32:")]
 fn a_long_word_with_accents_does_not_panic() {
-    let result = catch_unwind(|| wrap("éééééé", 5));
+    // Each letter takes 3 bytes, so neither 5 bytes nor 4 bytes and a hyphen end between letters
+    let result = catch_unwind(|| wrap("ếếếếếế", 5));
     assert!(result.is_ok(), "issue #32: accented letters caused a panic");
 }
 
