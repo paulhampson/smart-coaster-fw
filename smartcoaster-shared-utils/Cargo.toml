@@ -2,7 +2,12 @@
 name = "smartcoaster-shared-utils"
 version = "0.1.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 embedded-graphics = "0.8.1"
 heapless = "0.9.2"
+
+# Findings that were here when the lint check was added. Do not add to this list (OI-0006).
+[lints.clippy]
+needless_late_init = "allow"

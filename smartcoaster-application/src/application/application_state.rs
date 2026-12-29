@@ -30,6 +30,7 @@ pub enum ApplicationState {
     HeapStatus,
     Calibration,
     SetSystemDateTime,
+    #[expect(dead_code, reason = "no setting uses this yet")]
     DateTimeEntry(SettingsAccessorId),
     NumberEntry(SettingsAccessorId),
     TimeEntry(SettingsAccessorId),

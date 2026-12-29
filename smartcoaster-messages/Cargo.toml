@@ -2,7 +2,13 @@
 name = "smartcoaster-messages"
 version = "0.2.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 minicbor = { version = "2.1.1", default-features = false, features = ["derive"] }
 crc = "3.3.0"
+
+# Findings that were here when the lint check was added. Do not add to this list (OI-0006).
+[lints.clippy]
+empty_line_after_doc_comments = "allow"
+large_enum_variant = "allow"

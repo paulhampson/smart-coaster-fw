@@ -29,7 +29,6 @@ use embassy_rp::usb::{Driver, Instance, InterruptHandler};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_usb::class::cdc_acm::{BufferedReceiver, CdcAcmClass, State};
-use embassy_usb::driver::EndpointError;
 use embedded_storage::nor_flash::NorFlash;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
