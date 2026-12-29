@@ -182,7 +182,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-05 | CI shall build the bootloader, application, command-line tool and web page for every push to `main` and every pull request. | Implemented | `.github/workflows/rust.yml` |
 | SYS-06 | A `v*` tag shall create a draft release, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
 | SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. A workaround is in place. |
-| SYS-08 | Consumption calculations shall have automated tests, run in CI. | Planned | Review. The only two tests in the repository are placeholders. |
+| SYS-08 | Consumption calculations shall have automated tests, run in CI. | Planned | Review. CI runs unit tests, but none cover these calculations yet. |
 | SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
 | SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 5 |
 | SYS-11 | Release builds shall not include the test command interface. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
