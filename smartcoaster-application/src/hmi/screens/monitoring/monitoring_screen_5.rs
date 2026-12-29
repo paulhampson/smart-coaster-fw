@@ -16,16 +16,16 @@ use crate::drink_monitor::drink_monitoring::MonitoringStateSubstates;
 use crate::hmi::screens::monitoring::{MonitoringData, MonitoringScreenContent};
 use core::cmp::max;
 use core::fmt::Write;
+use embedded_graphics::Drawable;
 use embedded_graphics::draw_target::{DrawTarget, DrawTargetExt};
 use embedded_graphics::geometry::{AnchorY, Dimensions, OriginDimensions, Point, Size};
-use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_8X13_BOLD};
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
+use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_8X13_BOLD};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyleBuilder, Rectangle, StrokeAlignment};
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
-use embedded_graphics::Drawable;
 use heapless::String;
 
 pub struct MonitoringScreen5 {}
@@ -44,7 +44,7 @@ impl MonitoringScreen5 {
 
 impl<D> MonitoringScreenContent<D> for MonitoringScreen5
 where
-    D: DrawTarget<Color=BinaryColor>,
+    D: DrawTarget<Color = BinaryColor>,
 {
     fn draw_content(
         &self,
@@ -97,16 +97,11 @@ where
             value_char_style,
             centre_text_style,
         )
-            .draw(&mut upper_display_area)?;
+        .draw(&mut upper_display_area)?;
 
         pos.y += (value_char_style.line_height() / 2) as i32
             + (label_char_style.line_height() / 2) as i32;
-        Text::with_text_style(
-            "to stay on track",
-            pos,
-            label_char_style,
-            centre_text_style,
-        )
+        Text::with_text_style("to stay on track", pos, label_char_style, centre_text_style)
             .draw(&mut upper_display_area)?;
 
         // use the lower 1/3 of the screen
@@ -120,10 +115,10 @@ where
         let progress_outline_space_from_edge = 5;
         let progress_outline_origin = Point::new(
             progress_outline_space_from_edge,
-            lower_display_area.size().height as i32 / 2
-                - progress_outline_height / 2,
+            lower_display_area.size().height as i32 / 2 - progress_outline_height / 2,
         );
-        let max_progress_width = lower_display_area.size().width - (2 * progress_outline_space_from_edge) as u32;
+        let max_progress_width =
+            lower_display_area.size().width - (2 * progress_outline_space_from_edge) as u32;
 
         let outline_style = PrimitiveStyleBuilder::new()
             .fill_color(BinaryColor::Off)
@@ -133,29 +128,28 @@ where
             .build();
         Rectangle::new(
             progress_outline_origin,
-            Size::new(
-                max_progress_width,
-                progress_outline_height as u32,
-            ),
+            Size::new(max_progress_width, progress_outline_height as u32),
         )
-            .into_styled(outline_style)
-            .draw(&mut lower_display_area)?;
+        .into_styled(outline_style)
+        .draw(&mut lower_display_area)?;
 
         let padding_to_outline = 1;
-        let progress_fill_origin = Point::new(progress_outline_origin.x + padding_to_outline,
-                                              progress_outline_origin.y + padding_to_outline);
+        let progress_fill_origin = Point::new(
+            progress_outline_origin.x + padding_to_outline,
+            progress_outline_origin.y + padding_to_outline,
+        );
 
         let bar_style = PrimitiveStyleBuilder::new()
             .fill_color(BinaryColor::On)
             .build();
 
         let max_fill_width = max_progress_width - (2 * padding_to_outline as u32);
-        let fill_width: u32 = if data.day_target_consumption > 0.0
-        {
+        let fill_width: u32 = if data.day_target_consumption > 0.0 {
             data.day_total_consumed as u32 * max_fill_width / data.day_target_consumption as u32
         } else {
             0
-        }.min(max_fill_width);
+        }
+        .min(max_fill_width);
 
         Rectangle::new(
             progress_fill_origin,
@@ -164,8 +158,8 @@ where
                 (progress_outline_height - (2 * padding_to_outline)) as u32,
             ),
         )
-            .into_styled(bar_style)
-            .draw(&mut lower_display_area)?;
+        .into_styled(bar_style)
+        .draw(&mut lower_display_area)?;
 
         Ok(())
     }

@@ -20,13 +20,13 @@ use crate::hmi::screens::settings_menu::display_options::{
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use defmt::debug;
-use defmt::{warn, Debug2Format};
+use defmt::{Debug2Format, warn};
 use ds323x::NaiveDateTime;
-use embedded_graphics::draw_target::DrawTarget;
-use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_7X13_BOLD};
-use embedded_graphics::mono_font::MonoTextStyle;
-use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::Drawable;
+use embedded_graphics::draw_target::DrawTarget;
+use embedded_graphics::mono_font::MonoTextStyle;
+use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_7X13_BOLD};
+use embedded_graphics::pixelcolor::BinaryColor;
 use led_brightness_options::LedBrightnessOptions;
 use simple_embedded_graphics_menu::items::SelectedData;
 use simple_embedded_graphics_menu::{Menu, MenuStyle};

@@ -14,8 +14,8 @@
 
 /// Calculates the Ascon-Hash256 of the given data
 pub(crate) fn calculate_ascon_hash256(data: &[u8]) -> [u8; 32] {
-    use ascon_hash::digest::Digest;
     use ascon_hash::AsconHash256;
+    use ascon_hash::digest::Digest;
 
     let mut hasher = AsconHash256::new();
     hasher.update(data);

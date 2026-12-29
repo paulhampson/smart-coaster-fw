@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::messaging::{
-    SettingsChannelSubscriber, SettingsMessage, SETTINGS_CHANNEL,
+    SETTINGS_CHANNEL, SettingsChannelSubscriber, SettingsMessage,
 };
 
 pub struct FlashSettingsMonitor {

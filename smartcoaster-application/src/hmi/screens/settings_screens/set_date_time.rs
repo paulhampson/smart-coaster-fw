@@ -21,16 +21,16 @@ use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorI
 use chrono::{Datelike, Months, TimeDelta, Timelike};
 use core::cmp::PartialEq;
 use core::fmt::Write;
-use defmt::{error, trace, Debug2Format};
+use defmt::{Debug2Format, error, trace};
 use ds323x::NaiveDateTime;
+use embedded_graphics::Drawable;
 use embedded_graphics::geometry::Point;
-use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
+use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::DrawTarget;
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
-use embedded_graphics::Drawable;
 use heapless::String;
 
 #[derive(PartialEq, Debug)]

@@ -12,7 +12,6 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-
 #![no_std]
 #![no_main]
 
@@ -356,7 +355,7 @@ async fn storage_task(storage_resources: StorageResources) {
         NVM_PARTITION_RANGE.clone(),
         SETTINGS_NVM_FLASH_OFFSET_RANGE.clone(),
     )
-        .await;
+    .await;
 
     storage::settings::accessor::initialise_settings().await;
 

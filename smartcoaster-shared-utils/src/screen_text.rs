@@ -13,10 +13,10 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use embedded_graphics::{
-    mono_font::{ascii::FONT_6X10, MonoTextStyle, MonoTextStyleBuilder},
+    mono_font::{MonoTextStyle, MonoTextStyleBuilder, ascii::FONT_6X10},
     pixelcolor::BinaryColor,
     prelude::*,
-    text::{Text, Alignment, Baseline, TextStyleBuilder, renderer::TextRenderer},
+    text::{Alignment, Baseline, Text, TextStyleBuilder, renderer::TextRenderer},
 };
 use heapless::String;
 
@@ -26,7 +26,7 @@ pub const DEFAULT_TEXT_STYLE: MonoTextStyle<BinaryColor> = MonoTextStyleBuilder:
     .text_color(BinaryColor::On)
     .build();
 
-pub fn draw_message_screen<D: DrawTarget<Color=BinaryColor>>(
+pub fn draw_message_screen<D: DrawTarget<Color = BinaryColor>>(
     display: &mut D,
     message: &str,
 ) -> Result<(), D::Error> {
@@ -35,7 +35,7 @@ pub fn draw_message_screen<D: DrawTarget<Color=BinaryColor>>(
     draw_message_screen_no_reformat(display, &formatted_message, Alignment::Center)
 }
 
-pub fn draw_message_screen_no_reformat<D: DrawTarget<Color=BinaryColor>>(
+pub fn draw_message_screen_no_reformat<D: DrawTarget<Color = BinaryColor>>(
     display: &mut D,
     message: &str,
     alignment: Alignment,
@@ -72,7 +72,7 @@ pub fn draw_message_screen_no_reformat<D: DrawTarget<Color=BinaryColor>>(
         DEFAULT_TEXT_STYLE,
         centred_text_style,
     )
-        .draw(display)?;
+    .draw(display)?;
     Ok(())
 }
 
@@ -133,7 +133,6 @@ pub fn add_newlines_to_string<const S: usize>(input: &str, max_line_length: usiz
             current_length = 0;
         }
     }
-
 
     result
 }

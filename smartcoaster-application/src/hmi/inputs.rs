@@ -16,8 +16,8 @@ use crate::hmi::debouncer::Debouncer;
 use crate::hmi::messaging::HmiChannelPublisher;
 use crate::hmi::messaging::HmiMessage;
 use crate::hmi::rotary_encoder::RotaryEncoder;
-use defmt::{trace, Debug2Format};
-use embassy_futures::select::{select, Either};
+use defmt::{Debug2Format, trace};
+use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::Level;
 
 const PRESSED_LEVEL: Level = Level::Low;

@@ -25,9 +25,9 @@ pub enum Hx711Gain {
 impl Hx711Gain {
     fn tick_count(&self) -> usize {
         match self {
-            Hx711Gain::Gain128 => {25}
-            Hx711Gain::Gain64 => {27}
-            Hx711Gain::Gain32ChannelB => {26}
+            Hx711Gain::Gain128 => 25,
+            Hx711Gain::Gain64 => 27,
+            Hx711Gain::Gain32ChannelB => 26,
         }
     }
 }
@@ -39,7 +39,7 @@ const VALID_DATA_BITS: usize = 24;
 #[derive(Debug)]
 pub enum Error<OutPinE, InPinE> {
     OutPin(OutPinE),
-    InPin(InPinE)
+    InPin(InPinE),
 }
 
 pub struct Hx711Async<CLK, DATA> {
@@ -53,7 +53,8 @@ pub struct Hx711Async<CLK, DATA> {
 impl<CLK, DATA, ClkE, DataE> Hx711Async<CLK, DATA>
 where
     CLK: embedded_hal::digital::OutputPin<Error = ClkE>,
-    DATA: embedded_hal_async::digital::Wait<Error = DataE> + embedded_hal::digital::InputPin<Error = DataE>,
+    DATA: embedded_hal_async::digital::Wait<Error = DataE>
+        + embedded_hal::digital::InputPin<Error = DataE>,
 {
     pub fn new(clock_pin: CLK, data_pin: DATA, gain: Hx711Gain) -> Self {
         Self {
@@ -72,14 +73,15 @@ where
 impl<CLK, DATA, ClkE, DataE> AsyncStrainGaugeInterface for Hx711Async<CLK, DATA>
 where
     CLK: embedded_hal::digital::OutputPin<Error = ClkE>,
-    DATA: embedded_hal_async::digital::Wait<Error = DataE> + embedded_hal::digital::InputPin<Error = DataE>,
+    DATA: embedded_hal_async::digital::Wait<Error = DataE>
+        + embedded_hal::digital::InputPin<Error = DataE>,
 {
     type Error = Error<ClkE, DataE>;
 
     async fn initialize(&mut self) -> Result<(), Self::Error> {
         self.power_up().await
     }
-    
+
     async fn get_next_reading(&mut self) -> Result<i32, Self::Error> {
         let mut clock_ticker = Ticker::every(CLK_HALF_PERIOD);
 
@@ -88,7 +90,7 @@ where
         }
 
         self.data_pin.wait_for_low().await.map_err(Error::InPin)?; // DOUT goes low when conversion is ready
-        let mut data:i32 = 0;
+        let mut data: i32 = 0;
 
         clock_ticker.next().await;
         for _ in 0..self.gain_clocks {

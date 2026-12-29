@@ -25,18 +25,15 @@
 // You should have received a copy of the GNU General Public License along with
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
-use wasm_bindgen::prelude::*;
+use crate::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
 use std::sync::{Arc, Mutex};
-use crate::{SmartcoasterHostFirmwareLoader, SessionHandlerError};
+use wasm_bindgen::prelude::*;
 
 const WASM_BUFFER_SIZE: usize = 4096;
 
 #[wasm_bindgen]
 pub fn init_logging() {
-    wasm_logger::init(
-        wasm_logger::Config::new(log::Level::Trace)
-            .message_on_new_line()
-    );
+    wasm_logger::init(wasm_logger::Config::new(log::Level::Trace).message_on_new_line());
     console_error_panic_hook::set_once();
 }
 
@@ -112,9 +109,7 @@ impl WasmFirmwareLoader {
                         SessionHandlerError::IncorrectDeviceMode => {
                             "Incorrect device mode".to_string()
                         }
-                        SessionHandlerError::SessionEnded => {
-                            "Session ended".to_string()
-                        }
+                        SessionHandlerError::SessionEnded => "Session ended".to_string(),
                         SessionHandlerError::ChunkRequestOutOfBounds => {
                             "Chunk request out of bounds".to_string()
                         }
@@ -132,10 +127,10 @@ impl WasmFirmwareLoader {
     pub fn get_bytes_to_send(&self) -> Option<Vec<u8>> {
         let mut session_lock = self.session.lock().unwrap();
 
-        if let Some(ref mut session) = *session_lock {
-            if let Some(bytes) = SmartcoasterHostFirmwareLoader::get_bytes_to_send(session) {
-                return Some(bytes.to_vec());
-            }
+        if let Some(ref mut session) = *session_lock
+            && let Some(bytes) = SmartcoasterHostFirmwareLoader::get_bytes_to_send(session)
+        {
+            return Some(bytes.to_vec());
         }
         None
     }

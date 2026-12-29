@@ -16,6 +16,58 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  static:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # Pinned and reviewed in docs/dependency-review/cargo-deny.md
+      CARGO_DENY_VERSION: 0.22.3
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-static-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Install cargo-deny
+        run: |
+          NAME="cargo-deny-$CARGO_DENY_VERSION-x86_64-unknown-linux-musl"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' -sSfL --retry 3 -O "https://github.com/EmbarkStudios/cargo-deny/releases/download/$CARGO_DENY_VERSION/$NAME.tar.gz"
+          echo "$CARGO_DENY_SHA256  $NAME.tar.gz" | sha256sum --check
+          tar -xzf "$NAME.tar.gz"
+          echo "$RUNNER_TEMP/$NAME" >> "$GITHUB_PATH"
+      - name: Check dependencies
+        run: cargo deny check -W unsound -W unmaintained
+      - name: Lint host crates
+        run: >
+          cargo clippy --workspace --exclude smartcoaster-application --exclude smartcoaster-bootloader
+          --all-targets -- -D warnings
+      # The web page bindings are compiled only for this target, so the host lint does not see them
+      - name: Add the WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Lint WebAssembly bindings
+        run: cargo clippy --package smartcoaster-host-core --target wasm32-unknown-unknown -- -D warnings
+      # Each firmware crate is linted by itself, because their combined features do not build
+      - name: Lint application
+        run: cargo clippy --package smartcoaster-application --target thumbv6m-none-eabi -- -D warnings
+      - name: Lint bootloader
+        run: cargo clippy --package smartcoaster-bootloader --target thumbv6m-none-eabi -- -D warnings
+      - name: Test the size check
+        run: cargo test --package xtask
+
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -42,6 +94,8 @@ jobs:
         run: rustup target add thumbv6m-none-eabi
       - name: Build ${{ matrix.package }}
         run: cargo xtask build ${{ matrix.package }}
+      - name: Check firmware size
+        run: cargo xtask size ${{ matrix.package }}
       - name: Upload ${{ matrix.package }}
         uses: actions/upload-artifact@v4
         with:
@@ -199,7 +253,7 @@ jobs:
           publish_branch: pages-live
 
   release:
-    needs: [ build, build-loader-cli-multi ]
+    needs: [ static, build, build-loader-cli-multi ]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
 

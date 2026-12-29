@@ -12,8 +12,8 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+pub mod builder;
 pub mod chunk;
 pub mod ready_to_download;
-pub mod builder;
 
 pub const CHUNK_SIZE: usize = 256;

@@ -17,13 +17,13 @@ mod util;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm_bindings;
 
-use std::io::BufRead;
 use circular_buffer::CircularBuffer;
-use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::BootloaderMessages;
+use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
+use std::io::BufRead;
 
 pub use smartcoaster_messages::FrameError;
 
@@ -63,7 +63,7 @@ pub struct SmartcoasterHostFirmwareLoader<const BUFFER_SIZE: usize> {
     session_state: HostSessionState,
     tx_message_buffer: [u8; BUFFER_SIZE],
     tx_valid_bytes_size: usize,
-    rx_message_buffer: CircularBuffer::<BUFFER_SIZE, u8>,
+    rx_message_buffer: CircularBuffer<BUFFER_SIZE, u8>,
     download_progress: Progress,
     chunk_size: usize,
 }
@@ -84,11 +84,20 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
         }
     }
 
-    pub fn session_handler(mut session: SmartcoasterHostFirmwareLoader<BUFFER_SIZE>, incoming_bytes: &[u8]) -> Result<SmartcoasterHostFirmwareLoader<BUFFER_SIZE>, SessionHandlerError> {
-        if incoming_bytes.len() + session.rx_message_buffer.len() > session.rx_message_buffer.capacity() {
+    pub fn session_handler(
+        mut session: SmartcoasterHostFirmwareLoader<BUFFER_SIZE>,
+        incoming_bytes: &[u8],
+    ) -> Result<SmartcoasterHostFirmwareLoader<BUFFER_SIZE>, SessionHandlerError> {
+        if incoming_bytes.len() + session.rx_message_buffer.len()
+            > session.rx_message_buffer.capacity()
+        {
             return Err(SessionHandlerError::RxBufferNotEnoughSpace);
         }
-        log::trace!("Called with {} new bytes, {} bytes in buffer", incoming_bytes.len(), session.rx_message_buffer.len());
+        log::trace!(
+            "Called with {} new bytes, {} bytes in buffer",
+            incoming_bytes.len(),
+            session.rx_message_buffer.len()
+        );
         session.rx_message_buffer.extend_from_slice(incoming_bytes);
         session.rx_message_buffer.make_contiguous();
 
@@ -104,21 +113,23 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
             }
             HostSessionState::WaitingHelloResp => {
                 let (message_buffer, _) = session.rx_message_buffer.as_slices();
-                let (consumed_bytes_count, message) = match smartcoaster_messages::decode_framed_message(message_buffer) {
-                    Ok(result) => result,
-                    Err(FrameError::BufferTooSmall(expected_len)) => {
-                        log::trace!("Need {expected_len} bytes to decode");
-                        return Ok(session);
-                    }
-                    Err(e) => return Err(SessionHandlerError::FramingError(e)),
-                };
-                log::trace!("Consumed {} bytes from rx buffer",consumed_bytes_count);
+                let (consumed_bytes_count, message) =
+                    match smartcoaster_messages::decode_framed_message(message_buffer) {
+                        Ok(result) => result,
+                        Err(FrameError::BufferTooSmall(expected_len)) => {
+                            log::trace!("Need {expected_len} bytes to decode");
+                            return Ok(session);
+                        }
+                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
+                    };
+                log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
 
                 match message {
                     smartcoaster_messages::GeneralMessages::HelloResp(hello_resp) => {
                         log::trace!("Received hello response: {:?}", hello_resp);
-                        if hello_resp.mode == Bootloader {} else {
+                        if hello_resp.mode == Bootloader {
+                        } else {
                             return Err(SessionHandlerError::IncorrectDeviceMode);
                         }
 
@@ -126,7 +137,8 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                         log::trace!("Firmware image size: {} bytes", image_size_bytes);
 
                         log::trace!("Calculating Ascon-Hash256...");
-                        let hash_bytes = util::calculate_ascon_hash256(session.firmware_bytes.as_slice());
+                        let hash_bytes =
+                            util::calculate_ascon_hash256(session.firmware_bytes.as_slice());
                         let hash = AsconHash256Bytes::from_bytes(hash_bytes);
                         log::trace!("Hash calculated successfully");
 
@@ -141,8 +153,10 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
 
                         log::trace!("ReadyToDownload message: {:?}", ready_to_download);
 
-                        session.tx_valid_bytes_size =
-                            smartcoaster_messages::frame_message(&ready_to_download, &mut session.tx_message_buffer)?;
+                        session.tx_valid_bytes_size = smartcoaster_messages::frame_message(
+                            &ready_to_download,
+                            &mut session.tx_message_buffer,
+                        )?;
 
                         session.session_state = HostSessionState::WaitingReadyToDownloadResp;
                     }
@@ -154,22 +168,31 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
             }
             HostSessionState::WaitingReadyToDownloadResp => {
                 let (message_buffer, _) = session.rx_message_buffer.as_slices();
-                let (consumed_bytes_count, message) = match smartcoaster_messages::decode_framed_message(message_buffer) {
-                    Ok(result) => result,
-                    Err(FrameError::BufferTooSmall(expected_len)) => {
-                        log::trace!("Need {expected_len} bytes to decode");
-                        return Ok(session);
-                    }
-                    Err(e) => return Err(SessionHandlerError::FramingError(e)),
-                };
+                let (consumed_bytes_count, message) =
+                    match smartcoaster_messages::decode_framed_message(message_buffer) {
+                        Ok(result) => result,
+                        Err(FrameError::BufferTooSmall(expected_len)) => {
+                            log::trace!("Need {expected_len} bytes to decode");
+                            return Ok(session);
+                        }
+                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
+                    };
                 log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
 
                 match message {
-                    smartcoaster_messages::BootloaderMessages::ReadyToDownloadResponse(ready_to_download_resp) => {
-                        log::trace!("Received ready to download response: {:?}", ready_to_download_resp);
+                    smartcoaster_messages::BootloaderMessages::ReadyToDownloadResponse(
+                        ready_to_download_resp,
+                    ) => {
+                        log::trace!(
+                            "Received ready to download response: {:?}",
+                            ready_to_download_resp
+                        );
                         session.chunk_size = ready_to_download_resp.desired_chunk_size as usize;
-                        session.download_progress.max_chunks = (session.firmware_bytes.len() - 1 + (ready_to_download_resp.desired_chunk_size as usize - 1)) as u32 / ready_to_download_resp.desired_chunk_size;
+                        session.download_progress.max_chunks = (session.firmware_bytes.len() - 1
+                            + (ready_to_download_resp.desired_chunk_size as usize - 1))
+                            as u32
+                            / ready_to_download_resp.desired_chunk_size;
                         session.session_state = HostSessionState::ChunkTransfer;
                         session.tx_valid_bytes_size = 0;
                     }
@@ -181,38 +204,53 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
             }
             HostSessionState::ChunkTransfer => {
                 let (message_buffer, _) = session.rx_message_buffer.as_slices();
-                let (consumed_bytes_count, message) = match smartcoaster_messages::decode_framed_message(message_buffer) {
-                    Ok(result) => result,
-                    Err(FrameError::BufferTooSmall(expected_len)) => {
-                        log::trace!("Need {expected_len} bytes to decode");
-                        return Ok(session);
-                    }
-                    Err(e) => return Err(SessionHandlerError::FramingError(e)),
-                };
+                let (consumed_bytes_count, message) =
+                    match smartcoaster_messages::decode_framed_message(message_buffer) {
+                        Ok(result) => result,
+                        Err(FrameError::BufferTooSmall(expected_len)) => {
+                            log::trace!("Need {expected_len} bytes to decode");
+                            return Ok(session);
+                        }
+                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
+                    };
                 log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
 
                 match message {
                     smartcoaster_messages::BootloaderMessages::ChunkReq(chunk_req) => {
-                        log::trace!("Received ChunkReq for chunk number: {}", chunk_req.chunk_number);
+                        log::trace!(
+                            "Received ChunkReq for chunk number: {}",
+                            chunk_req.chunk_number
+                        );
 
                         // Calculate byte offset
                         let byte_offset = (chunk_req.chunk_number as usize) * session.chunk_size;
 
                         // Verify we have data for this chunk
                         if byte_offset >= session.firmware_bytes.len() {
-                            log::error!("Chunk request out of bounds: offset {} >= file size {}",
-                                                  byte_offset, session.firmware_bytes.len());
+                            log::error!(
+                                "Chunk request out of bounds: offset {} >= file size {}",
+                                byte_offset,
+                                session.firmware_bytes.len()
+                            );
                             return Err(SessionHandlerError::ChunkRequestOutOfBounds);
                         }
 
                         // Prepare chunk data (pad with zeros if needed)
                         let mut chunk_data = [0u8; smartcoaster_messages::bootloader::CHUNK_SIZE];
-                        let available_bytes = std::cmp::min(session.chunk_size, session.firmware_bytes.len() - byte_offset);
-                        chunk_data[..available_bytes]
-                            .copy_from_slice(&session.firmware_bytes[byte_offset..byte_offset + available_bytes]);
+                        let available_bytes = std::cmp::min(
+                            session.chunk_size,
+                            session.firmware_bytes.len() - byte_offset,
+                        );
+                        chunk_data[..available_bytes].copy_from_slice(
+                            &session.firmware_bytes[byte_offset..byte_offset + available_bytes],
+                        );
 
-                        log::trace!("Sending {} bytes from offset {}", available_bytes, byte_offset);
+                        log::trace!(
+                            "Sending {} bytes from offset {}",
+                            available_bytes,
+                            byte_offset
+                        );
 
                         // Build and send ChunkResp
                         let chunk_resp = BootloaderMessagesBuilder::new()
@@ -222,9 +260,14 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             .build();
 
                         log::trace!("Generating ChunkResp for chunk {}", chunk_req.chunk_number);
-                        session.tx_valid_bytes_size =
-                            smartcoaster_messages::frame_message(&chunk_resp, &mut session.tx_message_buffer)?;
-                        log::trace!("ChunkResp for chunk is {} bytes", session.tx_valid_bytes_size);
+                        session.tx_valid_bytes_size = smartcoaster_messages::frame_message(
+                            &chunk_resp,
+                            &mut session.tx_message_buffer,
+                        )?;
+                        log::trace!(
+                            "ChunkResp for chunk is {} bytes",
+                            session.tx_valid_bytes_size
+                        );
                         session.download_progress.current_chunk = chunk_req.chunk_number;
                     }
                     BootloaderMessages::Goodbye(_) => {
@@ -245,16 +288,22 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
         log::trace!("Session actions completed");
 
         if session.rx_message_buffer.len() > 0 {
-            log::trace!("{} more bytes in rx buffer, calling session_handler again", session.rx_message_buffer.len());
+            log::trace!(
+                "{} more bytes in rx buffer, calling session_handler again",
+                session.rx_message_buffer.len()
+            );
             let empty_buffer = [0u8; 0];
-            let updated_session = SmartcoasterHostFirmwareLoader::session_handler(session, &empty_buffer)?;
+            let updated_session =
+                SmartcoasterHostFirmwareLoader::session_handler(session, &empty_buffer)?;
             return Ok(updated_session);
         }
 
         Ok(session)
     }
 
-    pub fn get_bytes_to_send(session: &mut SmartcoasterHostFirmwareLoader<BUFFER_SIZE>) -> Option<&[u8]> {
+    pub fn get_bytes_to_send(
+        session: &mut SmartcoasterHostFirmwareLoader<BUFFER_SIZE>,
+    ) -> Option<&[u8]> {
         if session.tx_valid_bytes_size > 0 {
             log::trace!("Returning {} bytes to send", session.tx_valid_bytes_size);
             let message_size = session.tx_valid_bytes_size;
@@ -279,8 +328,6 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn it_works() {
         assert_eq!(1, 1);

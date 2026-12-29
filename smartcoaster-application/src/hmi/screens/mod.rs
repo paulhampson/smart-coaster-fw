@@ -43,5 +43,5 @@ pub trait UiInputHandler {
 pub trait UiDrawer {
     fn draw<D>(&self, display: &mut D) -> Result<(), D::Error>
     where
-        D: DrawTarget<Color=BinaryColor>;
+        D: DrawTarget<Color = BinaryColor>;
 }

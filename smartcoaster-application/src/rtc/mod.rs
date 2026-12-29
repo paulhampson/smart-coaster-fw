@@ -16,7 +16,7 @@ pub mod accessor;
 mod signal;
 
 use crate::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE};
-use defmt::{debug, error, trace, Debug2Format};
+use defmt::{Debug2Format, debug, error, trace};
 use ds323x::ic;
 use ds323x::interface::I2cInterface;
 use ds323x::{DateTimeAccess, Ds323x, NaiveDateTime};

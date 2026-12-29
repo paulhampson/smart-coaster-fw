@@ -128,6 +128,9 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |
 | Build the web page module | `cargo xtask wasm --release` |
+| Check formatting | `cargo fmt --all --check` |
+| Check firmware size, after building | `cargo xtask size` |
+| Check dependencies | `cargo deny check -W unsound -W unmaintained` |
 | List all commands | `cargo xtask help` |
 
 - `cargo test` on the whole workspace does not work, because the application and bootloader build only for the RP2040.
@@ -136,8 +139,9 @@ Dependencies already in use when this rule was added have not been reviewed.
   - `arm-none-eabi-objcopy` must be installed. It makes the `.bin` files.
   - A first build is slow, 7 minutes in one case, mostly because of the icon crate. Run it in the background and wait
     for it. Do not assume it has failed.
-- **Formatting:** much of the existing code does not match `rustfmt`. Format the code you write, but do not reformat lines
-  you are not otherwise changing.
+- **Formatting:** all code matches `rustfmt`, and CI checks it. Run `cargo fmt --all` before you commit.
+- **Lint:** CI fails on any `clippy` warning. The `[lints.clippy]` list in a crate's `Cargo.toml` allows findings that were
+  there when the check was added. Do not add to it. Remove a lint once its findings are fixed.
 - **Licence header:** start each new source file with the header used in the other source files.
 - **Stored data:** settings and history on existing coasters must survive an update. A change to a stored format needs a
   plan for old data in its decision record.

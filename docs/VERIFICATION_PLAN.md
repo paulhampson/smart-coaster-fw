@@ -65,7 +65,8 @@ Three decisions shape the plan:
 
 ### Starting point
 
-- CI builds the bootloader, application, command-line tool and web page, but runs no tests.
+- CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
+  ST-6. It runs no product tests.
 - The only two tests in the repository are placeholders.
 - `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` already build and run tests on a
   computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
@@ -111,11 +112,11 @@ settings can be faked without further change.
 
 | ID | Check | Fails when |
 |---|---|---|
-| ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference or warning |
+| ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference, or any warning not in the crate's list of allowed existing findings (`[lints.clippy]` in its `Cargo.toml`) |
 | ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails |
 | ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated |
 | ST-4 | The release image contains no test command code | A `test_cli` symbol is found |
-| ST-5 | `cargo deny` | A dependency has a known vulnerability or an incompatible licence |
+| ST-5 | `cargo deny` | A dependency has a known vulnerability, an incompatible licence, or comes from an unapproved source. Unsound, unmaintained and yanked dependencies are reported but do not fail |
 | ST-6 | Requirement coverage (section 9) | An Implemented or Partial requirement has no test |
 
 For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static RAM for the application, including its
@@ -444,11 +445,11 @@ flowchart LR
 
 | Job | Contents | Runs on | Time target |
 |---|---|---|---|
-| `static` | ST-1, ST-3 to ST-6 | Every pull request, push to `main` and tag | 5 min |
+| `static` | ST-1, ST-4 to ST-6 | Every pull request, push to `main` and tag | 5 min |
 | `unit and component` | UT, CT, UI | Same | 5 min |
 | `system` | SIM, XFR, CLI | Same | 10 min |
 | `web` | WEB | Same | 5 min |
-| `build` | ST-2; stores the release files and the test image | Same | As today |
+| `build` | ST-2, then ST-3 on the files it built; stores the release files and the test image | Same | As today |
 | `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |
 | `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
 

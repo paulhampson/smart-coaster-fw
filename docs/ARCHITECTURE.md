@@ -944,7 +944,7 @@ A hard fault in the bootloader resets the device.
 ## 9. Build and release
 
 `cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
-update tools send.
+update tools send. `cargo xtask size` checks the built firmware against its flash limits and static RAM baseline.
 
 ```mermaid
 flowchart TD
@@ -953,12 +953,14 @@ flowchart TD
     wtag["Tag such as<br/>web-interface-v1.2.3"] --> builds
 
     subgraph builds["CI jobs, run every time"]
-        fw["build<br/>bootloader, application"]
+        st["static<br/>format, lint, dependencies"]
+        fw["build<br/>bootloader, application, size check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
     end
 
-    fw -- "v tag only" --> rel["release<br/>draft GitHub release"]
+    st -- "v tag only" --> rel["release<br/>draft GitHub release"]
+    fw -- "v tag only" --> rel
     cli -- "v tag only" --> rel
     wasm -- "web tag only" --> pages["page-release<br/>pages-live branch"]
 ```

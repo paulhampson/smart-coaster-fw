@@ -2,6 +2,7 @@
 name = "firmware-loader-cli"
 version = "0.3.1"
 edition = "2024"
+publish = false
 
 [dependencies]
 serialport = "4.8.1"
@@ -9,3 +10,8 @@ log = "0.4"
 env_logger = "0.11"
 indicatif = "0.17"
 smartcoaster-host-core = { path = "../smartcoaster-host-core", version = "0.2.1" }
+
+# Findings that were here when the lint check was added. Do not add to this list (OI-0006).
+[lints.clippy]
+collapsible_if = "allow"
+io_other_error = "allow"

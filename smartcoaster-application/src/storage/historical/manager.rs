@@ -12,16 +12,16 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::storage::historical::LogEncodeDecode;
 use crate::storage::historical::accessor::RetrievedLogEntry;
 use crate::storage::historical::messaging::{
     HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
 };
-use crate::storage::historical::LogEncodeDecode;
 use crate::storage::settings::StorageError;
-use crate::storage::storage_manager::{StorageManager, StoredLogConfig, NV_STORAGE};
+use crate::storage::storage_manager::{NV_STORAGE, StorageManager, StoredLogConfig};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use core::fmt::Debug;
-use defmt::{debug, error, info, trace, Debug2Format};
+use defmt::{Debug2Format, debug, error, info, trace};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use heapless::spsc::Queue;
@@ -227,8 +227,7 @@ impl HistoricalLogManager {
                 .unwrap_or(0);
             trace!(
                 "Start search - retrieved {} items, starting at {}",
-                retrieved_count,
-                chunk_start
+                retrieved_count, chunk_start
             );
             if retrieved_count == 0 {
                 break 'find_start;

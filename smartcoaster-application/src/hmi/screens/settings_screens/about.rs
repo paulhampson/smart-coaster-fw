@@ -14,23 +14,20 @@
 
 use crate::application::application_state::ApplicationState;
 use crate::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
-use smartcoaster_shared_utils::screen_text::{
-    draw_message_screen, draw_message_screen_no_reformat,
-    DEFAULT_FONT_WIDTH, DEFAULT_TEXT_STYLE,
-};
-use crate::hmi::screens::{
-    UiDrawer, UiInput, UiInputHandler,
-};
+use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use core::cmp::min;
 use core::fmt::Write;
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::AnchorY;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::{DrawTargetExt, Point};
-use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::Alignment;
+use embedded_graphics::text::renderer::TextRenderer;
 use embedded_layout::View;
 use heapless::String;
+use smartcoaster_shared_utils::screen_text::{
+    DEFAULT_FONT_WIDTH, DEFAULT_TEXT_STYLE, draw_message_screen, draw_message_screen_no_reformat,
+};
 
 const REPOSITORY_PREFIX: &str = "Repository: ";
 const REPOSITORY_SUFFIX: &str = "   ";
@@ -43,7 +40,10 @@ struct ScrollingString {
 
 impl ScrollingString {
     pub fn new(string: String<80>) -> Self {
-        Self { scroll_pos: 0, string }
+        Self {
+            scroll_pos: 0,
+            string,
+        }
     }
 
     pub fn increment_scroll_pos(&mut self, increment_by: u32) {
@@ -57,16 +57,18 @@ impl ScrollingString {
     /// Will not give a substring that is longer than the string length.
     /// If no scrolling is required, it will return the indices for the full string.
     fn get_scroll_text_substring(&self, screen_width: u32, font_width: u32) -> &str {
-        let (start_pos, end_pos) =
-            if (screen_width / font_width) < self.string.len() as u32 {
-                (
-                    self.scroll_pos as usize,
-                    min((self.scroll_pos + (screen_width / font_width)) as usize, self.string.len())
-                )
-            } else {
-                // small enough to fit on screen
-                (0, self.string.len())
-            };
+        let (start_pos, end_pos) = if (screen_width / font_width) < self.string.len() as u32 {
+            (
+                self.scroll_pos as usize,
+                min(
+                    (self.scroll_pos + (screen_width / font_width)) as usize,
+                    self.string.len(),
+                ),
+            )
+        } else {
+            // small enough to fit on screen
+            (0, self.string.len())
+        };
         &self.string[start_pos..end_pos]
     }
 }
@@ -90,7 +92,7 @@ impl AboutScreen {
             built_info::PKG_REPOSITORY,
             REPOSITORY_SUFFIX
         )
-            .unwrap();
+        .unwrap();
 
         let mut package_information_string = String::<80>::new();
         write!(
@@ -99,13 +101,11 @@ impl AboutScreen {
             built_info::PKG_NAME,
             built_info::PKG_VERSION,
         )
-            .expect("Package string too long");
+        .expect("Package string too long");
 
         let mut tag_string = String::<80>::new();
         if built_info::GIT_VERSION.is_some() {
-            if built_info::GIT_VERSION.unwrap()
-                != built_info::GIT_COMMIT_HASH_SHORT.unwrap()
-            {
+            if built_info::GIT_VERSION.unwrap() != built_info::GIT_COMMIT_HASH_SHORT.unwrap() {
                 write!(tag_string, "Tag: {}", built_info::GIT_VERSION.unwrap())
                     .expect("tag string too long");
             } else {
@@ -129,23 +129,24 @@ impl AboutScreen {
     /// to do this here because the draw function is (rightly) not allowed to modify data.
     pub fn update_pre_draw_actions<D>(&mut self, _display: &D)
     where
-        D: DrawTarget<Color=BinaryColor>,
+        D: DrawTarget<Color = BinaryColor>,
     {
         self.package_information.increment_scroll_pos(1);
         self.repository_url.increment_scroll_pos(1);
         self.version_tag.increment_scroll_pos(1);
     }
 
-
     fn line_draw<D>(&self, display: &mut D, index: usize) -> Result<(), D::Error>
     where
-        D: DrawTarget<Color=BinaryColor>,
+        D: DrawTarget<Color = BinaryColor>,
     {
         let mut message_string = String::<100>::new();
         match index {
             0 => {
-                let sub_string_to_display = self.package_information.get_scroll_text_substring(display.bounding_box().size.width,
-                                                                                               DEFAULT_FONT_WIDTH as u32, );
+                let sub_string_to_display = self.package_information.get_scroll_text_substring(
+                    display.bounding_box().size.width,
+                    DEFAULT_FONT_WIDTH as u32,
+                );
                 write!(message_string, "{}", sub_string_to_display).expect("String too long");
                 draw_message_screen_no_reformat(display, &message_string, Alignment::Left)
             }
@@ -161,23 +162,27 @@ impl AboutScreen {
                     built_info::GIT_COMMIT_HASH_SHORT.unwrap_or("unknown"),
                     dirty_indicator
                 )
-                    .expect("String too long");
+                .expect("String too long");
                 draw_message_screen_no_reformat(display, &message_string, Alignment::Left)
             }
             2 => {
-                let sub_string_to_display = self.version_tag.get_scroll_text_substring(display.bounding_box().size.width,
-                                                                                       DEFAULT_FONT_WIDTH as u32);
+                let sub_string_to_display = self.version_tag.get_scroll_text_substring(
+                    display.bounding_box().size.width,
+                    DEFAULT_FONT_WIDTH as u32,
+                );
                 write!(message_string, "{}", sub_string_to_display).expect("String too long");
                 draw_message_screen_no_reformat(display, &message_string, Alignment::Left)
             }
             3 => {
-                write!(message_string, "License: {}", built_info::PKG_LICENSE, )
+                write!(message_string, "License: {}", built_info::PKG_LICENSE,)
                     .expect("String too long");
                 draw_message_screen_no_reformat(display, &message_string, Alignment::Left)
             }
             4 => {
-                let sub_string_to_display = self.repository_url.get_scroll_text_substring(display.bounding_box().size.width,
-                                                                                          DEFAULT_FONT_WIDTH as u32);
+                let sub_string_to_display = self.repository_url.get_scroll_text_substring(
+                    display.bounding_box().size.width,
+                    DEFAULT_FONT_WIDTH as u32,
+                );
                 write!(message_string, "{}", sub_string_to_display).expect("String too long");
                 draw_message_screen_no_reformat(display, &message_string, Alignment::Left)
             }
@@ -213,7 +218,7 @@ mod built_info {
 impl UiDrawer for AboutScreen {
     fn draw<D>(&self, display: &mut D) -> Result<(), D::Error>
     where
-        D: DrawTarget<Color=BinaryColor>,
+        D: DrawTarget<Color = BinaryColor>,
     {
         let lines_available = display.bounding_box().size.height / DEFAULT_TEXT_STYLE.line_height();
         let end_line = min(

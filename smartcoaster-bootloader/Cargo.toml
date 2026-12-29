@@ -2,6 +2,7 @@
 name = "smartcoaster-bootloader"
 version = "0.4.0"
 edition = "2024"
+publish = false
 
 [dependencies]
 defmt = { version = "1.0.1", optional = true }
@@ -54,3 +55,9 @@ defmt = [
 build = [
     { target = "thumbv6m-none-eabi" }
 ]
+
+# Findings that were here when the lint check was added. Do not add to this list (OI-0006).
+[lints.clippy]
+let_and_return = "allow"
+manual_div_ceil = "allow"
+needless_borrow = "allow"
