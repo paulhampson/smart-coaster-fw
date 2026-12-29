@@ -13,15 +13,15 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::rtc::accessor::RtcAccessor;
+use crate::storage::StoredDataValue;
 use crate::storage::historical::log_config::Logs;
 use crate::storage::historical::manager::{DATA_BUFFER_SIZE, LOG_STORE, MAX_READ_CHUNK_SIZE};
 use crate::storage::historical::messaging::HistoricalLogChannel;
 use crate::storage::historical::{LogEncodeDecode, SimpleLogEntry};
 use crate::storage::settings::StorageError;
 use crate::storage::storage_manager::StoredLogConfig;
-use crate::storage::StoredDataValue;
 use chrono::NaiveDateTime;
-use defmt::{warn, Debug2Format};
+use defmt::{Debug2Format, warn};
 
 #[derive(Debug, Copy, Clone)]
 pub struct RetrievedLogEntry {

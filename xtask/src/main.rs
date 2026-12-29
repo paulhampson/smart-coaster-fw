@@ -12,9 +12,9 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::process::Command;
 use std::env;
 use std::path::PathBuf;
+use std::process::Command;
 
 #[derive(Debug)]
 enum BuildTarget {
@@ -71,12 +71,8 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
                 return Err("run command requires a target (bootloader or application)".to_string());
             };
             match target {
-                BuildTarget::Bootloader | BuildTarget::Application => {
-                    Ok(Command_::Attach(target))
-                }
-                _ => {
-                    Err("run command only supports bootloader, application".to_string())
-                }
+                BuildTarget::Bootloader | BuildTarget::Application => Ok(Command_::Attach(target)),
+                _ => Err("run command only supports bootloader, application".to_string()),
             }
         }
         "build" => {
@@ -261,7 +257,11 @@ fn run(target: &BuildTarget, extra_args: Vec<String>) -> Result<(), String> {
                 println!("Note: Consider providing a serial port as an argument");
                 println!("Usage: cargo xtask run firmware-loader-cli -- <SERIAL_PORT>");
             }
-            run_cargo_run("firmware-loader-cli", "x86_64-unknown-linux-gnu", &extra_args)?;
+            run_cargo_run(
+                "firmware-loader-cli",
+                "x86_64-unknown-linux-gnu",
+                &extra_args,
+            )?;
             println!("✓ Firmware-loader-cli run completed");
         }
         BuildTarget::HostCore => {
@@ -314,10 +314,7 @@ fn run_cargo_build(package: &str, target: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to run cargo build: {}", e))?;
 
     if !output.success() {
-        return Err(format!(
-            "Build failed for {}",
-            package
-        ));
+        return Err(format!("Build failed for {}", package));
     }
 
     Ok(())
@@ -339,10 +336,7 @@ fn run_cargo_flash(package: &str) -> Result<(), String> {
         .map_err(|e| format!("Failed to run cargo flash: {}", e))?;
 
     if !status.success() {
-        return Err(format!(
-            "Flash failed for {}",
-            package
-        ));
+        return Err(format!("Flash failed for {}", package));
     }
 
     Ok(())
@@ -350,14 +344,7 @@ fn run_cargo_flash(package: &str) -> Result<(), String> {
 
 fn run_cargo_run(package: &str, target: &str, extra_args: &[String]) -> Result<(), String> {
     let mut cmd = Command::new("cargo");
-    cmd.args(&[
-        "run",
-        "--release",
-        "--package",
-        package,
-        "--target",
-        target,
-    ]);
+    cmd.args(&["run", "--release", "--package", package, "--target", target]);
 
     // Add separator and extra arguments if provided
     if !extra_args.is_empty() {
@@ -372,36 +359,21 @@ fn run_cargo_run(package: &str, target: &str, extra_args: &[String]) -> Result<(
         .map_err(|e| format!("Failed to run cargo run: {}", e))?;
 
     if !status.success() {
-        return Err(format!(
-            "Run failed for {}",
-            package
-        ));
+        return Err(format!("Run failed for {}", package));
     }
 
     Ok(())
 }
 
 fn generate_bin(package: &str) -> Result<(), String> {
-    let elf_path = PathBuf::from(format!(
-        "target/thumbv6m-none-eabi/release/{}",
-        package
-    ));
-    let bin_path = PathBuf::from(format!(
-        "target/thumbv6m-none-eabi/release/{}.bin",
-        package
-    ));
+    let elf_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}", package));
+    let bin_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}.bin", package));
 
     if !elf_path.exists() {
-        return Err(format!(
-            "ELF binary not found at {}",
-            elf_path.display()
-        ));
+        return Err(format!("ELF binary not found at {}", elf_path.display()));
     }
 
-    println!(
-        "Generating .bin file for {}...",
-        package
-    );
+    println!("Generating .bin file for {}...", package);
 
     let output = Command::new("arm-none-eabi-objcopy")
         .args(&[
@@ -447,10 +419,7 @@ fn run_probe_rs_reset() -> Result<(), String> {
 }
 
 fn run_probe_rs_attach(package: &str) -> Result<(), String> {
-    let elf_path = PathBuf::from(format!(
-        "target/thumbv6m-none-eabi/release/{}",
-        package
-    ));
+    let elf_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}", package));
 
     if !elf_path.exists() {
         return Err(format!(
@@ -460,20 +429,12 @@ fn run_probe_rs_attach(package: &str) -> Result<(), String> {
     }
 
     let status = Command::new("probe-rs")
-        .args(&[
-            "attach",
-            "--chip",
-            "RP2040",
-            elf_path.to_str().unwrap(),
-        ])
+        .args(&["attach", "--chip", "RP2040", elf_path.to_str().unwrap()])
         .status()
         .map_err(|e| format!("Failed to run probe-rs attach: {}", e))?;
 
     if !status.success() {
-        return Err(format!(
-            "Attach failed for {}",
-            package
-        ));
+        return Err(format!("Attach failed for {}", package));
     }
 
     Ok(())
@@ -501,7 +462,8 @@ fn build_wasm(release: bool, output: &PathBuf) -> Result<(), String> {
         println!("📦 Building in dev mode (faster compilation)...");
     }
 
-    let status = cmd.status()
+    let status = cmd
+        .status()
         .map_err(|e| format!("Failed to build WASM package: {}", e))?;
 
     if !status.success() {
@@ -540,24 +502,19 @@ fn watch_wasm() -> Result<(), String> {
 }
 
 fn ensure_wasm_pack_installed() -> Result<(), String> {
-    let output = Command::new("wasm-pack")
-        .arg("--version")
-        .output();
+    let output = Command::new("wasm-pack").arg("--version").output();
 
     if output.is_err() {
-        return Err(
-            "wasm-pack is not installed. Install it with:\n\
-                cargo install wasm-pack\n".to_string()
-        );
+        return Err("wasm-pack is not installed. Install it with:\n\
+                cargo install wasm-pack\n"
+            .to_string());
     }
 
     Ok(())
 }
 
-
 fn find_crate_dir(crate_name: &str) -> Result<PathBuf, String> {
-    let manifest_path = std::env::var("CARGO_MANIFEST_DIR")
-        .unwrap_or_else(|_| ".".to_string());
+    let manifest_path = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
 
     let root = PathBuf::from(&manifest_path)
         .parent()

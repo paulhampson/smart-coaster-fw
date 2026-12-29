@@ -16,11 +16,14 @@ use minicbor::{CborLen, Decode, Encode};
 
 #[derive(Debug, PartialEq, Encode, Decode, CborLen)]
 pub enum GoodbyeReason {
-    #[n(0)] InstallingNewFirmware,
-    #[n(1)] DownloadHashMismatch,
+    #[n(0)]
+    InstallingNewFirmware,
+    #[n(1)]
+    DownloadHashMismatch,
 }
 
 #[derive(Debug, PartialEq, Encode, Decode, CborLen)]
 pub struct Goodbye {
-    #[n(0)] pub(crate) reason: GoodbyeReason,
+    #[n(0)]
+    pub(crate) reason: GoodbyeReason,
 }

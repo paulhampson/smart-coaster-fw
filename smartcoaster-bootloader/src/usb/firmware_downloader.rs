@@ -12,15 +12,18 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use ascon_hash::{AsconHash256, Digest};
 use core::cell::RefCell;
 use core::cmp::min;
-use ascon_hash::{AsconHash256, Digest};
-use defmt::{Debug2Format, info, warn, debug, trace, error};
+use defmt::{Debug2Format, debug, error, info, trace, warn};
 use embassy_boot_rp::{AlignedBuffer, BlockingFirmwareUpdater, FirmwareUpdaterConfig};
 use embassy_executor::Spawner;
-use embassy_rp::peripherals::{USB};
+use embassy_rp::peripherals::USB;
 use embassy_rp::{Peri, bind_interrupts};
 
+use crate::status_messaging::{
+    BootloaderStatusChannelPublisher, BootloaderStatusMessage, TransferProgress,
+};
 use crate::usb::cbor_send_receive::{read_cbor_message, send_cbor_message};
 use embassy_rp::usb::{Driver, Instance, InterruptHandler};
 use embassy_sync::blocking_mutex::Mutex;
@@ -28,14 +31,13 @@ use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_usb::class::cdc_acm::{BufferedReceiver, CdcAcmClass, State};
 use embassy_usb::driver::EndpointError;
 use embedded_storage::nor_flash::NorFlash;
-use smartcoaster_messages::{BootloaderMessages, GeneralMessages};
+use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
-use smartcoaster_messages::general::hello::SystemMode::Bootloader;
-use static_cell::StaticCell;
-use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
-use crate::status_messaging::{BootloaderStatusChannelPublisher, BootloaderStatusMessage, TransferProgress};
+use smartcoaster_messages::general::hello::SystemMode::Bootloader;
+use smartcoaster_messages::{BootloaderMessages, GeneralMessages};
+use static_cell::StaticCell;
 
 bind_interrupts!(struct UsbIrqs {
     USBCTRL_IRQ => InterruptHandler<USB>;
@@ -53,17 +55,19 @@ pub struct FirmwareDownloader {
 
 impl FirmwareDownloader {
     pub fn new(status_publisher: BootloaderStatusChannelPublisher<'static>) -> Self {
-        Self {
-            status_publisher
-        }
+        Self { status_publisher }
     }
 
-    pub async fn start<F: NorFlash>(&self, usb_peripheral: Peri<'static, USB>, flash: &Mutex<NoopRawMutex, RefCell<F>>, spawner: Spawner) {
+    pub async fn start<F: NorFlash>(
+        &self,
+        usb_peripheral: Peri<'static, USB>,
+        flash: &Mutex<NoopRawMutex, RefCell<F>>,
+        spawner: Spawner,
+    ) {
         // Create the driver, from the HAL.
         let driver = Driver::new(usb_peripheral, UsbIrqs);
 
-        let config =
-            FirmwareUpdaterConfig::from_linkerfile_blocking(&flash, &flash);
+        let config = FirmwareUpdaterConfig::from_linkerfile_blocking(&flash, &flash);
         let mut aligned = AlignedBuffer([0; 1]);
         let mut updater = BlockingFirmwareUpdater::new(config, &mut aligned.0);
 
@@ -113,7 +117,13 @@ impl FirmwareDownloader {
         // Do stuff with the class! We don't handle disconnection as it powers off the device anyway.
         let serial_usb_fut = async {
             info!("Connected");
-            firmware_download(&mut sender, &mut buffered_rx, &mut updater, &self.status_publisher).await;
+            firmware_download(
+                &mut sender,
+                &mut buffered_rx,
+                &mut updater,
+                &self.status_publisher,
+            )
+            .await;
         };
 
         serial_usb_fut.await;
@@ -184,11 +194,16 @@ async fn firmware_download<'d, T: Instance + 'd, DFU: NorFlash, STATE: NorFlash>
                             info!("Image size: {} bytes", image_size_bytes);
                             info!("Image hash: {:?}", Debug2Format(&expected_image_hash));
 
-                            let resp = BootloaderMessagesBuilder::new().ready_to_download_response().build();
+                            let resp = BootloaderMessagesBuilder::new()
+                                .ready_to_download_response()
+                                .build();
                             send_cbor_message(sender, &resp)
                                 .await
                                 .expect("Failed to send ReadyToDownloadResponse");
-                            let chunk_req = BootloaderMessagesBuilder::new().chunk_req().chunk_number(chunk_index).build();
+                            let chunk_req = BootloaderMessagesBuilder::new()
+                                .chunk_req()
+                                .chunk_number(chunk_index)
+                                .build();
                             send_cbor_message(sender, &chunk_req)
                                 .await
                                 .expect("Failed to send ChunkReq");
@@ -210,28 +225,48 @@ async fn firmware_download<'d, T: Instance + 'd, DFU: NorFlash, STATE: NorFlash>
                                 if chunk_resp.is_crc_ok() {
                                     trace!("Chunk {} CRC OK", chunk_index);
 
-
                                     // update status
-                                    let expected_chunks = (image_size_bytes as usize + (smartcoaster_messages::bootloader::CHUNK_SIZE - 1)) / smartcoaster_messages::bootloader::CHUNK_SIZE;
-                                    status_publisher.publish_immediate(BootloaderStatusMessage::TransferringFirmware(TransferProgress {
-                                        transferred_chunks: chunk_index as usize + 1,
-                                        total_chunks: expected_chunks,
-                                    }));
+                                    let expected_chunks = (image_size_bytes as usize
+                                        + (smartcoaster_messages::bootloader::CHUNK_SIZE - 1))
+                                        / smartcoaster_messages::bootloader::CHUNK_SIZE;
+                                    status_publisher.publish_immediate(
+                                        BootloaderStatusMessage::TransferringFirmware(
+                                            TransferProgress {
+                                                transferred_chunks: chunk_index as usize + 1,
+                                                total_chunks: expected_chunks,
+                                            },
+                                        ),
+                                    );
 
                                     // process received data
-                                    let valid_chunk_data_length = min(smartcoaster_messages::bootloader::CHUNK_SIZE,
-                                                                      image_size_bytes as usize - chunk_index as usize * smartcoaster_messages::bootloader::CHUNK_SIZE);
+                                    let valid_chunk_data_length = min(
+                                        smartcoaster_messages::bootloader::CHUNK_SIZE,
+                                        image_size_bytes as usize
+                                            - chunk_index as usize
+                                                * smartcoaster_messages::bootloader::CHUNK_SIZE,
+                                    );
                                     info!("Valid chunk data length: {}", valid_chunk_data_length);
-                                    received_image_hash.update(&chunk_resp.chunk_data[..valid_chunk_data_length]);
+                                    received_image_hash
+                                        .update(&chunk_resp.chunk_data[..valid_chunk_data_length]);
                                     updater
-                                        .write_firmware(chunk_index as usize * smartcoaster_messages::bootloader::CHUNK_SIZE, &chunk_resp.chunk_data[..valid_chunk_data_length])
+                                        .write_firmware(
+                                            chunk_index as usize
+                                                * smartcoaster_messages::bootloader::CHUNK_SIZE,
+                                            &chunk_resp.chunk_data[..valid_chunk_data_length],
+                                        )
                                         .expect("Failed to write to DFU partition");
 
                                     chunk_index += 1;
-                                    if chunk_index * smartcoaster_messages::bootloader::CHUNK_SIZE as u32 >= image_size_bytes {
+                                    if chunk_index
+                                        * smartcoaster_messages::bootloader::CHUNK_SIZE as u32
+                                        >= image_size_bytes
+                                    {
                                         state = FirmwareDownloaderState::DownloadFinished;
                                     } else {
-                                        let req = BootloaderMessagesBuilder::new().chunk_req().chunk_number(chunk_index).build();
+                                        let req = BootloaderMessagesBuilder::new()
+                                            .chunk_req()
+                                            .chunk_number(chunk_index)
+                                            .build();
                                         send_cbor_message(sender, &req)
                                             .await
                                             .expect("Failed to send ChunkReq");
@@ -239,14 +274,23 @@ async fn firmware_download<'d, T: Instance + 'd, DFU: NorFlash, STATE: NorFlash>
                                 } else {
                                     warn!("CRC failed on chunk {}", chunk_index);
                                     // CRC failure - this repeats the request for the chunk
-                                    let req = BootloaderMessagesBuilder::new().chunk_req().chunk_number(chunk_index).build();
+                                    let req = BootloaderMessagesBuilder::new()
+                                        .chunk_req()
+                                        .chunk_number(chunk_index)
+                                        .build();
                                     send_cbor_message(sender, &req)
                                         .await
                                         .expect("Failed to send ChunkReq");
                                 }
                             } else {
-                                warn!("Got chunk number {} but expected {}", chunk_resp.chunk_number, chunk_index);
-                                let req = BootloaderMessagesBuilder::new().chunk_req().chunk_number(chunk_index).build();
+                                warn!(
+                                    "Got chunk number {} but expected {}",
+                                    chunk_resp.chunk_number, chunk_index
+                                );
+                                let req = BootloaderMessagesBuilder::new()
+                                    .chunk_req()
+                                    .chunk_number(chunk_index)
+                                    .build();
                                 send_cbor_message(sender, &req)
                                     .await
                                     .expect("Failed to send ChunkReq");
@@ -267,19 +311,33 @@ async fn firmware_download<'d, T: Instance + 'd, DFU: NorFlash, STATE: NorFlash>
                 let goodbye_reason = if expected_image_hash.eq(&received_hash) {
                     info!("Image hash matches - will swap to new firmware version");
                     status_publisher.publish_immediate(BootloaderStatusMessage::FirmwareInstalling);
-                    updater.mark_updated().expect("Unable to mark update available");
+                    updater
+                        .mark_updated()
+                        .expect("Unable to mark update available");
                     GoodbyeReason::InstallingNewFirmware
                 } else {
-                    error!("Image hash does not match - system will boot into existing software version");
+                    error!(
+                        "Image hash does not match - system will boot into existing software version"
+                    );
                     // this will clear the DFU partition area
-                    updater.prepare_update().expect("Unable to clear DFU partition");
+                    updater
+                        .prepare_update()
+                        .expect("Unable to clear DFU partition");
                     // this puts the bootloader into a state that says the existing firmware is OK to boot
-                    updater.mark_booted().expect("Unable to mark existing firmware as OK");
+                    updater
+                        .mark_booted()
+                        .expect("Unable to mark existing firmware as OK");
                     GoodbyeReason::DownloadHashMismatch
                 };
 
-                info!("Sending goodbye - reason: {:?}", Debug2Format(&goodbye_reason));
-                let goodbye = BootloaderMessagesBuilder::new().goodbye().reason(goodbye_reason).build();
+                info!(
+                    "Sending goodbye - reason: {:?}",
+                    Debug2Format(&goodbye_reason)
+                );
+                let goodbye = BootloaderMessagesBuilder::new()
+                    .goodbye()
+                    .reason(goodbye_reason)
+                    .build();
                 send_cbor_message(sender, &goodbye)
                     .await
                     .expect("Failed to send Goodbye");

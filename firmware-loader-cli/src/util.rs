@@ -51,6 +51,10 @@ pub(crate) fn extract_firmware_file_path(args: &[String]) -> IoResult<String> {
 }
 
 pub(crate) fn read_binary_file(path: &str) -> IoResult<Vec<u8>> {
-    fs::read(path)
-        .map_err(|e| IoError::new(ErrorKind::Other, format!("Failed to read firmware file: {}", e)))
+    fs::read(path).map_err(|e| {
+        IoError::new(
+            ErrorKind::Other,
+            format!("Failed to read firmware file: {}", e),
+        )
+    })
 }

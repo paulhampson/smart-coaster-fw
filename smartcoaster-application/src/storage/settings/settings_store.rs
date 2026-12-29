@@ -13,14 +13,14 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::messaging::SettingsMessage;
-use crate::storage::settings::messaging::{SettingsChannelPublisher, SETTINGS_CHANNEL};
+use crate::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
 use crate::storage::settings::{SettingError, SettingValue};
-use crate::storage::storage_manager::{StorageManager, NV_STORAGE};
-use defmt::{debug, warn, Debug2Format};
+use crate::storage::storage_manager::{NV_STORAGE, StorageManager};
+use defmt::{Debug2Format, debug, warn};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use heapless::spsc::Queue;
 use heapless::FnvIndexMap;
+use heapless::spsc::Queue;
 use strum::{EnumCount, EnumIter, IntoEnumIterator};
 
 pub static SETTINGS_STORE: SettingsManagerMutex = Mutex::new(SettingsManager::new());

@@ -17,17 +17,17 @@ use crate::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::storage::settings::accessor::FlashSettingsAccessor;
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use core::cmp::{max, min, PartialEq};
+use core::cmp::{PartialEq, max, min};
 use core::fmt::Write;
-use defmt::error;
 use defmt::Debug2Format;
-use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
+use defmt::error;
+use embedded_graphics::Drawable;
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
+use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::{DrawTarget, Point};
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
-use embedded_graphics::Drawable;
 use heapless::String;
 
 #[derive(PartialEq, Debug)]

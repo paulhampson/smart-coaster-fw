@@ -20,7 +20,7 @@ use crate::drink_monitor::messaging::{DrinkMonitorChannelSubscriber, DrinkMonito
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::led::led_control::{LedArrayMode, LedControl};
 use defmt::{trace, warn};
-use embassy_futures::select::{select3, Either3};
+use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Ticker};
 use smart_leds::RGB8;

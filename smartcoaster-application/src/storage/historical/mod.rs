@@ -18,7 +18,7 @@ pub mod manager;
 pub mod messaging;
 
 use crate::storage::StoredDataValue;
-use defmt::{error, Debug2Format};
+use defmt::{Debug2Format, error};
 use sequential_storage::map::{SerializationError, Value};
 
 #[derive(Debug)]

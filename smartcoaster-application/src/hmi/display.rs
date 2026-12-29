@@ -19,8 +19,8 @@ use crate::application::messaging::{
 use crate::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
 use crate::hmi::rotary_encoder::Direction;
 use crate::hmi::screens::monitoring::MonitoringScreen;
-use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::settings_menu::SettingMenu;
+use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::settings_screens::about::AboutScreen;
 use crate::hmi::screens::settings_screens::calibration::CalibrationScreens;
 use crate::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
@@ -32,13 +32,13 @@ use crate::hmi::screens::settings_screens::test_mode::TestModeScreen;
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::rtc::accessor::RtcAccessor;
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use smartcoaster_shared_utils::screen_text::draw_message_screen;
 use chrono::{NaiveDateTime, NaiveTime};
-use defmt::{debug, error, trace, warn, Debug2Format};
-use embassy_futures::select::{select3, Either3};
+use defmt::{Debug2Format, debug, error, trace, warn};
+use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Instant, Ticker};
 use sh1106::mode::GraphicsMode;
+use smartcoaster_shared_utils::screen_text::draw_message_screen;
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
 const DEFAULT_DISPLAY_TIMEOUT_MINUTES: u8 = 15;
@@ -403,7 +403,7 @@ where
                 update_ticker.next(),
                 self.rtc_accessor.wait_for_next_second(),
             )
-                .await;
+            .await;
             match wait_result {
                 Either3::First(w) => match w {
                     WaitResult::Lagged(count) => {
@@ -426,7 +426,7 @@ where
                                                 self.route_ui_input(
                                                     UiInput::EncoderCounterClockwise,
                                                 )
-                                                    .await
+                                                .await
                                             }
                                             Direction::None => {}
                                         }

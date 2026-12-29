@@ -16,9 +16,12 @@ use minicbor::{CborLen, Decode, Encode};
 
 #[derive(Debug, PartialEq, Default, Encode, Decode, CborLen)]
 pub struct VersionNumber {
-    #[n(0)] major: u16,
-    #[n(1)] minor: u16,
-    #[n(2)] patch: u16,
+    #[n(0)]
+    major: u16,
+    #[n(1)]
+    minor: u16,
+    #[n(2)]
+    patch: u16,
 }
 
 impl VersionNumber {
@@ -33,13 +36,12 @@ impl VersionNumber {
 
 #[derive(Debug, PartialEq, Default, Decode, Encode, CborLen)]
 pub struct AsconHash256Bytes {
-    #[n(0)] hash: [u8; 32],
+    #[n(0)]
+    hash: [u8; 32],
 }
 
 impl AsconHash256Bytes {
     pub fn from_bytes(hash_bytes: [u8; 32]) -> Self {
-        Self {
-            hash: hash_bytes,
-        }
+        Self { hash: hash_bytes }
     }
 }

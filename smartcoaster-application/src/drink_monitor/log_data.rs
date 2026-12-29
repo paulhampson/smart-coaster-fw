@@ -13,10 +13,10 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use crate::storage::historical::{LogEncodeDecode, LogEncodeDecodeError};
 use crate::storage::StoredDataValue;
+use crate::storage::historical::{LogEncodeDecode, LogEncodeDecodeError};
 use chrono::NaiveTime;
-use defmt::{error, trace, warn, Debug2Format};
+use defmt::{Debug2Format, error, trace, warn};
 use sequential_storage::map::{SerializationError, Value};
 
 pub struct DrinkMonitorLogData {

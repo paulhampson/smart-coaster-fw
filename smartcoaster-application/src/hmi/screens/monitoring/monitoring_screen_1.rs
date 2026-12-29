@@ -15,17 +15,17 @@
 use crate::drink_monitor::drink_monitoring::MonitoringStateSubstates;
 use crate::hmi::screens::monitoring::{MonitoringData, MonitoringScreenContent};
 use core::fmt::Write;
+use embedded_graphics::Drawable;
 use embedded_graphics::draw_target::{DrawTarget, DrawTargetExt};
 use embedded_graphics::geometry::{AnchorX, Dimensions, OriginDimensions, Point, Size};
 use embedded_graphics::image::Image;
-use embedded_graphics::mono_font::ascii::{FONT_5X7, FONT_9X15_BOLD};
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
+use embedded_graphics::mono_font::ascii::{FONT_5X7, FONT_9X15_BOLD};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyleBuilder, Rectangle};
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
-use embedded_graphics::Drawable;
 use embedded_icon::NewIcon;
 use heapless::String;
 

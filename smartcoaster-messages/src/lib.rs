@@ -25,26 +25,30 @@ pub mod general;
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub enum GeneralMessages {
-    #[n(0)] Hello(
-        #[n(0)] Hello
-    ),
-    #[n(1)] HelloResp(
-        #[n(0)] HelloResp
-    ),
+    #[n(0)]
+    Hello(#[n(0)] Hello),
+    #[n(1)]
+    HelloResp(#[n(0)] HelloResp),
 }
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub enum BootloaderMessages {
-    #[n(0)] ReadyToDownload(#[n(0)] ReadyToDownload),
-    #[n(1)] ReadyToDownloadResponse(#[n(0)] ReadyToDownloadResponse),
-    #[n(2)] ChunkReq(#[n(0)] ChunkReq),
-    #[n(3)] ChunkResp(#[n(0)] ChunkResp),
-    #[n(4)] Goodbye(#[n(0)] Goodbye),
+    #[n(0)]
+    ReadyToDownload(#[n(0)] ReadyToDownload),
+    #[n(1)]
+    ReadyToDownloadResponse(#[n(0)] ReadyToDownloadResponse),
+    #[n(2)]
+    ChunkReq(#[n(0)] ChunkReq),
+    #[n(3)]
+    ChunkResp(#[n(0)] ChunkResp),
+    #[n(4)]
+    Goodbye(#[n(0)] Goodbye),
 }
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub enum ApplicationMessages {
-    #[n(0)] Goodbye(#[n(0)] Goodbye),
+    #[n(0)]
+    Goodbye(#[n(0)] Goodbye),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,7 +59,6 @@ pub enum FrameError {
     EncodingError,
     DecodingError,
 }
-
 
 /// Frame a CBOR message with a length prefix for sending across a data link.
 ///
@@ -90,9 +93,7 @@ where
     Ok(total_bytes_needed)
 }
 
-pub fn decode_framed_message<'b, M>(
-    buffer: &'b [u8],
-) -> Result<(usize, M), FrameError>
+pub fn decode_framed_message<'b, M>(buffer: &'b [u8]) -> Result<(usize, M), FrameError>
 where
     M: minicbor::Decode<'b, ()>,
 {

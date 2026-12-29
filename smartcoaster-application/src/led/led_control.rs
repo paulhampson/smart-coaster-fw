@@ -13,13 +13,13 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use defmt::{warn, Debug2Format};
+use defmt::{Debug2Format, warn};
 use embassy_rp::pio::Instance;
 use embassy_rp::pio_programs::ws2812::PioWs2812;
 use embassy_time::Instant;
 use micromath::F32Ext;
-use smart_leds::hsv::{hsv2rgb, Hsv};
-use smart_leds::{brightness, gamma, RGB8};
+use smart_leds::hsv::{Hsv, hsv2rgb};
+use smart_leds::{RGB8, brightness, gamma};
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
 

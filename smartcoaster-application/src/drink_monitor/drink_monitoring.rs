@@ -20,7 +20,7 @@ use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeri
 use crate::rtc::accessor::RtcAccessor;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
 use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
-use crate::storage::historical::{log_config, LogEncodeDecode};
+use crate::storage::historical::{LogEncodeDecode, log_config};
 use crate::storage::settings::accessor::FlashSettingsAccessor;
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
@@ -29,8 +29,8 @@ use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime, TimeDelta, Timelike};
 use core::cmp::PartialEq;
 use core::ops::Sub;
-use defmt::{debug, error, info, trace, warn, Debug2Format};
-use embassy_futures::select::{select4, Either4};
+use defmt::{Debug2Format, debug, error, info, trace, warn};
+use embassy_futures::select::{Either4, select4};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, Ticker, Timer};
 use heapless::HistoryBuffer;
@@ -380,7 +380,10 @@ where
             match retrieved_log_message {
                 HistoricalLogMessage::Error() => {
                     self.total_consumption = total_consumption;
-                    error!("Log retrieval error when calculating historical consumption. Assuming {} ml", total_consumption.round());
+                    error!(
+                        "Log retrieval error when calculating historical consumption. Assuming {} ml",
+                        total_consumption.round()
+                    );
                     break 'process_log_data;
                 }
                 HistoricalLogMessage::EndOfRead() => {

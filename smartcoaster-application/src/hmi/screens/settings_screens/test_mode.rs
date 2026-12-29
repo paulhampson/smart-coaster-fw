@@ -17,14 +17,14 @@ use crate::hmi::messaging::UiActionChannelPublisher;
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use core::fmt::Write;
 use ds323x::NaiveDateTime;
+use embedded_graphics::Drawable;
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::Point;
-use embedded_graphics::mono_font::ascii::FONT_6X10;
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
+use embedded_graphics::mono_font::ascii::FONT_6X10;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Baseline, Text};
-use embedded_graphics::Drawable;
 use heapless::String;
 use micromath::F32Ext;
 

@@ -12,8 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::{Input, Level};
 use embassy_time::{Duration, Timer};
 
@@ -23,21 +22,26 @@ pub struct Debouncer<'a> {
 }
 
 #[allow(dead_code)]
-impl<'a> Debouncer<'a>
-{
-
+impl<'a> Debouncer<'a> {
     pub fn new(input: Input<'a>, debounce: Duration) -> Self {
-        Self { input, debounce_time: debounce }
+        Self {
+            input,
+            debounce_time: debounce,
+        }
     }
 
     pub async fn debounce(&mut self) -> Level {
         loop {
-            let io_changed = select(self.input.wait_for_any_edge(), Timer::after(self.debounce_time)).await;
+            let io_changed = select(
+                self.input.wait_for_any_edge(),
+                Timer::after(self.debounce_time),
+            )
+            .await;
 
             match io_changed {
                 Either::First(_) => {
                     // edge detected, signal not yet stable for time required
-                    continue
+                    continue;
                 }
                 Either::Second(_) => {
                     // timer completed, signal stable
@@ -62,7 +66,7 @@ impl<'a> Debouncer<'a>
             Level::High => {
                 self.wait_for_change_to(Level::Low).await;
                 Level::Low
-            },
+            }
             Level::Low => {
                 self.wait_for_change_to(Level::High).await;
                 Level::High
@@ -70,12 +74,11 @@ impl<'a> Debouncer<'a>
         }
     }
 
-    pub async fn wait_for_change_to(&mut self, target_level: Level)
-    {
+    pub async fn wait_for_change_to(&mut self, target_level: Level) {
         loop {
             match target_level {
                 Level::High => self.input.wait_for_rising_edge().await,
-                Level::Low => self.input.wait_for_falling_edge().await
+                Level::Low => self.input.wait_for_falling_edge().await,
             }
 
             if self.debounce().await == target_level {
@@ -86,8 +89,12 @@ impl<'a> Debouncer<'a>
 
     pub async fn wait_until_stable(&mut self, target_level: Level) {
         match target_level {
-            Level::High => {self.input.wait_for_high().await;},
-            Level::Low => {self.input.wait_for_low().await;},
+            Level::High => {
+                self.input.wait_for_high().await;
+            }
+            Level::Low => {
+                self.input.wait_for_low().await;
+            }
         }
         while self.debounce().await != target_level {}
     }

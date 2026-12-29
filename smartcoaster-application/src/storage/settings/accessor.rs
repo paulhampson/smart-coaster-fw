@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::messaging::{SettingData, SettingsMessage};
-use crate::storage::settings::settings_store::{StoredSettings, SETTINGS_STORE};
+use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
 use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
 use crate::storage::storage_manager::wait_for_storage_initialisation;
 use defmt::{error, trace};

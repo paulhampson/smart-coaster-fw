@@ -15,14 +15,14 @@
 #![no_std]
 #![no_main]
 
-mod usb;
 mod display;
 mod status_messaging;
+mod usb;
 
-use core::cell::RefCell;
 use crate::usb::firmware_downloader::FirmwareDownloader;
+use core::cell::RefCell;
 use cortex_m_rt::exception;
-use defmt::{info};
+use defmt::info;
 #[cfg(feature = "defmt")]
 use defmt_rtt as _;
 use embassy_boot_rp::*;
@@ -32,15 +32,15 @@ use embassy_rp::gpio::{Input, Pull};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Timer};
 
-use embassy_rp::Peri;
-use embassy_rp::{bind_interrupts, peripherals};
-use embassy_rp::i2c::{self, Config};
-use embassy_rp::peripherals::I2C0;
-use assign_resources::assign_resources;
-use embassy_sync::pubsub::PubSubChannel;
-use sh1106::{Builder, prelude::*};
 use crate::display::DisplayManager;
 use crate::status_messaging::{BootloaderStatusChannel, BootloaderStatusMessage};
+use assign_resources::assign_resources;
+use embassy_rp::Peri;
+use embassy_rp::i2c::{self, Config};
+use embassy_rp::peripherals::I2C0;
+use embassy_rp::{bind_interrupts, peripherals};
+use embassy_sync::pubsub::PubSubChannel;
+use sh1106::{Builder, prelude::*};
 
 static STATUS_CHANNEL: BootloaderStatusChannel = PubSubChannel::new();
 
@@ -91,7 +91,9 @@ async fn main(spawner: Spawner) -> ! {
 
     let status_publisher = STATUS_CHANNEL.publisher().unwrap();
 
-    status_publisher.publish(BootloaderStatusMessage::Starting).await;
+    status_publisher
+        .publish(BootloaderStatusMessage::Starting)
+        .await;
 
     let usb = p.USB;
     let flash = p.FLASH;
@@ -117,7 +119,8 @@ async fn main(spawner: Spawner) -> ! {
             for _ in 0..(HOLD_TIME.as_millis() / CHECK_PERIOD.as_millis()) {
                 Timer::after(CHECK_PERIOD).await;
                 status_publisher.publish_immediate(BootloaderStatusMessage::HoldButton);
-                if push_btn_input.is_high() { // released, carry on
+                if push_btn_input.is_high() {
+                    // released, carry on
                     current_state = saved_state;
                     info!("Button released early - continuing");
                     break;
@@ -174,10 +177,7 @@ async fn display_task(
 
     let status_subscriber = STATUS_CHANNEL.subscriber().unwrap();
     let display: GraphicsMode<_> = Builder::new().connect_i2c(i2c).into();
-    let mut display_manager =
-        DisplayManager::new(display,
-                            status_subscriber,
-        );
+    let mut display_manager = DisplayManager::new(display, status_subscriber);
     display_manager.run().await;
 }
 

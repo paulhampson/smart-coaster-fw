@@ -12,17 +12,21 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use minicbor::{CborLen, Decode, Encode};
 use crate::custom_data_types::{AsconHash256Bytes, VersionNumber};
+use minicbor::{CborLen, Decode, Encode};
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub struct ReadyToDownload {
-    #[n(0)] pub image_size_bytes: u32,
-    #[n(1)] pub version: VersionNumber,
-    #[n(2)] pub hash: AsconHash256Bytes,
+    #[n(0)]
+    pub image_size_bytes: u32,
+    #[n(1)]
+    pub version: VersionNumber,
+    #[n(2)]
+    pub hash: AsconHash256Bytes,
 }
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub struct ReadyToDownloadResponse {
-    #[n(0)] pub desired_chunk_size: u32,
+    #[n(0)]
+    pub desired_chunk_size: u32,
 }

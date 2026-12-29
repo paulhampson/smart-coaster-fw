@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::rtc::signal::{RtcWatchReceiver, RTC_SET_TIME, RTC_TIME_UPDATE};
+use crate::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE, RtcWatchReceiver};
 use defmt::warn;
 use ds323x::NaiveDateTime;
 

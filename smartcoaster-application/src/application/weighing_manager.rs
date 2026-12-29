@@ -12,12 +12,12 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::weight::WeighingSystem;
 use crate::weight::messaging::{
     WeighingError, WeightChannelPublisher, WeightEvents, WeightRequest, WeightRequestSubscriber,
 };
-use crate::weight::WeighingSystem;
 use defmt::warn;
-use embassy_futures::select::{select, Either};
+use embassy_futures::select::{Either, select};
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Ticker};
 

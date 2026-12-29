@@ -13,11 +13,14 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::BootloaderMessages;
-use crate::bootloader::{chunk::{ChunkReq, ChunkResp}, CHUNK_SIZE};
 use crate::bootloader::ready_to_download::{ReadyToDownload, ReadyToDownloadResponse};
+use crate::bootloader::{
+    CHUNK_SIZE,
+    chunk::{ChunkReq, ChunkResp},
+};
 use crate::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use crate::general::goodbye::{Goodbye, GoodbyeReason};
-use crc::{Crc, CRC_32_ISO_HDLC};
+use crc::{CRC_32_ISO_HDLC, Crc};
 
 /// A builder for creating `BootloaderMessages`.
 pub struct BootloaderMessagesBuilder;
@@ -113,7 +116,9 @@ impl ReadyToDownloadResponseBuilder {
 
     pub fn build(self) -> BootloaderMessages {
         BootloaderMessages::ReadyToDownloadResponse(ReadyToDownloadResponse {
-            desired_chunk_size: self.desired_chunk_size.expect("desired_chunk_size must be set"),
+            desired_chunk_size: self
+                .desired_chunk_size
+                .expect("desired_chunk_size must be set"),
         })
     }
 }
@@ -124,9 +129,7 @@ pub struct ChunkReqBuilder {
 
 impl ChunkReqBuilder {
     fn new() -> Self {
-        Self {
-            chunk_number: None,
-        }
+        Self { chunk_number: None }
     }
 
     pub fn chunk_number(mut self, number: u32) -> Self {

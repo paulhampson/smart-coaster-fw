@@ -12,6 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::Heap;
 use crate::application::application_state::{
     ApplicationState, CalibrationStateSubstates, ConfirmationId,
 };
@@ -26,9 +27,8 @@ use crate::hmi::messaging::{
 };
 use crate::storage::settings::SettingsAccessorId;
 use crate::weight::WeighingSystem;
-use crate::Heap;
-use defmt::{debug, trace, warn, Debug2Format};
-use embassy_futures::select::{select, select3, Either, Either3};
+use defmt::{Debug2Format, debug, trace, warn};
+use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_time::{Duration, Instant, Timer};
 
 pub struct ApplicationManager<WS> {

@@ -14,11 +14,10 @@
 
 mod util;
 
-use smartcoaster_host_core::{SmartcoasterHostFirmwareLoader};
+use indicatif::{ProgressBar, ProgressStyle};
+use smartcoaster_host_core::SmartcoasterHostFirmwareLoader;
 use std::io::{Error as IoError, ErrorKind, Read, Result as IoResult, Write};
 use std::time::Duration;
-use indicatif::{ProgressBar, ProgressStyle};
-
 
 fn main() -> IoResult<()> {
     let log_level = util::parse_log_level();
@@ -36,8 +35,8 @@ fn main() -> IoResult<()> {
     let firmware_file_path = util::extract_firmware_file_path(&args)?;
 
     println!("Available serial ports:");
-    let ports = serialport::available_ports()
-        .map_err(|e| IoError::new(ErrorKind::Other, e.to_string()))?;
+    let ports =
+        serialport::available_ports().map_err(|e| IoError::new(ErrorKind::Other, e.to_string()))?;
 
     if ports.is_empty() {
         log::error!("No serial ports found!");
@@ -81,7 +80,8 @@ fn main() -> IoResult<()> {
 
     // Create the firmware loader session
     const BUFFER_SIZE: usize = 4096;
-    let mut session: SmartcoasterHostFirmwareLoader<BUFFER_SIZE> = SmartcoasterHostFirmwareLoader::new(firmware_data);
+    let mut session: SmartcoasterHostFirmwareLoader<BUFFER_SIZE> =
+        SmartcoasterHostFirmwareLoader::new(firmware_data);
 
     let mut rx_buffer = [0u8; BUFFER_SIZE];
     let mut tx_pending = false;
@@ -90,15 +90,17 @@ fn main() -> IoResult<()> {
 
     // Initialise the session
     let zero_buffer = [0u8; 0];
-    let updated_session = match SmartcoasterHostFirmwareLoader::session_handler(session, &zero_buffer) {
-        Ok(new_session) => {
-            new_session
-        }
-        Err(e) => {
-            log::error!("Session handler error: {:?}", e);
-            return Err(IoError::new(ErrorKind::Other, format!("Session error: {:?}", e)));
-        }
-    };
+    let updated_session =
+        match SmartcoasterHostFirmwareLoader::session_handler(session, &zero_buffer) {
+            Ok(new_session) => new_session,
+            Err(e) => {
+                log::error!("Session handler error: {:?}", e);
+                return Err(IoError::new(
+                    ErrorKind::Other,
+                    format!("Session error: {:?}", e),
+                ));
+            }
+        };
 
     session = updated_session;
 
@@ -110,10 +112,13 @@ fn main() -> IoResult<()> {
 
         // Send any pending messages
         if !tx_pending {
-            if let Some(bytes_to_send) = SmartcoasterHostFirmwareLoader::get_bytes_to_send(&mut session) {
+            if let Some(bytes_to_send) =
+                SmartcoasterHostFirmwareLoader::get_bytes_to_send(&mut session)
+            {
                 log::trace!("Sending {} bytes", bytes_to_send.len());
-                serial.write_all(bytes_to_send)
-                    .map_err(|e| IoError::new(ErrorKind::Other, format!("Failed to send: {}", e)))?;
+                serial.write_all(bytes_to_send).map_err(|e| {
+                    IoError::new(ErrorKind::Other, format!("Failed to send: {}", e))
+                })?;
                 tx_pending = true;
             }
         }
@@ -155,12 +160,17 @@ fn main() -> IoResult<()> {
                         if let Some(pb) = progress_bar {
                             pb.finish_with_message("✓ Firmware transfer completed");
                         }
-                        println!("Firmware transfer completed - please wait for device to load firmware and boot");
+                        println!(
+                            "Firmware transfer completed - please wait for device to load firmware and boot"
+                        );
                         break;
                     }
                     Err(e) => {
                         log::error!("Session handler error: {:?}", e);
-                        return Err(IoError::new(ErrorKind::Other, format!("Session error: {:?}", e)));
+                        return Err(IoError::new(
+                            ErrorKind::Other,
+                            format!("Session error: {:?}", e),
+                        ));
                     }
                 }
             }

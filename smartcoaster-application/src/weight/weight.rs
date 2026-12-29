@@ -13,13 +13,13 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::weight::interface::AsyncStrainGaugeInterface;
 use crate::weight::WeighingSystem;
+use crate::weight::interface::AsyncStrainGaugeInterface;
 use core::cmp::max;
-use defmt::{debug, trace, warn, Debug2Format};
+use defmt::{Debug2Format, debug, trace, warn};
 use heapless::Vec;
-use micromath::statistics::{Mean, StdDev};
 use micromath::F32Ext;
+use micromath::statistics::{Mean, StdDev};
 
 const STABILISATION_MEASUREMENTS: usize = 20;
 
