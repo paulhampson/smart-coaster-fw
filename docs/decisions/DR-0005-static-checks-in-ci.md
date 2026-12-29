@@ -1,8 +1,8 @@
-# DR-NNNN: Run the static checks in CI
+# DR-0005: Run the static checks in CI
 
 | | |
 |---|---|
-| **Status** | Proposed. Waiting for the developer |
+| **Status** | Proposed |
 | **Date proposed** | 2026-12-29 |
 | **Approved by** | *Name and date, once approved* |
 | **Requirements** | SYS-05 |

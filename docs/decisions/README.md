@@ -13,6 +13,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0002](DR-0002-manual-on-target-report-gates-releases.md) | Gate firmware releases on a manually produced on-target report | Approved |
 | [DR-0003](DR-0003-agents-md-as-single-rule-source.md) | Keep agent rules in AGENTS.md, and point CLAUDE.md to it | Approved |
 | [DR-0004](DR-0004-test-commands-over-usb-serial.md) | Carry the test commands over USB serial instead of UART | Approved |
+| [DR-0005](DR-0005-static-checks-in-ci.md) | Run the static checks in CI | Proposed |
 
 ## Status
 
