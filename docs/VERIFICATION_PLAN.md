@@ -4,8 +4,8 @@ How the firmware, host tools and web page are verified against [REQUIREMENTS.md]
 
 - **Status:** a plan. The test suites, command interface and display capture described here are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
-- **On target:** automated tests on a real coaster, connected by SWD, USB and UART. A person starts them, and they
-  produce a test report. A firmware release is published only if a CI check accepts that report.
+- **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
+  test report. A firmware release is published only if a CI check accepts that report.
 - **Bugs** are tracked in GitHub issues, not here. Section 8.3 says how tests refer to them.
 
 ## Contents
@@ -80,7 +80,7 @@ Three decisions shape the plan:
 | T4 | Split the drink monitor's calculations (rates, targets, hours left, daily reset) from its message handling, as plain functions. | Needed for SYS-08; unit tests need no tasks or channels |
 | T5 | Make the bootloader's download loop generic over a byte stream, a flash device and a status sink. | It is tied to `embassy-usb` types today |
 | T6 | Add the display recorder (section 5). | Capture on both images |
-| T7 | Add the `test-cli` feature and UART task (section 4). | On-target control |
+| T7 | Add the `test-cli` feature, with a USB serial device and command task (section 4). | On-target control |
 
 Hardware types to abstract in T2:
 
@@ -190,11 +190,17 @@ extra command, `sim advance <seconds>`, moves its clock.
 
 ## 4. Test command interface
 
-A text interface on UART0, compiled only with the `test-cli` feature.
+A text interface over USB serial, compiled only with the `test-cli` feature.
 
-- **Connection:** header H4 on PCB revision 1. Pin 3 is the coaster's TX (GPIO0), pin 1 its RX (GPIO1) and pin 2 ground.
-  115200 baud, 8N1, 3.3 V. The firmware uses neither GPIO today.
-- **Runs in:** the high-priority executor, so it still answers when the display or storage task is busy or stuck.
+- **Connection:** the coaster's USB-C socket. The test image appears as a USB serial device (CDC-ACM), using the same
+  `embassy-usb` crate as the bootloader. The baud rate setting has no effect.
+- **Identity:** the same VID and PID as the bootloader (`0x1209`, `0x4004`), with the product name `SmartCoaster Test`.
+  The host uses the product name to tell the two apart.
+- **Test image only:** the release application still does not start the USB peripheral.
+- **Runs in:** the high-priority executor, for both the USB device task and the command task, so it still answers when the
+  display or storage task is busy or stuck.
+- **Not available:** before the computer has recognised the USB device, after a panic, or while the debug probe has halted
+  the processor. Tests use SWD at those times.
 - **Never changes behaviour:** commands act on the coaster's inputs and read its state. They do not call application
   logic directly.
 
@@ -218,8 +224,13 @@ a CRC-16 of the line.
 - Requests are at most 128 characters and reply lines at most 160. The host waits for the
   final line before sending the next request.
 - If no final line arrives within 1 second, the host sends the same line again. The coaster repeats its stored reply to a
-  repeated sequence number and does not carry out the command twice. This matters because interrupts are off while flash
-  is erased, so received characters can be lost.
+  repeated sequence number and does not carry out the command twice. USB does not lose characters while interrupts are off
+  for a flash erase, but replies are delayed, and one can be lost if the connection drops.
+- The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line before restarting.
+  The host never repeats `reset`: it treats the port closing as success, waits for the port to return, with a time limit,
+  and starts a new sequence.
+- A reply whose length is an exact multiple of 64 bytes is followed by an empty USB packet, so that the host does not wait
+  for more.
 
 ### 4.2 Commands
 
@@ -260,9 +271,9 @@ flowchart LR
     screens["Screens"] --> gm["sh1106 GraphicsMode"] --> rec["Recorder"]
     rec --> i2c["I2C"] --> panel["Display"]
     rec --> mir["DISPLAY_MIRROR<br/>static, about 1 KB"]
-    mir -- "test image: display dump" --> uart["UART"]
+    mir -- "test image: display dump" --> usb["USB serial"]
     mir -- "either image: memory read" --> swd["SWD"]
-    uart --> png["PNG"]
+    usb --> png["PNG"]
     swd --> png
 ```
 
@@ -271,8 +282,8 @@ flowchart LR
 - **In both images:** it costs about 1 KB of RAM and lets the release image be checked over SWD while it runs.
 - **Whole frames only:** the counter is odd while a frame is being written and even when it is complete. A reader accepts
   a frame only if the counter is even and the same before and after reading.
-- **Transfer:** `display dump` sends 16 lines of 64 bytes in hexadecimal, each with the usual CRC. A frame takes about
-  0.2 seconds at 115200 baud.
+- **Transfer:** `display dump` sends 16 lines of 64 bytes in hexadecimal, each with the usual CRC. That is about
+  2.4 KB. The time it takes over USB has not been measured.
 - **Same decoder everywhere:** L2, L3 and L4 all produce the same PNG format and can share reference images.
 - **Trial:** a recorder of this design, run against the real `sh1106` 0.5.0 driver on a computer, matched the drawn image
   in all 8,192 pixels. The driver writes from column 2 of the controller's 132, so the recorder removes that offset.
@@ -296,16 +307,14 @@ flowchart LR
         ot --> prs
         ot --> ldr
     end
-    dbg["Debug probe<br/>SWD and UART"]
+    dbg["Debug probe<br/>SWD"]
     subgraph dut["Smart Coaster, PCB revision 1"]
         h5["H5 SWD"]
-        h4["H4 UART0"]
         usb["USB-C"]
     end
     prs --> dbg
-    ot -- "commands" --> dbg
+    ot -- "test commands" --> usb
     dbg --> h5
-    dbg --> h4
     ldr -- "firmware update" --> usb
     host -- "power" --> usb
 ```
@@ -313,11 +322,12 @@ flowchart LR
 | Connection | Used for |
 |---|---|
 | SWD (H5: 3 SWDIO, 2 ground, 1 SWCLK) | Flashing, reset, `defmt` log, reading `DISPLAY_MIRROR`, operating inputs on the release image |
-| UART (H4) | Test commands |
-| USB | Power, and firmware update in the bootloader |
+| USB | Power, test commands on the test image, and firmware update in the bootloader |
 
-- **Equipment:** one coaster with scale, display and LEDs fitted, used only for testing, and one probe that offers both
-  SWD and a serial port, such as the Raspberry Pi Debug Probe. No other wiring is needed.
+- **Equipment:** one coaster with scale, display and LEDs fitted, used only for testing, one SWD probe that
+  `probe-rs` supports, such as the Raspberry Pi Debug Probe, and a USB data cable. No other wiring is needed.
+- **Choosing the port:** the test program finds the coaster by VID, PID and product name, never by taking the first serial
+  port. It passes the bootloader's port to `firmware-loader-cli` with `--port`.
 - **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
 - **Test program:** a Rust crate in this workspace, `smartcoaster-on-target` (section 6.1).
 - **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
@@ -326,11 +336,12 @@ flowchart LR
   switch all its ports together, because everything on it goes off at the same time. Without one, SWD reset stands in for
   a power cycle. Points that matter:
   - Put both the coaster and the debug probe on switched ports and turn both off. A powered probe can feed the coaster
-    through its UART and SWD lines, so the coaster would not lose power fully.
+    through its SWD lines, so the coaster would not lose power fully.
   - Leave the battery header (H2) empty.
   - Keep anything the rig computer needs, such as its disk, keyboard or network adapter, off the switched ports.
   - Some hubs cut only the data connection. When the rig is built, measure that 3.3 V on the coaster really falls to near
     zero.
+  - The serial port disappears with the power. The test program reconnects to it, and to the probe, afterwards.
 
 ### 6.1 Test program
 
@@ -345,7 +356,7 @@ flowchart LR
   go, simulated weight zero. A panic in a test is caught, recorded as a failure, and the run continues.
 - **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
   off-device tests, so there is no second copy to maintain.
-- **Two connections behind one trait.** `Coaster` works over UART to a real coaster, or over a pseudo-terminal to the
+- **Two connections behind one trait.** `Coaster` works over USB serial to a real coaster, or over a pseudo-terminal to the
   simulated one. The SIM tests in section 3.5 use it in CI.
 - **Output:** the JSON report and JUnit file (section 8.2), and the evidence zip.
 - **Trying things by hand:** `cargo xtask on-target shell` opens an interactive prompt that accepts the section 4 commands
@@ -453,7 +464,7 @@ not measurements.
 4. Run `cargo xtask on-target upload <tag>` to add the report to the draft release.
 5. Start the `publish` workflow for the tag. It publishes the release only if the report is accepted.
 
-**The report** is `on-target-report.json`, with a zip of the evidence: JUnit file, `defmt` logs, UART transcript and all
+**The report** is `on-target-report.json`, with a zip of the evidence: JUnit file, `defmt` logs, command transcript and all
 screen captures. Both stay attached to the release. The JSON holds:
 
 - Report format version, tag, commit, and whether the test source had local changes
@@ -661,6 +672,6 @@ Each stage is useful by itself.
 | 1 | L0 checks; UT-MSG, UT-HOST and UT-UTIL; add the test jobs to CI | Real tests in CI with no change to the firmware |
 | 2 | T1 to T4; UT-CALC, UT-WGH, UT-SET, UT-LOG; CT tests | Core behaviour covered; SYS-08 met |
 | 3 | T5 and T6; golden images; simulated coaster with the command interface; XFR, CLI and WEB | All off-device layers in place |
-| 4 | T7; try the pad override and capture on a coaster; build the rig; HT-01 to HT-04 | First on-target results, started by hand |
+| 4 | T7; try the USB command interface, pad override and capture on a coaster; build the rig; HT-01 to HT-04 | First on-target results, started by hand |
 | 5 | Remaining HT and RT tests; the report | Full on-target suite, producing reports |
 | 6 | The `publish` workflow, once the suite has run cleanly 5 times in a row | Release gate active |
