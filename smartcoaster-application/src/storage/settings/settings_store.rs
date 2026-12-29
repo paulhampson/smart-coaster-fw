@@ -12,15 +12,16 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::settings::messaging::SettingsMessage;
-use crate::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
-use crate::storage::settings::{SettingError, SettingValue};
-use crate::storage::storage_manager::{NV_STORAGE, StorageManager};
+use crate::storage::storage_manager::NV_STORAGE;
 use defmt::{Debug2Format, debug, warn};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use heapless::FnvIndexMap;
 use heapless::spsc::Queue;
+use smartcoaster_core::storage::settings::messaging::SettingsMessage;
+use smartcoaster_core::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
+use smartcoaster_core::storage::settings::{SettingError, SettingValue};
+use smartcoaster_core::storage::storage_manager::StorageManager;
 use strum::{EnumCount, EnumIter, IntoEnumIterator};
 
 pub static SETTINGS_STORE: SettingsManagerMutex = Mutex::new(SettingsManager::new());

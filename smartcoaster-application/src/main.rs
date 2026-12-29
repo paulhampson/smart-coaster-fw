@@ -25,13 +25,11 @@ compile_error!("Check if https://github.com/embassy-rs/embassy/issues/1634 has b
 #[cfg(not(any(feature = "pcb_rev1")))]
 compile_error!("no board configured - use feature \"pcb_rev1\"");
 
-mod application;
 mod drink_monitor;
 mod hmi;
 mod led;
 mod rtc;
 pub mod storage;
-mod weight;
 
 use core::cell::RefCell;
 use core::ops::Range;
@@ -41,14 +39,14 @@ use embassy_time::{Duration, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
 use crate::hmi::inputs::hmi_input_handler;
-use crate::hmi::messaging::{
+use crate::hmi::rotary_encoder::DebouncedRotaryEncoder;
+use assign_resources::assign_resources;
+use defmt::info;
+use smartcoaster_core::hmi::messaging::{
     HmiChannel, HmiChannelPublisher, HmiChannelSubscriber, UiActionChannel,
     UiActionChannelPublisher, UiActionChannelSubscriber,
 };
-use crate::hmi::rotary_encoder::DebouncedRotaryEncoder;
-use crate::weight::interface::hx711async::{Hx711Async, Hx711Gain};
-use assign_resources::assign_resources;
-use defmt::info;
+use smartcoaster_core::weight::interface::hx711async::{Hx711Async, Hx711Gain};
 
 use embassy_rp::Peri;
 use embassy_rp::gpio::{Input, Level, Output, Pull};
@@ -64,25 +62,23 @@ use embassy_sync::pubsub::PubSubChannel;
 use hmi::debouncer::Debouncer;
 use sh1106::{Builder, prelude::*};
 
-use crate::application::application_manager::ApplicationManager;
-use crate::application::led_manager::LedManager;
-use crate::application::messaging::{
-    ApplicationChannel, ApplicationChannelPublisher, ApplicationChannelSubscriber,
-};
-use crate::application::weighing_manager::WeighingManager;
 use crate::hmi::display::DisplayManager;
 use crate::led::led_control::LedController;
-use crate::weight::messaging::{
+use smartcoaster_core::application::application_manager::ApplicationManager;
+use smartcoaster_core::application::led_manager::LedManager;
+use smartcoaster_core::application::messaging::{
+    ApplicationChannel, ApplicationChannelPublisher, ApplicationChannelSubscriber,
+};
+use smartcoaster_core::application::weighing_manager::WeighingManager;
+use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
+use smartcoaster_core::weight::messaging::{
     WeighingSystemOverChannel, WeightChannel, WeightChannelPublisher, WeightRequestChannel,
     WeightRequestSubscriber,
 };
-use crate::weight::weight::WeightScale;
+use smartcoaster_core::weight::weight::WeightScale;
 use static_cell::StaticCell;
 
 use crate::drink_monitor::drink_monitoring::DrinkMonitoring;
-use crate::drink_monitor::messaging::{
-    DrinkMonitorChannel, DrinkMonitorChannelPublisher, DrinkMonitorChannelSubscriber,
-};
 use crate::rtc::{RtcControl, SystemRtc};
 use crate::storage::storage_manager::BlockingFlash;
 use core::ptr::addr_of_mut;
@@ -93,6 +89,9 @@ use embassy_rp::interrupt::{InterruptExt, Priority};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex};
 use embedded_alloc::LlffHeap as Heap;
+use smartcoaster_core::drink_monitor::messaging::{
+    DrinkMonitorChannel, DrinkMonitorChannelPublisher, DrinkMonitorChannelSubscriber,
+};
 use storage::settings::accessor::FlashSettingsAccessor;
 
 #[global_allocator]
@@ -156,6 +155,21 @@ assign_resources! {
         scl_pin: PIN_3,
     }
 }
+
+mod built_info {
+    // The file has been placed there by the build script.
+    include!(concat!(env!("OUT_DIR"), "/built.rs"));
+}
+
+static BUILD_INFO: BuildInfo = BuildInfo {
+    name: built_info::PKG_NAME,
+    version: built_info::PKG_VERSION,
+    repository: built_info::PKG_REPOSITORY,
+    license: built_info::PKG_LICENSE,
+    git_version: built_info::GIT_VERSION,
+    git_commit_hash_short: built_info::GIT_COMMIT_HASH_SHORT,
+    git_dirty: built_info::GIT_DIRTY,
+};
 
 struct Core0HighPrioResources {
     hmi_inputs: HmiInputPins,
@@ -403,8 +417,14 @@ async fn display_task(
 
     let settings = FlashSettingsAccessor::new();
     let display: GraphicsMode<_> = Builder::new().connect_i2c(i2c).into();
-    let mut display_manager =
-        DisplayManager::new(display, app_subscriber, ui_action_publisher, &settings).await;
+    let mut display_manager = DisplayManager::new(
+        display,
+        app_subscriber,
+        ui_action_publisher,
+        &settings,
+        &BUILD_INFO,
+    )
+    .await;
     display_manager.run().await;
 }
 

@@ -12,22 +12,10 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::application::application_state::ApplicationState;
-use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
-use crate::drink_monitor::log_data::DrinkMonitorLogData;
-use crate::drink_monitor::messaging::{DrinkMonitorChannelPublisher, DrinkMonitoringUpdate};
-use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use crate::rtc::accessor::RtcAccessor;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
-use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
-use crate::storage::historical::{LogEncodeDecode, log_config};
+use crate::storage::historical::log_config;
 use crate::storage::settings::accessor::FlashSettingsAccessor;
-use crate::storage::settings::messaging::SettingsMessage;
-use crate::storage::settings::monitor::FlashSettingsMonitor;
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime, TimeDelta, Timelike};
-use core::cmp::PartialEq;
 use core::ops::Sub;
 use defmt::{Debug2Format, debug, error, info, trace, warn};
 use embassy_futures::select::{Either4, select4};
@@ -35,16 +23,24 @@ use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, Ticker, Timer};
 use heapless::HistoryBuffer;
 use micromath::F32Ext;
+use smartcoaster_core::application::application_state::ApplicationState;
+use smartcoaster_core::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
+use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
+use smartcoaster_core::drink_monitor::messaging::{
+    DrinkMonitorChannelPublisher, DrinkMonitoringUpdate, MonitoringStateSubstates,
+};
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::rtc::accessor::RtcAccessor;
+use smartcoaster_core::storage::historical::LogEncodeDecode;
+use smartcoaster_core::storage::historical::messaging::{
+    HistoricalLogChannel, HistoricalLogMessage,
+};
+use smartcoaster_core::storage::settings::messaging::SettingsMessage;
+use smartcoaster_core::storage::settings::monitor::FlashSettingsMonitor;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use smartcoaster_core::weight::WeighingSystem;
 
 static LOG_READ_CHANNEL: HistoricalLogChannel = PubSubChannel::new();
-
-#[derive(Clone, PartialEq, Copy, Debug)]
-pub enum MonitoringStateSubstates {
-    WaitingForActivity,
-    VesselRemoved,
-    VesselPlaced,
-    Error(&'static str),
-}
 
 pub struct DrinkMonitoring<WS> {
     weighing_system: WS,

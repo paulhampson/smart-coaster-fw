@@ -12,12 +12,14 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::settings::messaging::{SettingData, SettingsMessage};
 use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
-use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
 use crate::storage::storage_manager::wait_for_storage_initialisation;
 use defmt::{error, trace};
 use embassy_time::{Duration, Timer};
+use smartcoaster_core::storage::settings::messaging::{SettingData, SettingsMessage};
+use smartcoaster_core::storage::settings::{
+    SettingError, SettingValue, SettingsAccessor, SettingsAccessorId,
+};
 
 pub struct FlashSettingsAccessor {}
 

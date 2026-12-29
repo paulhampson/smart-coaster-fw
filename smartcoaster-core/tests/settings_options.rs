@@ -1,0 +1,128 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! UT-SET: menu options convert to the values used, and back. TGT-01, TGT-02, SET-06, SET-07, SET-08.
+
+use smartcoaster_core::hmi::screens::settings_menu::display_options::{
+    DisplayBrightnessOptions, DisplayTimeoutOptions,
+};
+use smartcoaster_core::hmi::screens::settings_menu::led_brightness_options::LedBrightnessOptions;
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::storage::settings::SettingsAccessorId;
+use smartcoaster_test_macros::req;
+
+#[test]
+#[req("SET-07")]
+fn display_timeout_options() {
+    let expected = [
+        ("5 min", 5),
+        ("10 min", 10),
+        ("15 min", 15),
+        ("30 min", 30),
+        ("60 min", 60),
+    ];
+    assert_eq!(
+        DisplayTimeoutOptions::option_strings(),
+        expected.map(|e| e.0)
+    );
+    for (index, (_, minutes)) in expected.into_iter().enumerate() {
+        assert_eq!(
+            DisplayTimeoutOptions::option_index_to_minutes(index),
+            minutes
+        );
+        assert_eq!(
+            DisplayTimeoutOptions::minutes_to_option_index(minutes),
+            index
+        );
+    }
+}
+
+#[test]
+#[req("SET-06")]
+fn display_brightness_options() {
+    let expected = [("Low", 0), ("Medium", 128), ("High", 255)];
+    assert_eq!(
+        DisplayBrightnessOptions::option_strings(),
+        expected.map(|e| e.0)
+    );
+    for (index, (_, value)) in expected.into_iter().enumerate() {
+        assert_eq!(
+            DisplayBrightnessOptions::option_index_to_brightness(index),
+            value
+        );
+        assert_eq!(
+            DisplayBrightnessOptions::from(value).to_option_index(),
+            index
+        );
+    }
+}
+
+#[test]
+#[req("SET-08")]
+fn led_brightness_options() {
+    let expected = [
+        ("Off", 0),
+        ("Low", 75),
+        ("Medium", 128),
+        ("High", 200),
+        ("Max", 255),
+    ];
+    assert_eq!(
+        LedBrightnessOptions::option_strings(),
+        expected.map(|e| e.0)
+    );
+    for (index, (_, value)) in expected.into_iter().enumerate() {
+        assert_eq!(
+            LedBrightnessOptions::option_index_to_brightness(index),
+            value
+        );
+        assert_eq!(LedBrightnessOptions::from(value).to_option_index(), index);
+    }
+}
+
+#[test]
+#[req("TGT-01")]
+fn target_types_convert_to_stored_value_and_back() {
+    use MonitoringTargetPeriodOptions::{Daily, Hourly};
+    assert_eq!(
+        MonitoringTargetPeriodOptions::option_strings(),
+        ["Daily", "Hourly"]
+    );
+    for (option, stored) in [(Daily, 0u8), (Hourly, 1u8)] {
+        assert_eq!(u8::from(option), stored);
+        assert_eq!(MonitoringTargetPeriodOptions::try_from(stored), Ok(option));
+        assert_eq!(
+            MonitoringTargetPeriodOptions::try_from(stored as usize),
+            Ok(option)
+        );
+    }
+}
+
+#[test]
+#[req("TGT-02")]
+fn target_limits() {
+    let limits = |id: SettingsAccessorId| {
+        id.get_numeric_properties()
+            .map(|p| (p.minimum_value, p.maximum_value))
+    };
+    assert_eq!(
+        limits(SettingsAccessorId::MonitoringTargetDaily),
+        Some((0, 10_000))
+    );
+    assert_eq!(
+        limits(SettingsAccessorId::MonitoringTargetHourly),
+        Some((0, 1_000))
+    );
+    assert_eq!(limits(SettingsAccessorId::SystemLedBrightness), None);
+}

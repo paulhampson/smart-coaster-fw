@@ -12,7 +12,6 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use defmt::{Debug2Format, warn};
 use embassy_rp::pio::Instance;
 use embassy_rp::pio_programs::ws2812::PioWs2812;
@@ -20,29 +19,10 @@ use embassy_time::Instant;
 use micromath::F32Ext;
 use smart_leds::hsv::{Hsv, hsv2rgb};
 use smart_leds::{RGB8, brightness, gamma};
+use smartcoaster_core::led::led_control::{LedArrayMode, LedControl};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
-
-pub enum LedArrayMode {
-    Off,
-    RainbowWheel {
-        speed: f32,
-        repetitions: f32,
-    },
-    SingleColourWheel {
-        colour: RGB8,
-        speed: f32,
-        repetitions: f32,
-    },
-    Pulse {
-        colour: RGB8,
-        speed: f32,
-    },
-    StaticColour {
-        colour: RGB8,
-    },
-    Test {},
-}
 
 /// Input a position 0 to 255 to get a color value associated with that position.
 fn rainbow_wheel(wheel_pos: u8) -> RGB8 {
@@ -67,14 +47,6 @@ fn single_colour_wheel(colour: RGB8, wheel_pos: u8) -> RGB8 {
         (intensity * colour.b as u32 / 255) as u8,
     )
         .into()
-}
-
-pub trait LedControl {
-    fn set_mode(&mut self, mode: LedArrayMode);
-    fn set_speed_factor(&mut self, speed: f32);
-    fn set_repetition_factor(&mut self, repetition_factor: f32);
-    async fn set_brightness(&mut self, brightness: u8);
-    async fn led_update(&mut self);
 }
 
 pub struct LedController<'a, const LED_COUNT: usize, P: Instance, const S: usize, SA>

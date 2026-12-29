@@ -12,10 +12,6 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-pub mod accessor;
-mod signal;
-
-use crate::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE};
 use defmt::{Debug2Format, debug, error, trace};
 use ds323x::ic;
 use ds323x::interface::I2cInterface;
@@ -23,6 +19,7 @@ use ds323x::{DateTimeAccess, Ds323x, NaiveDateTime};
 use embassy_rp::i2c::{Async, I2c};
 use embassy_rp::peripherals::I2C1;
 use embassy_time::{Duration, Ticker};
+use smartcoaster_core::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE};
 
 pub type SystemRtc = Ds323x<I2cInterface<I2c<'static, I2C1, Async>>, ic::DS3231>;
 

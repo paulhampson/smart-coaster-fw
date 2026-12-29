@@ -12,16 +12,17 @@ Requirements come from what the code does today, the ideas in [TASK NOTES.md](TA
 | Proposed | A possible feature, not yet decided. Includes task notes marked `?`. |
 | Deferred | Listed in the task notes as de-prioritised. |
 
-IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-application/src`, `BL` is `smartcoaster-bootloader/src`.
+IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-application/src`, `CORE` is
+`smartcoaster-core/src`, `BL` is `smartcoaster-bootloader/src`.
 
 ## 1. Weighing and calibration (WGH)
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| WGH-01 | The device shall measure the weight on the coaster in grams at least 4 times per second. | Implemented | `APP/application/weighing_manager.rs` |
-| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `APP/application/application_manager.rs` |
-| WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `APP/weight/weight.rs` |
-| WGH-04 | Calibration values shall survive a power cycle. | Implemented | `APP/weight/weight.rs` |
+| WGH-01 | The device shall measure the weight on the coaster in grams at least 4 times per second. | Implemented | `CORE/application/weighing_manager.rs` |
+| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
+| WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `CORE/weight/weight.rs` |
+| WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
 | WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Implemented | `application_manager.rs`, `drink_monitoring.rs` |
 | WGH-06 | The device shall recover from a scale error without a restart. | Planned | `TODO - error recovery?` in `drink_monitoring.rs`. Today the user must restart the device. |
 | WGH-07 | Calibration shall not change the consumption total. | Planned | Review. Today, swapping a heavier vessel for the 500 g mass can be counted as a drink. |
@@ -51,8 +52,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| TGT-01 | The user shall be able to choose a daily or an hourly target. | Implemented | `APP/hmi/screens/settings_menu` |
-| TGT-02 | The daily target shall be settable from 0 to 10,000 ml, and the hourly target from 0 to 1,000 ml. | Implemented | `APP/storage/settings/mod.rs` |
+| TGT-01 | The user shall be able to choose a daily or an hourly target. | Implemented | `CORE/hmi/screens/settings_menu` |
+| TGT-02 | The daily target shall be settable from 0 to 10,000 ml, and the hourly target from 0 to 1,000 ml. | Implemented | `CORE/storage/settings/mod.rs` |
 | TGT-03 | The user shall be able to set the time by which the daily target should be reached. | Implemented | `settings_screens/set_time.rs` |
 | TGT-04 | In daily mode, the required hourly rate shall be the remaining target divided by the hours left, with a minimum of 1 hour. | Implemented | `drink_monitoring.rs` |
 | TGT-05 | Changing the target type, value or time shall take effect without a restart. | Implemented | `drink_monitoring.rs` |
@@ -105,7 +106,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `APP/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. |
+| LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `CORE/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. |
 | LED-02 | The LEDs shall have distinct patterns for settings, calibration steps, test mode, About and errors. | Implemented | `led_manager.rs` |
 | LED-03 | LED animations shall update 30 times per second. | Implemented | `led_manager.rs` |
 | LED-04 | The LEDs shall flash as a reminder when a set time has passed since the last drink. | Planned | TN: Feature list |

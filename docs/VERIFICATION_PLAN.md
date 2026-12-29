@@ -66,10 +66,11 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL.
-- No firmware application code has tests yet.
-- `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` already build and run tests on a
-  computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
+  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL, and parts of UT-WGH, UT-SET and UT-LOG.
+- T1 and T3 (section 2) are done. The code that needs T2 is still in the application crate, and moves to
+  `smartcoaster-core` with it.
+- `smartcoaster-core`, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run
+  tests on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
 ## 2. Changes needed to make the firmware testable
 

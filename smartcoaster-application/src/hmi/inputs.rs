@@ -13,12 +13,12 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::hmi::debouncer::Debouncer;
-use crate::hmi::messaging::HmiChannelPublisher;
-use crate::hmi::messaging::HmiMessage;
-use crate::hmi::rotary_encoder::RotaryEncoder;
 use defmt::{Debug2Format, trace};
 use embassy_futures::select::{Either, select};
 use embassy_rp::gpio::Level;
+use smartcoaster_core::hmi::messaging::HmiChannelPublisher;
+use smartcoaster_core::hmi::messaging::HmiMessage;
+use smartcoaster_core::hmi::rotary_encoder::RotaryEncoder;
 
 const PRESSED_LEVEL: Level = Level::Low;
 
