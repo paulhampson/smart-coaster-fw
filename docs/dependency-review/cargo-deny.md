@@ -6,9 +6,9 @@
 | **Kind** | CI tool |
 | **Used by** | The `static` job in `.github/workflows/rust.yml` |
 | **Date reviewed** | 2026-12-29 |
-| **Result** | Proposed: adopt |
-| **Approved by** | *Waiting for the developer* |
-| **Decision record** | *DR-NNNN, "Run the static checks in CI"* |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-29 |
+| **Decision record** | [DR-0005](../decisions/DR-0005-static-checks-in-ci.md) |
 
 ## Why it is needed
 

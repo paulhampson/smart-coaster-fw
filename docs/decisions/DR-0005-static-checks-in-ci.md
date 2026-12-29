@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-29 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-29 |
 | **Requirements** | SYS-05 |
-| **Related** | [Dependency review of cargo-deny](../dependency-review/cargo-deny.md) |
+| **Related** | [Dependency review of cargo-deny](../dependency-review/cargo-deny.md), OI-0006, OI-0007 |
 
 ## Context
 
