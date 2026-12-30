@@ -16,6 +16,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0005](DR-0005-static-checks-in-ci.md) | Run the static checks in CI | Approved |
 | [DR-0006](DR-0006-smartcoaster-core-crate.md) | Move hardware-independent application code to smartcoaster-core | Approved |
 | [DR-0007](DR-0007-unit-tests-in-ci.md) | Run unit tests in CI and mark known bugs as expected failures | Approved |
+| [DR-0008](DR-0008-hardware-traits.md) | Replace hardware types with traits in the application logic | Proposed |
 
 ## Status
 
