@@ -2558,6 +2558,7 @@ name = "smartcoaster-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "crc",
  "critical-section",
  "defmt 1.0.1",
  "ds323x",
@@ -2616,6 +2617,27 @@ dependencies = [
  "embedded-graphics",
  "heapless 0.9.2",
  "proptest",
+ "smartcoaster-test-macros",
+]
+
+[[package]]
+name = "smartcoaster-sim"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "critical-section",
+ "ds323x",
+ "embassy-sync",
+ "embassy-time",
+ "embedded-alloc",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "embedded-storage-async",
+ "log",
+ "serialport",
+ "sh1106",
+ "smart-leds",
+ "smartcoaster-core",
  "smartcoaster-test-macros",
 ]
 

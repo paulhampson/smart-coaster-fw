@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+# The test command interface (verification plan, section 4). Never in a release
+test-cli = ["dep:crc"]
+
 [dependencies]
+crc = { version = "3.3.0", optional = true }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 

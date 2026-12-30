@@ -1,0 +1,443 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! SIM-CLI: the test commands themselves, sent to a simulated coaster over a pseudo-terminal.
+
+mod common;
+
+use common::{EMPTY, LOADED, Menu, assert_near, calibrated_coaster, load, new_coaster, number};
+use smartcoaster_core::test_cli::{MAX_REQUEST, Reply, format_request, parse_reply};
+use smartcoaster_sim::Coaster;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+#[track_caller]
+fn refused(coaster: &mut Coaster, command: &str, reason: &str) {
+    assert_eq!(
+        coaster.try_send(command),
+        Err(reason.into()),
+        "for `{command}`"
+    );
+}
+
+/// Opens test mode, in which `status` gives the weight.
+fn open_test_mode(coaster: &mut Coaster) {
+    Menu::new().open(coaster, "Device & System", "Test Mode");
+    assert_eq!(coaster.state(), "TestScreen");
+}
+
+fn weight(coaster: &mut Coaster) -> f64 {
+    coaster.advance(1.0);
+    number(&coaster.value("status", "weight"))
+}
+
+/// Every line that arrives until the coaster has been quiet for a while.
+fn all_lines(coaster: &mut Coaster) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut quiet_since = Instant::now();
+    while quiet_since.elapsed() < Duration::from_millis(400) {
+        if let Some(line) = coaster.commands.line().unwrap() {
+            lines.push(line);
+            quiet_since = Instant::now();
+        }
+    }
+    lines
+}
+
+#[test]
+fn requests_and_replies_are_text_lines() {
+    assert_eq!(
+        format_request(17, "weight set 412.5"),
+        "17 weight set 412.5\n"
+    );
+    // The CRC-16/IBM-3740 of "17 ok" and the others, worked out separately
+    assert_eq!(parse_reply("17 ok *8A68\n"), Some((17, Reply::Done)));
+    assert_eq!(
+        parse_reply("18 : a=1 b=2 *B1DC\n"),
+        Some((18, Reply::Data("a=1 b=2")))
+    );
+    assert_eq!(
+        parse_reply("19 err bad-argument *E7D5"),
+        Some((19, Reply::Failed("bad-argument")))
+    );
+}
+
+#[test]
+fn damaged_replies_are_noticed() {
+    for line in [
+        "",
+        "17 ok",
+        "17 ok *",
+        "18 ok *8A68",
+        "17 ok *8A6G",
+        "17  ok *8A68",
+        "ok *8A68",
+    ] {
+        assert_eq!(parse_reply(line), None, "for {line:?}");
+    }
+}
+
+#[test]
+fn version_describes_the_coaster() {
+    let mut coaster = new_coaster("version");
+    assert_eq!(
+        coaster.get("version"),
+        "version=1.2.3 commit=abc1234 build=simulated pcb=none"
+    );
+}
+
+#[test]
+fn status_gives_the_state_of_monitoring() {
+    let mut coaster = calibrated_coaster("status");
+    coaster.send("setting set target-daily 2000");
+    load(&mut coaster, 400.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 250.0);
+    let status = coaster.values("status");
+    let text = |name: &str| status[name].as_str();
+    assert_eq!(text("state"), "Monitoring");
+    assert_eq!(text("substate"), "VesselPlaced");
+    assert_eq!(text("layout"), "1");
+    assert_eq!(text("mode"), "daily");
+    assert_eq!(text("target"), "2000.0");
+    assert_near("total", number(text("total")), 150.0, 0.5);
+    assert_near("last hour", number(text("last-hour")), 150.0, 0.5);
+    // It is just after 08:00, and no target time is set
+    assert_near("day rate", number(text("day-rate")), 150.0 / 8.0, 0.1);
+    assert_near("target rate", number(text("target-rate")), 1850.0, 0.5);
+}
+
+#[test]
+fn button_commands_press_the_button() {
+    let mut coaster = calibrated_coaster("button");
+    coaster.send("btn press");
+    coaster.advance(0.5);
+    assert_eq!(coaster.state(), "Settings");
+    coaster.send("btn release");
+    coaster.advance(0.5);
+    Menu::new().leave(&mut coaster);
+
+    // Only a press of 2 s leaves test mode
+    let mut coaster = calibrated_coaster("button-hold");
+    open_test_mode(&mut coaster);
+    coaster.send("btn click");
+    coaster.send("btn hold 1900");
+    coaster.advance(0.5);
+    assert_eq!(coaster.state(), "TestScreen");
+    coaster.send("btn hold 2100");
+    coaster.advance(0.5);
+    assert_eq!(coaster.state(), "Settings");
+    for command in ["btn hold", "btn", "btn tap"] {
+        refused(&mut coaster, command, "unknown-command");
+    }
+    refused(&mut coaster, "btn hold long", "bad-argument");
+}
+
+#[test]
+fn enc_turns_the_encoder_both_ways() {
+    let mut coaster = calibrated_coaster("encoder");
+    // The monitoring screens appear once something is placed
+    load(&mut coaster, 300.0);
+    for (steps, layout) in [(1, "2"), (3, "5"), (-2, "3"), (0, "3"), (-1, "2")] {
+        coaster.turn(steps);
+        coaster.advance(1.0);
+        assert_eq!(coaster.value("status", "layout"), layout, "after {steps}");
+    }
+    refused(&mut coaster, "enc x", "bad-argument");
+}
+
+#[test]
+fn weight_commands_replace_the_readings() {
+    let mut coaster = calibrated_coaster("weight");
+    open_test_mode(&mut coaster);
+    coaster.send("weight set 250.4");
+    assert_near("weight set", weight(&mut coaster), 250.4, 0.5);
+    coaster.send(&format!("weight raw {LOADED}"));
+    assert_near("weight raw", weight(&mut coaster), 500.0, 0.5);
+    coaster.send(&format!("weight raw {}", 2 * EMPTY - LOADED));
+    assert_near("negative weight", weight(&mut coaster), -500.0, 0.5);
+    // The simulated scale has nothing on it
+    coaster.send("weight real");
+    assert_near("weight real", weight(&mut coaster), 0.0, 0.5);
+
+    coaster.send("weight set 100");
+    let mut readings = |noise| {
+        coaster.send(&format!("weight noise {noise}"));
+        let readings = (0..10).map(|_| weight(&mut coaster));
+        let readings: Vec<f64> = readings.collect();
+        let (low, high) = readings
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(l, h), r| (l.min(*r), h.max(*r)));
+        assert!(low > 80.0 && high < 120.0, "readings are {readings:?}");
+        high - low
+    };
+    assert_eq!(readings(0), 0.0);
+    // 4,000 counts are 10 g
+    assert!(readings(4000) > 5.0);
+
+    refused(&mut coaster, "weight set heavy", "bad-argument");
+    refused(&mut coaster, "weight set 1e9", "bad-argument");
+    refused(&mut coaster, "weight raw 8388608", "bad-argument");
+    refused(&mut coaster, "weight noise -1", "bad-argument");
+}
+
+#[test]
+fn weight_set_needs_a_calibration() {
+    let mut coaster = new_coaster("weight-uncalibrated");
+    refused(&mut coaster, "weight set 100", "not-calibrated");
+}
+
+#[test]
+fn fault_commands_are_checked() {
+    let mut coaster = new_coaster("fault");
+    refused(&mut coaster, "fault display on", "bad-argument");
+    refused(&mut coaster, "fault scale maybe", "unknown-command");
+}
+
+#[test]
+fn rtc_commands_read_and_set_the_clock() {
+    let mut coaster = new_coaster("rtc");
+    coaster.send("rtc set 2028-02-28T23:59:50");
+    coaster.advance(20.0);
+    let time = coaster.get("rtc get");
+    // Setting the clock takes up to two seconds
+    assert!(
+        ("2028-02-29T00:00:09".."2028-02-29T00:00:13").contains(&time.as_str()),
+        "the time is {time}"
+    );
+    refused(&mut coaster, "rtc set 2028-02-30T00:00:00", "bad-argument");
+}
+
+#[test]
+fn every_setting_can_be_read_and_written() {
+    let mut coaster = new_coaster("setting");
+    let settings = [
+        ("led-brightness", "200"),
+        ("display-brightness", "255"),
+        ("display-timeout", "10"),
+        ("layout", "3"),
+        ("target-type", "1"),
+        ("target-daily", "2500"),
+        ("target-hourly", "150"),
+        ("target-time", "21:30:00"),
+        ("tare", "5250.5"),
+        ("gradient", "0.04"),
+        ("noise-bits", "4"),
+    ];
+    for (name, _) in settings {
+        assert_eq!(coaster.get(&format!("setting get {name}")), "unset");
+    }
+    for (name, value) in settings {
+        coaster.send(&format!("setting set {name} {value}"));
+    }
+    coaster.restart();
+    for (name, value) in settings {
+        assert_eq!(coaster.get(&format!("setting get {name}")), value, "{name}");
+    }
+    refused(&mut coaster, "setting get colour", "bad-argument");
+    refused(&mut coaster, "setting set colour 1", "bad-argument");
+    refused(&mut coaster, "setting set layout 256", "bad-argument");
+    refused(&mut coaster, "setting set target-time noon", "bad-argument");
+}
+
+#[test]
+fn log_commands_read_fill_and_clear_the_history() {
+    let mut coaster = calibrated_coaster("log");
+    load(&mut coaster, 400.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 250.0);
+    // The record with the drink is the last one until the next minute
+    let record = coaster.values("log dump 1");
+    assert_near("drink", number(&record["drink"]), 150.0, 0.5);
+    assert_near("total", number(&record["total"]), 150.0, 0.5);
+    let now = coaster.get("rtc get");
+    assert_eq!(record["time"][..16], now[..16], "the time of the record");
+
+    coaster.send("log clear");
+    assert_eq!(coaster.get("log count"), "0");
+    coaster.send("log fill 100");
+    assert_eq!(coaster.get("log count"), "100");
+    let times = coaster.send("log dump 3");
+    let minutes: Vec<_> = times.iter().map(|line| &line[5..21]).collect();
+    assert_eq!(
+        minutes,
+        ["2026-03-14T07:58", "2026-03-14T07:59", "2026-03-14T08:00"]
+    );
+    // A full log drops the oldest records
+    coaster.send("log fill 1000");
+    let count = number(&coaster.get("log count"));
+    assert!((596.0..=680.0).contains(&count), "the log holds {count}");
+    refused(&mut coaster, "log dump all", "bad-argument");
+}
+
+#[test]
+fn display_commands_give_the_screen() {
+    let mut coaster = calibrated_coaster("display");
+    let before = coaster.values("display info");
+    assert_eq!((&*before["on"], &*before["contrast"]), ("true", "128"));
+    let first = coaster.screen();
+    assert!(first.contains(&1), "the screen is empty");
+    coaster.click();
+    assert_ne!(coaster.screen(), first, "the menu looks the same");
+    let after = coaster.values("display info");
+    assert!(number(&after["frame"]) > number(&before["frame"]));
+}
+
+#[test]
+fn led_get_gives_twelve_colours() {
+    let mut coaster = calibrated_coaster("led");
+    let mut seen = BTreeSet::new();
+    for _ in 0..20 {
+        coaster.advance(0.1);
+        let colours = coaster.get("led get");
+        let list: Vec<_> = colours.split(' ').collect();
+        assert_eq!(list.len(), 12);
+        let is_hex = |c: &&str| c.len() == 6 && u32::from_str_radix(c, 16).is_ok();
+        assert!(list.iter().all(is_hex), "colours are {colours}");
+        seen.insert(colours);
+    }
+    assert!(seen.len() > 5, "the pattern does not move");
+}
+
+#[test]
+fn tasks_and_mem_describe_the_firmware() {
+    let mut coaster = calibrated_coaster("tasks");
+    let lines = coaster.send("tasks");
+    let named = |kind: &str| -> Vec<_> {
+        let names = lines.iter().filter_map(|line| line.strip_prefix(kind));
+        names.map(|name| name.split(' ').next().unwrap()).collect()
+    };
+    assert_eq!(
+        named("task="),
+        [
+            "input",
+            "led",
+            "weighing",
+            "clock",
+            "observer",
+            "storage",
+            "display",
+            "application",
+            "drink-monitor"
+        ]
+    );
+    assert_eq!(
+        named("channel="),
+        [
+            "application",
+            "drink-monitor",
+            "input",
+            "ui-action",
+            "weight",
+            "weight-request",
+            "settings"
+        ]
+    );
+    let idle = lines.iter().find(|line| line.starts_with("task=input"));
+    let idle = number(idle.unwrap().split_once("idle-ms=").unwrap().1);
+    assert!(idle > 2500.0, "the input task ran {idle} ms ago");
+
+    let memory = coaster.values("mem");
+    let value = |name: &str| number(&memory[name]);
+    assert_eq!(value("heap-size"), 16384.0);
+    assert!(0.0 < value("heap-used") && value("heap-used") <= value("heap-peak"));
+}
+
+#[test]
+fn reset_keeps_only_the_flash_and_the_clock() {
+    let mut coaster = calibrated_coaster("reset");
+    load(&mut coaster, 300.0);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    let before = coaster.get("rtc get");
+    let records = number(&coaster.get("log count"));
+    coaster.restart();
+    assert_ne!(coaster.state(), "Settings");
+    coaster.advance(3.0);
+    assert_eq!(coaster.get("rtc get")[..16], before[..16]);
+    assert!(number(&coaster.get("log count")) >= records);
+    assert_eq!(coaster.get("setting get tare"), "5250");
+}
+
+#[test]
+fn time_passes_only_when_it_is_asked_to() {
+    let mut coaster = new_coaster("time");
+    coaster.advance(5.0);
+    let start = coaster.get("rtc get");
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(coaster.get("rtc get"), start);
+    coaster.advance(3600.0);
+    assert_eq!(coaster.get("rtc get"), start.replace("T08", "T09"));
+    refused(&mut coaster, "sim advance -1", "bad-argument");
+    refused(&mut coaster, "sim advance", "unknown-command");
+}
+
+#[test]
+fn a_repeated_request_is_carried_out_once() {
+    let mut coaster = calibrated_coaster("repeat");
+    load(&mut coaster, 300.0);
+    let request = "900 enc 1\n";
+    coaster.commands.write(&request.repeat(3)).unwrap();
+    let lines = all_lines(&mut coaster);
+    assert_eq!(lines.len(), 3);
+    for line in &lines {
+        assert_eq!(parse_reply(line), Some((900, Reply::Done)));
+    }
+    coaster.advance(1.0);
+    assert_eq!(coaster.value("status", "layout"), "2");
+
+    // The same command with a new number is a new request
+    coaster.commands.write("901 enc 1\n").unwrap();
+    all_lines(&mut coaster);
+    coaster.advance(1.0);
+    assert_eq!(coaster.value("status", "layout"), "3");
+
+    // So is the same line from another host, which starts by asking for the version
+    coaster.commands.write("1 version\n901 enc 1\n").unwrap();
+    all_lines(&mut coaster);
+    coaster.advance(1.0);
+    assert_eq!(coaster.value("status", "layout"), "4");
+}
+
+#[test]
+fn a_refused_request_is_refused_again() {
+    let mut coaster = new_coaster("repeat-refused");
+    coaster.commands.write("900 enc x\n900 enc x\n").unwrap();
+    let lines = all_lines(&mut coaster);
+    assert_eq!(lines.len(), 2);
+    for line in &lines {
+        let refusal = Reply::Failed("bad-argument");
+        assert_eq!(parse_reply(line), Some((900, refusal)));
+    }
+}
+
+#[test]
+fn requests_that_make_no_sense_do_nothing() {
+    let mut coaster = new_coaster("nonsense");
+    for request in ["\n", "hello\n", "x version\n", "-1 version\n", "17\n"] {
+        coaster.commands.write(request).unwrap();
+    }
+    assert_eq!(all_lines(&mut coaster), [""; 0]);
+
+    for command in ["dance", "VERSION", "log", "status now", "a b c d e f"] {
+        refused(&mut coaster, command, "unknown-command");
+    }
+
+    let long = format!("900 version{}\n", " ".repeat(MAX_REQUEST) + "x");
+    coaster.commands.write(&long).unwrap();
+    let lines = all_lines(&mut coaster);
+    assert_eq!(lines.len(), 1);
+    let refusal = Reply::Failed("too-long");
+    assert_eq!(parse_reply(&lines[0]), Some((900, refusal)));
+}

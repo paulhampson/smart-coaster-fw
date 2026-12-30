@@ -112,6 +112,11 @@ impl Frame {
         let byte = self.pixels[y / PAGE_HEIGHT * WIDTH + x];
         byte & (1 << (y % PAGE_HEIGHT)) != 0
     }
+
+    /// The pixels, laid out as in [`DisplayMirror`].
+    pub fn bytes(&self) -> &[u8; FRAME_BYTES] {
+        &self.pixels
+    }
 }
 
 /// Passes everything on to the display, and copies what it accepted to a [`DisplayMirror`].
