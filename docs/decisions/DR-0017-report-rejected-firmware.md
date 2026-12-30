@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved. The section "What users will see" was added later, and is proposed |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | HOST-04 stays Partial, with a different reason |
@@ -46,6 +46,32 @@ flowchart LR
 | `index.html` | No change. It already shows errors, once they have a text |
 
 Both tools say: "The coaster rejected the firmware because it arrived damaged. It keeps its old firmware."
+
+### What users will see
+
+*Added on 2026-12-30, after approval. Proposed: waiting for the developer. The decision above has not changed.*
+
+**Web page,** after a simulated coaster rejected the image. Today the status is "Complete" and the log says "Firmware
+transfer completed".
+
+![The web page with the status Upload Failed, and the reason in red in the log](images/DR-0017-web-page.png)
+
+The reason appears three times, because the page already logs every error at three steps. This change leaves that as it is.
+The progress stops at 11/12 because of [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51).
+
+**Command-line tool,** with exit code 1. Today the last line is missing, and the exit code is 0.
+
+```text
+Starting SmartCoaster Firmware Loader
+Available serial ports:
+  - /dev/ttyS0
+Connected to serial port
+Loading firmware data from file
+Initiating contact with device
+Error: Custom { kind: Other, error: "The coaster rejected the firmware because it arrived damaged. It keeps its old firmware." }
+```
+
+The text around the message is how the tool already shows every error.
 
 ## Why this option
 
