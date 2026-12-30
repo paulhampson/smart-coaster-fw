@@ -91,6 +91,18 @@ check('HOST-03: installs a local file', async (t) => {
     assertStarts(await flashAfterRestart(), image(700));
 });
 
+check('HOST-03: the log says what to do after an upload', async (t) => {
+    const {page} = await openPage(t);
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await waitForLog(page, 'Device disconnected');
+
+    const advice = page.locator('#log .info:visible', {hasText: 'Please wait for device to load firmware and boot'});
+    assert.equal(await advice.count(), 1, 'the user is not told to wait');
+    // One of these for each chunk would hide the messages that matter
+    assert.doesNotMatch(await page.locator('#log').innerText(), /Sent \d+ bytes/);
+});
+
 /** Sends 3000 bytes, which is 12 chunks. Gives each count that the page showed, as [sent, total]. */
 async function shownProgress(t) {
     const {page} = await openPage(t);

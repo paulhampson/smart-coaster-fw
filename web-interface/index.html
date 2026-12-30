@@ -146,7 +146,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     const READ_TIMEOUT = 5000;
 
     const log = (msg, level = 'info') => {
-        if (level === 'info' || level === 'debug') {
+        if (level === 'debug') {
             return;
         }
         const logDiv = document.getElementById('log');
@@ -308,7 +308,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     if (bytesToSend && bytesToSend.length > 0) {
                         log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
                         await writer.write(new Uint8Array(bytesToSend));
-                        log(`Sent ${bytesToSend.length} bytes`, 'info');
+                        log(`Sent ${bytesToSend.length} bytes`, 'debug');
                         txPending = true;
                     }
                 } catch (err) {
@@ -358,7 +358,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             }
         }
 
-        log('Upload loop completed', 'info');
+        log('Upload loop completed', 'debug');
     }
 
     async function disconnectDevice() {
