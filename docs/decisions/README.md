@@ -33,7 +33,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0022](DR-0022-retry-saving-the-monitoring-layout.md) | Keep the chosen monitoring layout and save it when there is room | Approved |
 | [DR-0023](DR-0023-exchange-real-versions.md) | Exchange the versions of the bootloader and the firmware image | Approved |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
-| [DR-0025](DR-0025-usb-test-image.md) | Build a test image that takes the test commands over USB | Approved |
+| [DR-0025](DR-0025-usb-test-image.md) | Build a test image that takes the test commands over USB | Approved, with an amendment that is Proposed |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
 | [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Approved |
 | [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) | Pass on drink updates in every application state | Approved |

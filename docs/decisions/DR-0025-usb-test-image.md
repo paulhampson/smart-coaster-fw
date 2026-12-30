@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved, with an [amendment](#amendment-forget-the-last-request-when-the-port-closes) that is Proposed |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SYS-09, SYS-10 and SYS-11 change from Planned to Implemented |
@@ -385,3 +385,83 @@ index fc84396..217dcf9 100644
  
  ## 10. What automation does not cover
 ````
+
+## Amendment: forget the last request when the port closes
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-30 |
+| **Approved by** | - |
+
+### Context
+
+The coaster remembers the last request that changed something, and its final line. If the same line arrives again, it
+repeats the final line and does nothing. A host can then safely send a request again when the reply was lost.
+
+It also remembers across programs. If one program ends with `1 btn click`, and the next one starts with `1 btn click`, the
+second gets the old `ok`, and the button is not pressed. A test could then pass or fail for the wrong reason.
+
+### Decision
+
+The test image forgets the last request when a program opens or closes the port. This is the same moment at which it
+already removes an unfinished request, so both use one signal. That signal comes when the computer changes the control
+lines or the speed of the port, and when it resets the USB bus.
+
+```mermaid
+sequenceDiagram
+    participant A as First program
+    participant C as Coaster
+    participant B as Next program
+    A->>C: 1 btn click
+    C-->>A: 1 ok (button pressed)
+    A->>C: 1 btn click (sent again)
+    C-->>A: 1 ok (nothing done)
+    A->>C: closes the port
+    Note over C: Forgets the last request
+    B->>C: 1 btn click
+    C-->>B: 1 ok (button pressed)
+```
+
+The simulated coaster does not change. Its port has no control lines, so it cannot see a program open or close it.
+
+There is no change to what users see. The format of requests and replies is the same.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Hosts must use fresh sequence numbers | No change to the coaster | Every program and every person who types commands must know the rule. Breaking it gives a wrong `ok`, not an error |
+| Forget after a time | Also works in the simulated coaster | A slow host could have a request carried out twice. A quick next program would still get the old reply |
+
+### Risks
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| The connection drops after a request was carried out, and the host sends it again after it opens the port again. It is then carried out twice | Unlikely, moderate | The plan tells the host not to do this. It starts a new sequence, and reads the state if it needs to know |
+| A program changes the speed or control lines between a request and its repeat | Unlikely, minor | The same. Programs set these when they open the port |
+| A test passes in the simulated coaster and behaves differently on a real one | Unlikely, minor | The plan names the difference. A program that starts with `version` works the same on both |
+
+### Verification
+
+Written first, and seen to fail, as part of SIM-CLI (SYS-09), with the real command code and a fake port:
+
+- The same request from the next program is carried out again.
+- The same request twice from one program is still carried out once.
+
+On a coaster: the same two cases, with the button and the encoder.
+
+### Change to the verification plan
+
+Section 4.1. Applied after approval.
+
+```diff
+   arrives twice, the coaster repeats the final line and does not carry out the command again. A command that only reads
+   is carried out again, because its reply can be too long to store. USB does not lose characters while interrupts are off
+   for a flash erase, but replies are delayed, and one can be lost if the connection drops.
++- The test image forgets the last request, and any unfinished one, when a program opens or closes the port. The next
++  program can therefore use the same sequence numbers. A host must not send a request again after it has opened the port
++  again, because the coaster could carry it out twice. It starts a new sequence. The simulated coaster cannot see its port
++  open or close, so there a program starts with a command that only reads, such as `version`.
+ - The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line, takes itself
+```
