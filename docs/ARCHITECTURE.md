@@ -472,7 +472,7 @@ own default.
 | 4 | `WeighingSystemBitsToDiscard` | u8 | Scale | Measured at the first reading |
 | 5 | `MonitoringTargetType` | u8 | Drink monitor | 0, daily |
 | 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor | 0 |
-| 7 | `DisplayTimeoutMinutes` | u8 | Display | 30 in the menu, but 15 is used ([#13](https://github.com/paulhampson/smart-coaster-fw/issues/13)) |
+| 7 | `DisplayTimeoutMinutes` | u8 | Display | 30 |
 | 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 00:00 ([#17](https://github.com/paulhampson/smart-coaster-fw/issues/17)) |
 | 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor | 0 |
 | 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen | 0, the first layout |

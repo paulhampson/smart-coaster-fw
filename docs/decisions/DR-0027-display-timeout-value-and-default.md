@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-07 becomes Implemented. DSP-10 stays Partial, because of [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) |
 | **Related** | Fixes [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) and [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13). Not fixed here: [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) and [#45](https://github.com/paulhampson/smart-coaster-fw/issues/45). Tests from [DR-0009](DR-0009-drink-calculations.md) and [DR-0010](DR-0010-display-recorder-and-golden-images.md) |
 

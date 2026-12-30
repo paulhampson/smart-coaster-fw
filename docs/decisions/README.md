@@ -34,7 +34,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0023](DR-0023-exchange-real-versions.md) | Exchange the versions of the bootloader and the firmware image | Approved |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
-| [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Proposed |
+| [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Approved |
 
 ## Status
 
