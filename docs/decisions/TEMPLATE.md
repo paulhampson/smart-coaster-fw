@@ -18,6 +18,11 @@ The route taken, in one or two sentences. Then enough detail to build it.
 
 *Add a Mermaid diagram if it helps.*
 
+## User interface
+
+A screenshot or wireframe of each screen, LED pattern, web page or tool output that changes, now and after. Required
+before approval is asked for. "None" if users will see no difference.
+
 ## Why this option
 
 The reasons it was chosen over the others.
@@ -49,4 +54,4 @@ The tests that will be written first, and the requirements they check.
 
 ## Changes to grounding documents
 
-Exact changes to the requirements, architecture or verification plan, or "None".
+Exact changes to the requirements, architecture, verification plan or UI specification, or "None".

@@ -16,12 +16,13 @@ Read the parts that matter to your task before you change anything.
 | [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) | How screens, LEDs and input behave today |
 | [docs/decisions/](docs/decisions/README.md) | What was decided, and why |
 
-- Work must follow the requirements, architecture and verification plan.
+- Work must follow the requirements, architecture, verification plan and UI specification.
 - If a task needs one of them to change, or they disagree with each other or with the code, **stop and ask**. Show the
   exact change you propose, then wait for the developer to approve or correct it. Do not write code that depends on it
   until then.
-- [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) describes existing behaviour. Update it in the same change when an
-  approved change alters that behaviour.
+- [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) describes existing behaviour. When a change alters that
+  behaviour, propose the new text and pictures with the decision record. Once approved, update the document in the
+  same change as the code.
 - `docs/TASK NOTES.md` is the developer's own list. Read it, but do not edit it unless asked.
 - `docs/archive/` is out of date. Do not rely on it.
 
@@ -33,7 +34,7 @@ flowchart TD
     b -- yes --> c["Propose the change"] --> d{"Developer<br/>approves?"}
     d -- corrections --> c
     d -- yes --> e
-    b -- no --> e["Write a decision record,<br/>status Proposed"]
+    b -- no --> e["Write a decision record,<br/>status Proposed, with a<br/>picture of any UI change"]
     e --> f{"Developer<br/>approves?"}
     f -- corrections --> e
     f -- rejected --> x["Mark it Rejected and stop"]
@@ -86,6 +87,14 @@ change can have a short record.
 - Do not change the decision in an approved record. Write a new record that replaces it, and link the two.
 - Give real alternatives and honest reasons. Include the risks and drawbacks of the option you prefer.
 - Add a diagram where it helps explain the idea.
+- **Show every UI change.** If the change alters what a user sees on the coaster's screen, its LEDs, the web page or
+  in the output of the command-line tool, the record must have a screenshot or wireframe of the proposed design
+  **before** you ask for approval. This includes bug fixes and changes to wording.
+  - Show each screen or state that changes, and how it looks now if it already exists.
+  - Screenshots of the coaster's screen must come from the real screen code, or say that they are wireframes.
+  - For LEDs, draw the ring with its colours, and describe any movement. For the command-line tool, a text block with
+    the exact output is enough.
+  - Keep the images in `docs/images/decisions/`, with names that start with the record's ID.
 
 ## Open items
 
@@ -164,6 +173,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 ## Before you say a change is finished
 
 - [ ] Its decision record is approved, and the index is up to date
+- [ ] The record shows the design of any UI change, and the result matches it
 - [ ] Tests were seen to fail first, and now pass
 - [ ] All tests that can run have been run, and the firmware still builds
 - [ ] Requirement statuses, documents and coverage tables match the change, with approval where needed

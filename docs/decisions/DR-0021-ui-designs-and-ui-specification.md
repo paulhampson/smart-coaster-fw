@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None |
 | **Related** | [AGENTS.md](../../AGENTS.md), [TEMPLATE.md](TEMPLATE.md). Adds to the rules in [DR-0003](DR-0003-agents-md-as-single-rule-source.md) |
 
