@@ -300,28 +300,33 @@ fn input_works_after_three_target_type_changes() {
     turn_after_target_type_changes("set-type-often", 3);
 }
 
-/// Takes a drink of 150 g with the settings open, and spends this long there. Gives the monitoring screen after it.
-fn drink_with_settings_open(coaster: &mut Coaster, minutes: f64) -> Vec<u8> {
-    load(coaster, 500.0);
-    coaster.click();
-    assert_eq!(coaster.state(), "Settings");
-    coaster.advance(minutes * 60.0);
-    load(coaster, 0.0);
-    load(coaster, 350.0);
-    // To Exit
-    coaster.turn(3);
-    coaster.click();
+/// Takes a drink of 150 g after 10 minutes, with or without the settings open. Gives the monitoring screen after it.
+fn screen_after_a_drink(test: &str, settings_open: bool) -> Vec<u8> {
+    let mut coaster = calibrated_coaster(test);
+    load(&mut coaster, 500.0);
+    let mut menu = Menu::new();
+    if settings_open {
+        coaster.click();
+        assert_eq!(coaster.state(), "Settings");
+    }
+    coaster.advance(600.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 350.0);
+    if settings_open {
+        menu.leave(&mut coaster);
+    }
     coaster.advance(1.0);
+    let status = coaster.values("status");
+    assert_eq!(status["state"], "Monitoring");
+    assert_near("the total", number(&status["total"]), 150.0, 1.0);
+    assert_near("the last hour", number(&status["last-hour"]), 150.0, 1.0);
     coaster.screen()
 }
 
 #[test]
 #[req("MON-09")]
 fn a_drink_with_the_settings_open_is_shown_afterwards() {
-    let mut coaster = calibrated_coaster("set-drink");
-    let screen = drink_with_settings_open(&mut coaster, 10.0);
-    let status = coaster.values("status");
-    assert_eq!(status["state"], "Monitoring");
-    assert_near("the total", number(&status["total"]), 150.0, 1.0);
-    assert_near("the last hour", number(&status["last-hour"]), 150.0, 1.0);
+    let expected = screen_after_a_drink("set-drink-monitoring", false);
+    let screen = screen_after_a_drink("set-drink-settings", true);
+    assert!(screen == expected, "the drink is not on the screen");
 }
