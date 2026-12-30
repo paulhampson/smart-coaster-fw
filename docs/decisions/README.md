@@ -28,6 +28,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0017](DR-0017-report-rejected-firmware.md) | Report a rejected firmware image as a failure in the host tools | Approved |
 | [DR-0018](DR-0018-shorten-heap-status-text.md) | Shorten the heap status text so that it fits the display | Approved |
 | [DR-0019](DR-0019-update-menu-library.md) | Update the menu library, and open the settings at the first item | Approved |
+| [DR-0020](DR-0020-encoder-input-override.md) | Turn the encoder by overriding the chip's input, not by pulling its lines low | Approved |
 | [DR-0021](DR-0021-ui-designs-and-ui-specification.md) | Show UI designs in decision records, and make the UI specification a grounding document | Approved |
 
 ## Status

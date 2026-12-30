@@ -276,10 +276,15 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `mem` | Heap used and peak, and peak stack use. The simulated coaster cannot measure its stack |
 | `reset` | Restart the coaster |
 
-**How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the switch connects them to ground. The
-command overrides the pad's output so that the RP2040 itself pulls the line low, then lets go. The pin voltage really
-changes, so interrupts, the debouncer and the encoder decoder are all tested. The line is only ever pulled low, so using
-the physical knob at the same time does no harm.
+**How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the contacts connect them to ground.
+Interrupts, the debouncer and the encoder decoder are all tested. Using the physical knob at the same time does no harm.
+
+- **Button:** its line is high until it is pressed. The command overrides the pad's output so that the RP2040 itself
+  pulls the line low, then lets go. The pin voltage really changes.
+- **Encoder:** each step changes both lines, and the knob can rest with both contacts closed. Pulling a line low then
+  does nothing, and driving it high would short the RP2040's output to ground. The command therefore overrides the level
+  that the chip reads from the pin, and the one that its interrupt sees. The pin voltage does not change, and the
+  physical knob has no effect until the command lets go.
 
 **How weights are injected.** The replacement is at `AsyncStrainGaugeInterface`, the lowest software level above the
 HX711 driver. Filtering, calibration and drink detection therefore run as normal. `weight set` converts grams to counts
@@ -312,6 +317,10 @@ flowchart LR
 - **Same decoder everywhere:** L2, L3 and L4 all produce the same PNG format and can share reference images.
 - **Trial:** a recorder of this design, run against the real `sh1106` 0.5.0 driver on a computer, matched the drawn image
   in all 8,192 pixels. The driver writes from column 2 of the controller's 132, so the recorder removes that offset.
+- **Trial on a coaster:** over SWD, a release build gave every frame that it drew, about 5 a second in test mode, while
+  the firmware ran at full speed. Menu screens matched their reference images in every pixel. One read takes about 19 ms.
+  In test mode the counter is odd for about half of the time, so a reader must try again until it gets a whole frame
+  ([DR-0020](decisions/DR-0020-encoder-input-override.md)).
 
 **How tests compare a capture:**
 
@@ -371,7 +380,10 @@ flowchart LR
 ### 6.1 Test program
 
 - **One program, one probe connection.** It holds a single `probe-rs` session for the whole run, and uses it to flash,
-  reset, read the `defmt` log, read the display and operate inputs. Separate tools would compete for the probe.
+  reset, read the `defmt` log, read the display and operate inputs. Separate tools would compete for the probe. Each new
+  connection also stops the firmware for 30 to 60 ms.
+- **Send each write at once.** `probe-rs` holds back writes until the next read. The program calls `flush()` after each
+  write to an input, or a press can start late and last no time at all.
 - **Tests run one at a time, in a fixed order.** This is an ordinary binary with its own list of tests, not `cargo test`
   or `cargo nextest`, which would reconnect to the coaster for every test.
 - **Each test** is a function registered with its ID, requirement IDs, time limit and image (test or release). It gets a
@@ -390,21 +402,34 @@ flowchart LR
 
 ### 6.2 Operating the release image over SWD
 
-The debug port can write the same pad registers while the firmware runs:
+The debug port can write the pins' control registers while the firmware runs, in the ways that section 4.2 describes:
 
-| Input | Register | Pull low | Let go |
-|---|---|---|---|
-| Encoder A (GPIO23) | `0x400140BC` | `0x3205` | `0x0005` |
-| Encoder B (GPIO24) | `0x400140C4` | `0x3205` | `0x0005` |
-| Button (GPIO25) | `0x400140CC` | `0x3205` | `0x0005` |
+| Input | Register | Low | High | Let go |
+|---|---|---|---|---|
+| Encoder A (GPIO23) | `0x400140BC` | `0x20020005` | `0x30030005` | `0x00000005` |
+| Encoder B (GPIO24) | `0x400140C4` | `0x20020005` | `0x30030005` | `0x00000005` |
+| Button (GPIO25) | `0x400140CC` | `0x00003205` | Let go | `0x00000005` |
 
-Firmware sets these registers when it starts, so a press must begin after that. The bootloader reads the button
-immediately after setting it up, so the update-mode test stops at a breakpoint there, pulls the line low, and continues.
-Tests that only need update mode can instead write the bootloader's "update requested" value (`0xE0`) to its state
-sector at `0x10010000`.
+**One encoder step:**
 
-These register values come from the RP2040 definitions in `embassy-rp`. They have not been tried on a coaster, so that is
-the first task in stage 4 (section 11).
+1. Before the first step, read the real levels from `GPIO_IN` (`0xD0000004`), and override both lines to those levels.
+2. Change one line to the other level, wait 2 ms, then change the other line. A first is clockwise, B first is
+   anticlockwise.
+3. Wait for the rest of the step's time. At 10 and at 50 steps per second, no step was lost.
+4. Let go only when the overridden levels are the real ones, which is after an even number of steps. Otherwise, letting
+   go counts as another step.
+
+**At start-up.** Firmware sets these registers when it starts, so a press must begin after that. The bootloader reads the
+button immediately after setting it up. The update-mode test therefore resets and halts the processor, and sets a data
+watchpoint on writes to the button's register. When the processor stops there, the test removes the watchpoint, pulls the
+line low, and continues. This needs no address from the bootloader's ELF file. The watchpoint works only if bit 24 of
+`DEMCR` (`0xE000EDFC`) is set.
+
+Tests that only need update mode could instead write the bootloader's "update requested" value (`0xE0`) to its state
+sector at `0x10010000`. That has not been tried (OI-0015).
+
+All of the values in the table were tried on a coaster with PCB revision 1
+([DR-0020](decisions/DR-0020-encoder-input-override.md)).
 
 ## 7. On-target tests
 
