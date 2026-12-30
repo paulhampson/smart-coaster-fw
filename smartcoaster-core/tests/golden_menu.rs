@@ -113,7 +113,7 @@ fn the_highlight_stays_where_it_was_after_another_screen() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         open(&screens).await;
         // Heap Status
-        screens.input("+.---").await;
+        screens.input("+.--").await;
         let before = pixels(&screens.frame().await);
         screens.input(".").await;
         screens.state(ApplicationState::HeapStatus).await;
