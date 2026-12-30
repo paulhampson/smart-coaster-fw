@@ -1,0 +1,260 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! SIM-SET: changes each setting through the menu, restarts, and checks that it is kept and used.
+
+mod common;
+
+use common::{Menu, assert_near, calibrated_coaster, load, number, restart};
+use smartcoaster_sim::Coaster;
+use smartcoaster_test_macros::req;
+
+/// Clicks a setting that has a list of choices until it has this value. Each click goes on to the next choice.
+#[track_caller]
+fn choose(coaster: &mut Coaster, menu: &mut Menu, item: &str, setting: &str, value: &str) {
+    for _ in 0..6 {
+        menu.select(coaster, item);
+        if coaster.get(&format!("setting get {setting}")) == value {
+            return;
+        }
+    }
+    panic!("{item} never becomes {value}");
+}
+
+/// In a screen with several fields, changes the highlighted one and goes on to the next.
+#[track_caller]
+fn enter(coaster: &mut Coaster, steps: i32) {
+    coaster.click();
+    coaster.turn(steps);
+    coaster.click();
+    coaster.turn(1);
+}
+
+/// The brightest part of any colour on the ring, over a second.
+fn led_peak(coaster: &mut Coaster) -> u32 {
+    let mut peak = 0;
+    for _ in 0..10 {
+        coaster.advance(0.1);
+        for colour in coaster.get("led get").split(' ') {
+            let colour = u32::from_str_radix(colour, 16).unwrap().to_be_bytes();
+            peak = peak.max(colour.into_iter().max().unwrap().into());
+        }
+    }
+    peak
+}
+
+#[test]
+#[req("TGT-01", "TGT-03", "NVM-01")]
+fn daily_target() {
+    let mut coaster = calibrated_coaster("set-daily");
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Drink Monitoring", "Target");
+    // Five digits, the first of which is for 10,000
+    coaster.turn(1);
+    enter(&mut coaster, 3);
+    enter(&mut coaster, 5);
+    coaster.turn(2);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    let target = coaster.get("setting get target-daily");
+
+    menu.select(&mut coaster, "Daily Target Time");
+    // From 00:00
+    enter(&mut coaster, 20);
+    enter(&mut coaster, 30);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    let time = coaster.get("setting get target-time");
+    menu.leave(&mut coaster);
+    assert_eq!((&*target, &*time), ("3500", "20:30:00"));
+
+    restart(&mut coaster);
+    assert_eq!(coaster.get("setting get target-daily"), target);
+    assert_eq!(coaster.get("setting get target-time"), time);
+    load(&mut coaster, 300.0);
+    let status = coaster.values("status");
+    assert_eq!((&*status["mode"], &*status["target"]), ("daily", "3500.0"));
+    // From just after 08:00 until 20:30
+    let rate = number(&status["target-rate"]);
+    assert_near("the target rate", rate, 3500.0 / 12.5, 1.0);
+}
+
+#[test]
+#[req("TGT-01", "NVM-01")]
+fn hourly_target() {
+    let mut coaster = calibrated_coaster("set-hourly");
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Drink Monitoring", "Target type");
+    assert_eq!(coaster.get("setting get target-type"), "1");
+    menu.select(&mut coaster, "Target");
+    // Four digits, the first of which is for 1,000
+    coaster.turn(1);
+    enter(&mut coaster, 2);
+    enter(&mut coaster, 4);
+    coaster.turn(1);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    let target = coaster.get("setting get target-hourly");
+    menu.leave(&mut coaster);
+    assert_eq!(target, "240");
+
+    restart(&mut coaster);
+    assert_eq!(coaster.get("setting get target-type"), "1");
+    assert_eq!(coaster.get("setting get target-hourly"), target);
+    load(&mut coaster, 300.0);
+    let status = coaster.values("status");
+    assert_eq!(
+        (&*status["mode"], &*status["target-rate"]),
+        ("hourly", "240.0")
+    );
+}
+
+#[test]
+#[req("SET-04", "NVM-01")]
+fn led_brightness() {
+    let mut coaster = calibrated_coaster("set-leds");
+    let mut peaks = Vec::new();
+    let mut menu = Menu::new();
+    for value in ["75", "128", "200", "255", "0"] {
+        coaster.click();
+        menu.select(&mut coaster, "Device & System");
+        choose(
+            &mut coaster,
+            &mut menu,
+            "LED Brightness",
+            "led-brightness",
+            value,
+        );
+        menu.leave(&mut coaster);
+        restart(&mut coaster);
+        menu = Menu::new();
+        assert_eq!(coaster.get("setting get led-brightness"), value);
+        peaks.push(led_peak(&mut coaster));
+    }
+    let off = peaks.pop();
+    assert_eq!(off, Some(0));
+    assert!(
+        peaks[0] > 0 && peaks.is_sorted_by(|a, b| a < b),
+        "{peaks:?}"
+    );
+}
+
+#[test]
+#[req("SET-04", "SET-06", "NVM-01")]
+fn display_brightness() {
+    let mut coaster = calibrated_coaster("set-display");
+    let mut menu = Menu::new();
+    for value in ["255", "0", "128"] {
+        coaster.click();
+        menu.select(&mut coaster, "Device & System");
+        choose(
+            &mut coaster,
+            &mut menu,
+            "Brightness",
+            "display-brightness",
+            value,
+        );
+        assert_eq!(coaster.value("display info", "contrast"), value);
+        menu.leave(&mut coaster);
+        restart(&mut coaster);
+        menu = Menu::new();
+        assert_eq!(coaster.get("setting get display-brightness"), value);
+        assert_eq!(coaster.value("display info", "contrast"), value);
+    }
+}
+
+/// Whether anything is on the screen. A display that has timed out shows nothing.
+fn is_lit(coaster: &mut Coaster) -> bool {
+    coaster.screen().contains(&1)
+}
+
+/// Checks this in the settings, because the display never turns off while monitoring (issue #8).
+#[test]
+#[req("SET-07", "DSP-10", "NVM-01")]
+fn display_timeout() {
+    let mut coaster = calibrated_coaster("set-timeout");
+    let mut menu = Menu::new();
+    for minutes in ["10", "5"] {
+        coaster.click();
+        menu.select(&mut coaster, "Device & System");
+        choose(
+            &mut coaster,
+            &mut menu,
+            "Display timeout",
+            "display-timeout",
+            minutes,
+        );
+        menu.leave(&mut coaster);
+        restart(&mut coaster);
+        menu = Menu::new();
+        assert_eq!(coaster.get("setting get display-timeout"), minutes);
+
+        coaster.click();
+        assert_eq!(coaster.state(), "Settings");
+        coaster.advance(number(minutes) * 60.0 - 5.0);
+        assert!(is_lit(&mut coaster));
+        coaster.advance(10.0);
+        assert!(!is_lit(&mut coaster));
+        coaster.turn(1);
+        coaster.advance(0.5);
+        assert!(is_lit(&mut coaster));
+        restart(&mut coaster);
+    }
+}
+
+#[test]
+#[req("DSP-08", "NVM-01")]
+fn monitoring_screen() {
+    let mut coaster = calibrated_coaster("set-layout");
+    load(&mut coaster, 300.0);
+    coaster.turn(2);
+    coaster.advance(1.0);
+    let chosen = coaster.value("status", "layout");
+    assert_eq!(chosen, "3");
+    restart(&mut coaster);
+    load(&mut coaster, 300.0);
+    assert_eq!(coaster.value("status", "layout"), chosen);
+}
+
+/// Changes the target type this many times in one visit to the settings, then turns the encoder for a while.
+fn turn_after_target_type_changes(test: &str, changes: usize) {
+    let mut coaster = calibrated_coaster(test);
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Drink Monitoring", "Target type");
+    for _ in 1..changes {
+        coaster.advance(1.0);
+        menu.click(&mut coaster);
+    }
+    for _ in 0..30 {
+        menu.turn(&mut coaster, 1);
+        coaster.advance(0.2);
+    }
+    let before = coaster.screen();
+    menu.turn(&mut coaster, 1);
+    coaster.advance(0.5);
+    assert_ne!(coaster.screen(), before, "issue #7: input is ignored");
+}
+
+#[test]
+fn input_works_after_a_target_type_change() {
+    turn_after_target_type_changes("set-type-once", 1);
+}
+
+/// Each change sends several messages to the monitoring screen, which does not read them while the settings are open.
+/// Once its channel is full, input is lost.
+#[test]
+#[should_panic(expected = "issue #7:")]
+fn input_works_after_three_target_type_changes() {
+    turn_after_target_type_changes("set-type-often", 3);
+}

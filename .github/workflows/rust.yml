@@ -123,6 +123,15 @@ jobs:
         run: rustup toolchain install
       - name: Test the command-line tool
         run: cargo test --no-fail-fast --package firmware-loader-cli
+      - name: Test the whole application in a simulated coaster
+        run: cargo test --no-fail-fast --profile sim --package smartcoaster-sim
+      - name: Upload screens that differ from their reference images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures-system
+          path: target/tmp/golden-failures
+          if-no-files-found: ignore
 
   build:
     runs-on: ubuntu-latest

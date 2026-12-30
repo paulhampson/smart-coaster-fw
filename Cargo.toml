@@ -1,5 +1,5 @@
 [workspace]
-members = ["firmware-loader-cli", "smartcoaster-application", "smartcoaster-bootloader", "smartcoaster-bootloader-core", "smartcoaster-bootloader-sim", "smartcoaster-core", "smartcoaster-host-core", "smartcoaster-messages", "smartcoaster-shared-utils", "smartcoaster-test-macros", "xtask"]
+members = ["firmware-loader-cli", "smartcoaster-application", "smartcoaster-bootloader", "smartcoaster-bootloader-core", "smartcoaster-bootloader-sim", "smartcoaster-core", "smartcoaster-host-core", "smartcoaster-messages", "smartcoaster-shared-utils", "smartcoaster-sim", "smartcoaster-test-macros", "xtask"]
 resolver = "2"
 
 [profile.release]
@@ -12,3 +12,10 @@ lto = 'fat' # for call stack analysis support
 debug = 2
 opt-level = 's'
 lto = 'fat' # for call stack analysis support
+
+# For the simulated coaster. As in a release, arithmetic wraps round instead of panicking. Quicker to build than a release
+[profile.sim]
+inherits = "release"
+debug = "line-tables-only"
+opt-level = 3
+lto = "off"

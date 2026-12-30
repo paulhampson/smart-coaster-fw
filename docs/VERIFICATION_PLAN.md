@@ -2,7 +2,8 @@
 
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
-- **Status:** a plan. The test suites, command interface and display capture described here are not built yet.
+- **Status:** partly built. The off-device layers run in CI, except for the checks listed under "Starting point". The
+  on-target rig, its tests and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -67,9 +68,10 @@ Three decisions shape the plan:
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
   ST-6. The `unit and component` job runs all the unit tests (section 3.2) and component tests (section 3.3). It also
-  compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs CLI, and the `web`
-  job runs WEB.
-- T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
+  compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs SIM and CLI, and the
+  `web` job runs WEB.
+- T1 to T6 (section 2) are done. Of T7, the commands themselves are done, and run in the simulated coaster. The USB
+  serial device is not. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
   is in `smartcoaster-bootloader-core`.
 - Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
   on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
@@ -182,13 +184,20 @@ Each test runs one real task with fake neighbours and the virtual clock.
 with fake drivers. It offers the section 4 command interface on a pseudo-terminal, which looks like a serial port. An
 extra command, `sim advance <seconds>`, moves its clock.
 
+- **Time stands still between commands.** The clock moves only during `sim advance`, and in commands that take time, such
+  as `btn click`. A test therefore gives the same result on a fast or a slow computer.
+- **Optimised build:** it is built with the `sim` profile, which is quick to run. As in a release, numbers that overflow
+  wrap round.
+- **Restart:** `reset` starts the program again. Only the flash and the clock chip keep their contents.
+
 | ID | Scenario |
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
 | SIM-SET | Change every setting through the menu, restart, and check each is kept and used |
 | SIM-CAL | Calibrate through the screens, then check a known mass |
-| SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working |
-| SIM-SOAK | 30 simulated days of random but repeatable input; no panic, no stall, no heap growth |
+| SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
+| SIM-SOAK | At least 30 simulated days of random but repeatable input, shared between four coasters that run side by side; no panic, no stall, no heap growth |
+| SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
 
 **Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
 and start-up swap, with its flash in memory. After each transfer, the tests check which firmware it would start.
@@ -218,13 +227,15 @@ A text interface over USB serial, compiled only with the `test-cli` feature.
 ### 4.1 Format
 
 A request is `<sequence> <command>`. A reply is any number of data lines, then one final line. Each reply line ends with
-a CRC-16 of the line.
+a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in four hexadecimal digits.
 
 ```text
 > 17 weight set 412.5
 < 17 ok *3F2A
 > 18 status
-< 18 : state=Monitoring substate=VesselPlaced total=250 rate=125 *91C4
+< 18 : state=Monitoring substate=VesselPlaced layout=1 *91C4
+< 18 : total=250.0 last-hour=125.0 day-rate=17.9 *5E02
+< 18 : mode=daily target=2000.0 target-rate=150.0 *A3D7
 < 18 ok *77B0
 > 19 weight set abc
 < 19 err bad-argument *0D11
@@ -234,8 +245,9 @@ a CRC-16 of the line.
 
 - Requests are at most 128 characters and reply lines at most 160. The host waits for the
   final line before sending the next request.
-- If no final line arrives within 1 second, the host sends the same line again. The coaster repeats its stored reply to a
-  repeated sequence number and does not carry out the command twice. USB does not lose characters while interrupts are off
+- If no final line arrives within 1 second, the host sends the same line again. If the same request
+  arrives twice, the coaster repeats the final line and does not carry out the command again. A command that only reads
+  is carried out again, because its reply can be too long to store. USB does not lose characters while interrupts are off
   for a flash erase, but replies are delayed, and one can be lost if the connection drops.
 - The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line before restarting.
   The host never repeats `reset`: it treats the port closing as success, waits for the port to return, with a time limit,
@@ -249,19 +261,19 @@ a CRC-16 of the line.
 |---|---|
 | `version` | Version, commit, build type, PCB revision |
 | `status` | Application state, monitoring state, total, rates, targets, active layout |
-| `btn press\|release\|click\|hold <ms>` | Drive the button input |
-| `enc <n>` | Turn the encoder `n` steps; negative is anticlockwise |
+| `btn press\|release\|click\|hold <ms>` | Drive the button input. A click lasts 50 ms |
+| `enc <n>` | Turn the encoder `n` steps, at 10 steps per second; negative is anticlockwise |
 | `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
-| `setting get\|set <name> [value]` | Read or write a stored setting |
+| `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
 | `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
 | `log fill <n>` | Write `n` generated records, to test a full log quickly |
 | `display info` | Frame number, display on or off, contrast |
 | `display dump` | Send the current frame (section 5) |
 | `led get` | The last 12 colours sent to the LEDs |
 | `tasks` | Time since each task last ran, and messages waiting in each channel |
-| `mem` | Heap used and peak, and peak stack use |
+| `mem` | Heap used and peak, and peak stack use. The simulated coaster cannot measure its stack |
 | `reset` | Restart the coaster |
 
 **How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the switch connects them to ground. The
@@ -271,7 +283,7 @@ the physical knob at the same time does no harm.
 
 **How weights are injected.** The replacement is at `AsyncStrainGaugeInterface`, the lowest software level above the
 HX711 driver. Filtering, calibration and drink detection therefore run as normal. `weight set` converts grams to counts
-with the stored calibration.
+with the stored calibration, and is refused if there is none.
 
 ## 5. Display capture
 

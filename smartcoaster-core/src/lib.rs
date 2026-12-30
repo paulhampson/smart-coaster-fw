@@ -30,4 +30,6 @@ pub mod hmi;
 pub mod led;
 pub mod rtc;
 pub mod storage;
+#[cfg(feature = "test-cli")]
+pub mod test_cli;
 pub mod weight;

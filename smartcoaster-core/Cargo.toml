@@ -4,7 +4,12 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+# The test command interface (verification plan, section 4). Never in a release
+test-cli = ["dep:crc"]
+
 [dependencies]
+crc = { version = "3.3.0", optional = true }
 embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 
@@ -39,7 +44,7 @@ log = "0.4"
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }
-embassy-time = { version = "0.5.0", features = ["mock-driver", "generic-queue-8"] }
+embassy-time = { version = "0.5.0", features = ["mock-driver", "generic-queue-32"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
 

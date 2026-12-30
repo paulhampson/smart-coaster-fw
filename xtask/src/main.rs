@@ -252,17 +252,22 @@ fn check_size(target: &BuildTarget, update: bool) -> Result<(), String> {
 
 /// Rewrites the reference images of the screens. The tests do it, because they draw the screens.
 fn update_golden() -> Result<(), String> {
-    let mut command = Command::new("cargo");
-    command.args(["test", "--package", "smartcoaster-core"]);
+    let mut core = Command::new("cargo");
+    core.args(["test", "--package", "smartcoaster-core"]);
     for test in GOLDEN_TESTS {
-        command.args(["--test", test]);
+        core.args(["--test", test]);
     }
-    let status = command
-        .env("UPDATE_GOLDEN", "1")
-        .status()
-        .map_err(|e| format!("Failed to run cargo test: {}", e))?;
-    if !status.success() {
-        return Err("The reference images were not all updated".to_string());
+    let mut simulated = Command::new("cargo");
+    simulated.args(["test", "--profile", "sim", "--package", "smartcoaster-sim"]);
+    simulated.args(["--test", "day"]);
+    for mut command in [core, simulated] {
+        let status = command
+            .env("UPDATE_GOLDEN", "1")
+            .status()
+            .map_err(|e| format!("Failed to run cargo test: {}", e))?;
+        if !status.success() {
+            return Err("The reference images were not all updated".to_string());
+        }
     }
     println!("✓ Reference images updated. Look at each change with git before you commit it");
     Ok(())

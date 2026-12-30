@@ -75,7 +75,7 @@ static SCREEN_LAYOUT_4: MonitoringScreen4 = MonitoringScreen4 {};
 static SCREEN_LAYOUT_5: MonitoringScreen5 = MonitoringScreen5 {};
 static SCREEN_LAYOUT_DEBUG: MonitoringScreenDebug = MonitoringScreenDebug {};
 
-const MAX_SCREENS: u8 = 5;
+pub const MAX_SCREENS: u8 = 5;
 fn get_screen_layout<D>(index: &u8) -> &dyn MonitoringScreenContent<D>
 where
     D: DrawTarget<Color = BinaryColor>,
