@@ -282,21 +282,32 @@ fn progress_reaches_the_total() {
     assert_eq!(*last, (4, 4), "issue #51: progress stops too early");
 }
 
-/// The options come last here, so that today's tool looks for a file named after the last value and stops at once.
+/// No arguments come last, so that a tool with this fault fails before it could send anything to a connected coaster.
 #[test]
 #[req("HOST-01")]
-#[should_panic(expected = "issue #24:")]
 fn needs_a_firmware_file() {
     let (_coaster_end, host_end) = pseudo_terminal();
     let port = host_end.name().unwrap();
-    let args = ["--port", &port, "--log-level", "info"];
-    let tool = Tool::start(&folder("no_file"), &args).finish();
+    for args in [
+        &["--port", &port, "--log-level", "info"][..],
+        &["--log-level", "info"],
+        &["--port", &port],
+        &[],
+    ] {
+        let tool = Tool::start(&folder("no_file"), args).finish();
 
-    assert_eq!(tool.status.code(), Some(1));
-    assert!(
-        tool.stderr.contains("No firmware file path provided"),
-        "issue #24: an option's value was taken as the firmware file"
-    );
+        assert_eq!(tool.status.code(), Some(1), "{args:?}");
+        assert!(
+            tool.stderr.contains("No firmware file path provided"),
+            "{args:?}: {}",
+            tool.stderr
+        );
+        assert!(
+            !tool.stdout.contains("serial port"),
+            "{args:?}: {}",
+            tool.stdout
+        );
+    }
 }
 
 #[test]

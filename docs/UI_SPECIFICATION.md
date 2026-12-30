@@ -404,6 +404,9 @@ firmware-loader-cli [--port <port>] [--log-level <level>] <firmware.bin>
 
 It shows a progress bar with the chunk count and time left.
 
+If the firmware file is left out, it stops before it opens a port, with the message "No firmware file path provided" and
+exit code 1.
+
 ## 10. Planned changes
 
 These requirements would change this specification. [REQUIREMENTS.md](REQUIREMENTS.md) has the full text.
