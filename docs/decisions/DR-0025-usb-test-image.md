@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | - |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SYS-09, SYS-10 and SYS-11 change from Planned to Implemented |
 | **Related** | Carries out [DR-0004](DR-0004-test-commands-over-usb-serial.md). Uses the commands from [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) and the encoder override from [DR-0020](DR-0020-encoder-input-override.md). Closes OI-0004 and OI-0005. Dependency review: [embassy-usb](../dependency-review/embassy-usb.md), which needs approval too |
 

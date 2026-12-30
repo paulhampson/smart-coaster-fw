@@ -6,8 +6,8 @@
 | **Kind** | Firmware crate |
 | **Used by** | `smartcoaster-application`, only with the `test-cli` feature. The bootloader uses it already |
 | **Date reviewed** | 2026-12-30 |
-| **Result** | Proposed: adopt |
-| **Approved by** | - |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Decision record** | [DR-0025](../decisions/DR-0025-usb-test-image.md) |
 
 ## Why it is needed
