@@ -16,7 +16,6 @@
 //!
 //! It uses `static`s, so each test program that needs it holds one test.
 
-use super::MemorySettings;
 use core::convert::Infallible;
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::displayrotation::DisplayRotation;
@@ -29,6 +28,7 @@ use smartcoaster_core::application::messaging::ApplicationChannel;
 use smartcoaster_core::hmi::display::DisplayManager;
 use smartcoaster_core::hmi::messaging::UiActionChannel;
 use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
+use smartcoaster_core::storage::settings::SettingsAccessor;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -87,10 +87,10 @@ impl DisplayInterface for Panel {
 }
 
 /// A display manager that draws on the panel.
-pub async fn display_manager<'a>(
+pub async fn display_manager<'a, SA: SettingsAccessor>(
     panel: &Panel,
-    settings: &'a &'a MemorySettings,
-) -> DisplayManager<'a, Panel, &'a MemorySettings> {
+    settings: &'a SA,
+) -> DisplayManager<'a, Panel, SA> {
     let display = GraphicsMode::new(DisplayProperties::new(
         panel.clone(),
         DisplaySize::Display128x64,

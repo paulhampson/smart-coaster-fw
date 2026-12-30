@@ -67,7 +67,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
 | DSP-01 | The monitoring screen shall show the date and time in a top status bar. | Implemented | `monitoring/top_status_bar.rs` |
-| DSP-02 | The user shall be able to switch between monitoring screens by turning the encoder. | Partial | Works, but turning quickly can crash the device. See [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11). |
+| DSP-02 | The user shall be able to switch between monitoring screens by turning the encoder. | Implemented | `monitoring/mod.rs` |
 | DSP-03 | One screen shall show the day's average rate and total. | Implemented | `monitoring_screen_1.rs` |
 | DSP-04 | One screen shall show the day's average rate and total against their targets. | Implemented | `monitoring_screen_2.rs` |
 | DSP-05 | One screen shall show the last-hour rate and day's total against their targets. | Implemented | `monitoring_screen_3.rs` |

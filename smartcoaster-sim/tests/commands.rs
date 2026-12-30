@@ -145,6 +145,14 @@ fn button_commands_press_the_button() {
     refused(&mut coaster, "btn hold long", "bad-argument");
 }
 
+/// The seconds since midnight on the coaster's clock.
+fn time_of_day(coaster: &mut Coaster) -> i64 {
+    let now = coaster.get("rtc get");
+    let (_, time) = now.split_once('T').unwrap();
+    time.split(':')
+        .fold(0, |total, part| total * 60 + number(part) as i64)
+}
+
 #[test]
 fn enc_turns_the_encoder_both_ways() {
     let mut coaster = calibrated_coaster("encoder");
@@ -155,7 +163,20 @@ fn enc_turns_the_encoder_both_ways() {
         coaster.advance(1.0);
         assert_eq!(coaster.value("status", "layout"), layout, "after {steps}");
     }
-    refused(&mut coaster, "enc x", "bad-argument");
+    for (command, layout) in [("enc 4 50", "1"), ("enc -2 1", "4")] {
+        coaster.send(command);
+        coaster.advance(1.0);
+        assert_eq!(coaster.value("status", "layout"), layout, "after {command}");
+    }
+    for (command, seconds) in [("enc 60", 6), ("enc 60 1", 60), ("enc 60 20", 3)] {
+        let before = time_of_day(&mut coaster);
+        coaster.send(command);
+        let taken = time_of_day(&mut coaster) - before;
+        assert!((taken - seconds).abs() <= 1, "{command} took {taken} s");
+    }
+    for command in ["enc x", "enc 1 x", "enc 1 0", "enc 1 51", "enc 1 -10"] {
+        refused(&mut coaster, command, "bad-argument");
+    }
 }
 
 #[test]

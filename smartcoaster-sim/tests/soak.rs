@@ -14,8 +14,8 @@
 
 //! SIM-SOAK: weeks of random use. The starting numbers are fixed, so each run is the same.
 //!
-//! Four coasters share the time, so that they can run side by side. Issues #7 and #11 stop a coaster that is used in some
-//! ways, so this test keeps away from those ways. OI-0013 lists them, to be removed with the bugs.
+//! Four coasters share the time, so that they can run side by side. Issue #7 stops a coaster that is used in some
+//! ways, so this test keeps away from those ways. OI-0013 lists them, to be removed with the bug.
 
 mod common;
 
@@ -39,6 +39,11 @@ impl Random {
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) % limit
+    }
+
+    /// From one step per second to the fastest that `enc` allows.
+    fn speed(&mut self) -> u32 {
+        self.below(50) as u32 + 1
     }
 
     /// Up to 4 steps either way.
@@ -92,8 +97,11 @@ impl Soak {
     }
 
     fn turn_on_monitoring_screen(&mut self) {
-        let steps = self.random.steps();
-        self.inputs.push(format!("turn {steps}"));
+        // Enough to go round more than once
+        let steps = self.random.below(19) as i32 - 9;
+        let speed = self.random.speed();
+        self.inputs.push(format!("turn {steps} at {speed}/s"));
+        self.coaster.turn_speed = speed;
         let layout = |coaster: &mut Coaster| number(&coaster.value("status", "layout")) as i32;
         let before = layout(&mut self.coaster);
         self.coaster.turn(steps);
@@ -131,6 +139,7 @@ impl Soak {
             let state = self.coaster.state();
             let in_menu = state == "Settings";
             let steps = self.random.steps();
+            self.coaster.turn_speed = self.random.speed();
             let press = self.random.below(3) == 0;
             // Calibration sends many messages too (issue #7)
             let press = press && !(in_menu && self.menu.highlighted() == "Calibration");
@@ -200,7 +209,8 @@ impl Soak {
                 5..=6 => self.turn_on_monitoring_screen(),
                 _ => self.visit_settings(),
             }
-            let wait = self.random.below(3600);
+            // Short enough for about 30 visits to the settings a day, so that the rarer screens are opened too
+            let wait = self.random.below(1800);
             self.advance(wait as f64);
 
             let recent = self.inputs.len().saturating_sub(40);

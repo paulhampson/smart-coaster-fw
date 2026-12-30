@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | DSP-02, from Partial to Implemented. DSP-08, whose status does not change |
 | **Related** | Issue [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11). Open item OI-0013. Verification plan, sections 3.3, 4.2 and 9. Follows [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) |
 

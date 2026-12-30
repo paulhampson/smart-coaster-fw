@@ -245,6 +245,21 @@ fn the_settings_open_at_the_first_item() {
     assert!(coaster.screen() == first_item, "not at the first item");
 }
 
+#[test]
+#[req("DSP-02", "DSP-08")]
+fn monitoring_screen_after_quick_turning() {
+    let mut coaster = calibrated_coaster("set-layout-quickly");
+    load(&mut coaster, 300.0);
+    coaster.turn_speed = 50;
+    coaster.turn(12);
+    coaster.turn(-14);
+    coaster.advance(1.0);
+    assert_eq!(coaster.value("status", "layout"), "4");
+    restart(&mut coaster);
+    load(&mut coaster, 300.0);
+    assert_eq!(coaster.value("status", "layout"), "4");
+}
+
 /// Changes the target type this many times in one visit to the settings, then turns the encoder for a while.
 fn turn_after_target_type_changes(test: &str, changes: usize) {
     let mut coaster = calibrated_coaster(test);
