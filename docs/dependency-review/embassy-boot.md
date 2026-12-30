@@ -6,8 +6,8 @@
 | **Kind** | Firmware crate |
 | **Used by** | `smartcoaster-bootloader-core`, in the bootloader and in its tests on a computer |
 | **Date reviewed** | 2026-12-30 |
-| **Result** | Proposed: adopt |
-| **Approved by** | |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Decision record** | [DR-0011](../decisions/DR-0011-testable-download-loop.md) |
 
 ## Why it is needed

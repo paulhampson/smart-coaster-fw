@@ -1,0 +1,30 @@
+[package]
+name = "smartcoaster-bootloader-core"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+ascon-hash = { version = "0.3.1", default-features = false }
+embassy-boot = "0.6.1"
+embedded-io-async = "0.6.1"
+embedded-storage = "0.3.1"
+minicbor = { version = "2.1", default-features = false }
+smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }
+smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
+
+# src/logging.rs uses defmt on the coaster and log on a computer
+[target.'cfg(target_os = "none")'.dependencies]
+defmt = "1.0.1"
+
+[target.'cfg(not(target_os = "none"))'.dependencies]
+log = "0.4"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+smartcoaster-host-core = { path = "../smartcoaster-host-core" }
+smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
+
+[lints.clippy]
+# A test for a known bug must say which failure is expected (verification plan, section 8.3)
+should_panic_without_expect = "warn"

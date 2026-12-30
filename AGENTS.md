@@ -124,7 +124,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 
 | Task | Command |
 |---|---|
-| Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
+| Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-bootloader-core`, `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |
 | Build the web page module | `cargo xtask wasm --release` |

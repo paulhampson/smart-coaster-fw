@@ -14,9 +14,7 @@
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pubsub::{PubSubChannel, Publisher, Subscriber};
-pub use smartcoaster_shared_utils::bootloader_screens::{
-    BootloaderStatusMessage, TransferProgress,
-};
+pub use smartcoaster_shared_utils::bootloader_screens::BootloaderStatusMessage;
 
 const CHANNEL_DEPTH: usize = 1;
 const CHANNEL_SUBS: usize = 1;

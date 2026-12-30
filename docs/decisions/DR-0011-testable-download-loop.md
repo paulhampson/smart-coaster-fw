@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None changed. Tests cover BOOT-02 to BOOT-05 and BOOT-07 |
 | **Related** | Verification plan, change T5 and tests XFR and UI-BOOT. Dependency review of [embassy-boot](../dependency-review/embassy-boot.md). Follows [DR-0010](DR-0010-display-recorder-and-golden-images.md). Bug [#30](https://github.com/paulhampson/smart-coaster-fw/issues/30) |
 

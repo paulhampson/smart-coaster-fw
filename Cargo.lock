@@ -2498,7 +2498,6 @@ dependencies = [
 name = "smartcoaster-bootloader"
 version = "0.4.0"
 dependencies = [
- "ascon-hash",
  "assign-resources 0.5.0",
  "cfg-if",
  "cortex-m",
@@ -2513,15 +2512,31 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "embedded-graphics",
- "embedded-io-async",
  "embedded-storage",
  "embedded-storage-async",
- "minicbor",
  "portable-atomic",
  "sh1106",
- "smartcoaster-messages",
+ "smartcoaster-bootloader-core",
  "smartcoaster-shared-utils",
  "static_cell",
+]
+
+[[package]]
+name = "smartcoaster-bootloader-core"
+version = "0.1.0"
+dependencies = [
+ "ascon-hash",
+ "defmt 1.0.1",
+ "embassy-boot",
+ "embedded-io-async",
+ "embedded-storage",
+ "log",
+ "minicbor",
+ "proptest",
+ "smartcoaster-host-core",
+ "smartcoaster-messages",
+ "smartcoaster-shared-utils",
+ "smartcoaster-test-macros",
 ]
 
 [[package]]

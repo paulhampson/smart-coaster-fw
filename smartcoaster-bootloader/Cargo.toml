@@ -24,12 +24,8 @@ embassy-executor = { version = "0.9.1", features = ["arch-cortex-m", "executor-t
 static_cell = "2.1"
 portable-atomic = { version = "1.5", features = ["critical-section"] }
 
-minicbor = { version = "2.1", default-features = false }
-ascon-hash = { version = "0.3.1", default-features = false }
-smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }
+smartcoaster-bootloader-core = { path = "../smartcoaster-bootloader-core" }
 smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
-
-embedded-io-async = "0.6.1"
 
 embedded-graphics = "0.8.1"
 sh1106 = "0.5.0"
@@ -58,5 +54,4 @@ build = [
 # Findings that were here when the lint check was added. Do not add to this list (OI-0006).
 [lints.clippy]
 let_and_return = "allow"
-manual_div_ceil = "allow"
 needless_borrow = "allow"

@@ -12,10 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use defmt::trace;
-use embassy_rp::peripherals::USB;
-use embassy_rp::usb::{Driver, Instance};
-use embassy_usb::class::cdc_acm::BufferedReceiver;
+use crate::logging::trace;
 use embedded_io_async::{Read, Write};
 use minicbor::Decode;
 
@@ -37,8 +34,8 @@ pub enum SendError {
 ///
 /// Message format: [length_high_byte][length_low_byte][cbor_data...]
 /// where length is the size of the CBOR data in bytes (big-endian u16)
-pub async fn read_cbor_message<'d, 'b, M>(
-    rx: &mut BufferedReceiver<'d, Driver<'d, USB>>,
+pub async fn read_cbor_message<'b, R: Read, M>(
+    rx: &mut R,
     buffer: &'b mut [u8],
 ) -> Result<M, ReceiveError>
 where
@@ -78,10 +75,7 @@ where
 ///
 /// Message format: [length_high_byte][length_low_byte][cbor_data...]
 /// where length is the size of the CBOR data in bytes (big-endian u16)
-pub async fn send_cbor_message<'d, T: Instance, M>(
-    tx: &mut embassy_usb::class::cdc_acm::Sender<'d, Driver<'d, T>>,
-    msg: &M,
-) -> Result<(), SendError>
+pub async fn send_cbor_message<W: Write, M>(tx: &mut W, msg: &M) -> Result<(), SendError>
 where
     M: minicbor::Encode<()> + minicbor::CborLen<()>,
 {
