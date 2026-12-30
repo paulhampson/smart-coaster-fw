@@ -22,6 +22,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0011](DR-0011-testable-download-loop.md) | Move the download loop to its own crate and test whole firmware transfers | Approved |
 | [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) | Test the drink monitor and the application manager as whole tasks | Approved |
 | [DR-0013](DR-0013-host-tool-tests.md) | Test the command-line tool and web page against a simulated coaster | Approved |
+| [DR-0014](DR-0014-weighing-storage-led-input-clock-component-tests.md) | Test the weighing, storage, LED, input and clock tasks | Proposed |
 
 ## Status
 
