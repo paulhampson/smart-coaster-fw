@@ -139,6 +139,8 @@ jobs:
           if-no-files-found: ignore
 
   build:
+    # Without this, the name of the check would include the path of the ELF file
+    name: build (${{ matrix.package }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
