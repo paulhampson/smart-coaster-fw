@@ -67,8 +67,8 @@ Three decisions shape the plan:
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
   ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL, and parts of UT-WGH, UT-SET, UT-LOG, CT-HMI,
-  CT-RTC, CT-LED, CT-STO, CT-MON and UI-SET (without images).
-- T1 to T3 (section 2) are done. All the application logic is in `smartcoaster-core`.
+  CT-RTC, CT-LED, CT-STO and CT-MON. It also compares every screen in section 3.4 with its reference image.
+- T1 to T3 and T6 (section 2) are done. All the application logic is in `smartcoaster-core`.
 - `smartcoaster-core`, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run
   tests on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
@@ -164,7 +164,11 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | UI-BOOT | Every bootloader screen |
 
 - The real screen code draws into the display recorder, and the result is compared with a stored PNG. Every pixel must
-  match.
+  match. A missing image, or one that no screen uses, is a failure.
+- Application screens are reached through the real `DisplayManager`, with the messages it gets on the coaster.
+- Reference images record what the firmware does today, bugs included. If a screen has an open bug, another test checks
+  the correct behaviour and is marked as an expected failure (section 8.3). A fix therefore removes the mark and changes
+  the image.
 - A failure uploads the expected image, the actual image and a highlighted difference.
 - Reference images change only through `cargo xtask update-golden`, so every visual change appears in the pull request.
 - Date, version and commit are fixed values in these tests.
@@ -268,7 +272,8 @@ with the stored calibration.
 
 ## 5. Display capture
 
-A **recorder** sits between the `sh1106` driver and the I2C bus. It forwards everything and keeps a copy of what was sent.
+A **recorder** sits between the `sh1106` driver and its I2C interface. It forwards everything and keeps a copy of what the
+display accepted.
 
 ```mermaid
 flowchart LR
@@ -282,10 +287,11 @@ flowchart LR
 ```
 
 - **What it stores:** 1024 bytes of pixels, a frame counter, on/off state and contrast, in a fixed, unmangled static.
-  The test program finds its address in the ELF file.
+  The test program finds its address in the ELF file. `DisplayMirror` in `smartcoaster-core` documents the layout.
 - **In both images:** it costs about 1 KB of RAM and lets the release image be checked over SWD while it runs.
 - **Whole frames only:** the counter is odd while a frame is being written and even when it is complete. A reader accepts
-  a frame only if the counter is even and the same before and after reading.
+  a frame only if the counter is even and the same before and after reading. If the display stops answering part-way
+  through a frame, the counter stays odd until the next complete one.
 - **Transfer:** `display dump` sends 16 lines of 64 bytes in hexadecimal, each with the usual CRC. That is about
   2.4 KB. The time it takes over USB has not been measured.
 - **Same decoder everywhere:** L2, L3 and L4 all produce the same PNG format and can share reference images.

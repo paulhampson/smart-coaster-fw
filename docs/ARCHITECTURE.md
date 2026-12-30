@@ -118,7 +118,7 @@ flowchart TD
     subgraph shared["Shared: runs on both"]
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
         msgs["smartcoaster-messages<br/>update protocol"]
-        utils["smartcoaster-shared-utils<br/>message screen drawing"]
+        utils["smartcoaster-shared-utils<br/>message and bootloader screens"]
     end
     subgraph hostside["Runs on a computer"]
         core["smartcoaster-host-core<br/>update session logic"]
@@ -156,7 +156,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 |---|---|---|
 | `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. | - |
 | `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. | - |
-| `hmi` | Encoder and button input, the display manager and all screens. | - |
+| `hmi` | Encoder and button input, the display manager and all screens. `Recorder` keeps a copy of what the display was sent, for tests. | `DISPLAY_MIRROR`, which holds that copy |
 | `led` | Draws LED animations and sends them to the LED ring. | `Ws2812Output`, which sends colours to the LED ring |
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
@@ -971,6 +971,7 @@ A hard fault in the bootloader resets the device.
 
 `cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
 update tools send. `cargo xtask size` checks the built firmware against its flash limits and static RAM baseline.
+`cargo xtask update-golden` rewrites the reference images of the screens.
 
 ```mermaid
 flowchart TD
@@ -980,7 +981,7 @@ flowchart TD
 
     subgraph builds["CI jobs, run every time"]
         st["static<br/>format, lint, dependencies"]
-        ut["unit and component<br/>unit tests"]
+        ut["unit and component<br/>unit tests, screen images"]
         fw["build<br/>bootloader, application, size check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
@@ -1015,7 +1016,8 @@ The application records its version, git commit and tag at build time with the `
   module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-  The application and bootloader crates have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md)
+  It also compares every screen, including those of the bootloader, with a reference image. The application and
+  bootloader crates have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md)
   describes the full plan.
 
 ## 11. How to extend the firmware
@@ -1041,12 +1043,15 @@ The application records its version, git commit and tag at build time with the `
 4. Add the screen to `DisplayManager`, in the constructor, `update_now` and `route_ui_input`.
 5. Choose an LED pattern in `LedManager`. The compiler will report this and the other `match` statements to update.
 6. Add a menu item that requests `ChangeState`.
+7. Add the screen to the `golden_` tests in `smartcoaster-core/tests`. Run `cargo xtask update-golden` and look at the new
+   images.
 
 ### Add a monitoring layout
 
 1. Implement `MonitoringScreenContent` in a new file in `CORE/hmi/screens/monitoring`.
 2. Add it to `get_screen_layout` and increase `MAX_SCREENS`. The debug layout is at index 5, so move it up.
 3. For new data, add an entry to `DrinkMonitoringUpdate` and a field to `MonitoringData`.
+4. Raise the number of layouts in `golden_monitoring.rs`, and run `cargo xtask update-golden`.
 
 ### Change the update protocol
 

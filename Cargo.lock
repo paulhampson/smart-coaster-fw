@@ -2516,7 +2516,6 @@ dependencies = [
  "embedded-io-async",
  "embedded-storage",
  "embedded-storage-async",
- "heapless 0.8.0",
  "minicbor",
  "portable-atomic",
  "sh1106",

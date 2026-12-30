@@ -17,6 +17,10 @@
     reason = "each test program uses a different part of this module"
 )]
 
+pub mod golden;
+pub mod png;
+pub mod screens;
+
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
