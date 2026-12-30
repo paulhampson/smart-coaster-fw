@@ -6,7 +6,7 @@
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | *Waiting for the developer* |
 | **Requirements** | None changed. Tests cover WGH-02, TGT-02, DSP-01, DSP-03 to DSP-07, DSP-09, SET-03 to SET-05, SET-09, SET-10, SET-12, TIM-02, BOOT-02, SYS-02 and SYS-03 |
-| **Related** | Verification plan, change T6 and tests UI-MON, UI-MENU, UI-SET and UI-BOOT. Follows [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0008](DR-0008-hardware-traits.md). Bugs [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13), [#19](https://github.com/paulhampson/smart-coaster-fw/issues/19), [#32](https://github.com/paulhampson/smart-coaster-fw/issues/32) |
+| **Related** | Verification plan, change T6 and tests UI-MON, UI-MENU, UI-SET and UI-BOOT. Follows [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0008](DR-0008-hardware-traits.md). Bugs [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13), [#19](https://github.com/paulhampson/smart-coaster-fw/issues/19), [#32](https://github.com/paulhampson/smart-coaster-fw/issues/32), [#37](https://github.com/paulhampson/smart-coaster-fw/issues/37), [#38](https://github.com/paulhampson/smart-coaster-fw/issues/38), [#39](https://github.com/paulhampson/smart-coaster-fw/issues/39) |
 
 ## Context
 
@@ -22,13 +22,13 @@ What limits the choice:
 - Screens have open bugs. The images must record what the firmware does today, and the bugs must stay visible.
 - The bootloader crate does not build for a computer, so its screens cannot be tested where they are.
 
-A trial captured 129 screens. It confirmed the bugs above, and found three that have no issue yet:
+A trial captured 129 screens. It confirmed the bugs above, and found three new ones, which were given issues while this record was being reviewed:
 
 | New bug | Seen in the trial |
 |---|---|
-| **A.** In the settings menu, a highlighted item can ignore a press | On opening *Device & System*, *LED Brightness* is highlighted, but pressing does nothing until the encoder is turned one step, which moves nothing on the screen. The same happens after turning back past a heading. The menu's real position is on the heading, which the drawing code hides |
-| **B.** Monitoring layout 1 cuts off `ml today` at 10,000 ml or more | The value needs a fifth digit, and pushes the end of the label past the edge |
-| **C.** The number on the target screens is 8 pixels right of centre | The first digit is drawn one place too far right |
+| [#37](https://github.com/paulhampson/smart-coaster-fw/issues/37): in the settings menu, a highlighted item can ignore a press | On opening *Device & System*, *LED Brightness* is highlighted, but pressing does nothing until the encoder is turned one step, which moves nothing on the screen. The same happens after turning back past a heading. The menu's real position is on the heading, which the drawing code hides |
+| [#38](https://github.com/paulhampson/smart-coaster-fw/issues/38): monitoring layout 1 cuts off `ml today` at 10,000 ml or more | The value needs a fifth digit, and pushes the end of the label past the edge |
+| [#39](https://github.com/paulhampson/smart-coaster-fw/issues/39): the number on the target screens is 8 pixels right of centre | The first digit is drawn one place too far right |
 
 ## Decision
 
@@ -80,7 +80,9 @@ a separate test checks the correct behaviour and is marked as an expected failur
 | #13 | The display stays on for as long as the timeout that the menu shows |
 | #19 | Nothing on the heap screen is outside the display |
 | #32 | Text on the message, confirmation and bootloader screens is centred |
-| A, B, C | As described above, once each has an issue. Without one there is no marked test, and the report says so |
+| #37 | Pressing a highlighted menu item always acts on it |
+| #38 | Nothing on monitoring layout 1 is outside the display with a total of 10,000 ml |
+| #39 | The number and its unit are centred |
 
 #20 (`ml/hr` or `ml/hour`) is an enhancement, not a bug, so it gets no mark.
 
