@@ -150,7 +150,14 @@ knownBug(52, 'HOST-03: can connect again after the coaster is unplugged', async 
         await page.click('#disconnect-btn');
         await connectAgain.or(page.getByText('Disconnection error')).first().waitFor();
     }
-    assert.equal(await connectAgain.count(), 1, 'issue #52: the page cannot connect again');
+    assert.equal(await connectAgain.count(), 1, 'issue #52: the page does not let the user connect again');
+
+    await connect(page);
+    await page.waitForFunction(() =>
+        window.fakePort.timesOpened === 2 || document.getElementById('log').textContent.includes('Connection error'));
+    assert.equal(
+        await page.evaluate(() => window.fakePort.timesOpened), 2,
+        'issue #52: the port does not open again');
 });
 
 check('HOST-05: shows its own version and the latest firmware version', async (t) => {
