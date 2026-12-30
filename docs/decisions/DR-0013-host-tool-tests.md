@@ -6,7 +6,7 @@
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | |
 | **Requirements** | None changed. Tests cover HOST-01 to HOST-05 |
-| **Related** | Verification plan, tests CLI and WEB. Dependency review of [playwright-core](../dependency-review/playwright-core.md). Follows [DR-0011](DR-0011-testable-download-loop.md). Bugs [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10), [#24](https://github.com/paulhampson/smart-coaster-fw/issues/24) and [#31](https://github.com/paulhampson/smart-coaster-fw/issues/31) |
+| **Related** | Verification plan, tests CLI and WEB. Dependency review of [playwright-core](../dependency-review/playwright-core.md). Follows [DR-0011](DR-0011-testable-download-loop.md). Bugs [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10), [#24](https://github.com/paulhampson/smart-coaster-fw/issues/24), [#31](https://github.com/paulhampson/smart-coaster-fw/issues/31), [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50), [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51) and [#52](https://github.com/paulhampson/smart-coaster-fw/issues/52) |
 
 ## Context
 
@@ -19,9 +19,9 @@ A trial of this change ran both tools through whole transfers. It found:
 | Found in the trial | What this change does |
 |---|---|
 | If the computer lists no serial ports, the command-line tool ignores `--port`, sends nothing, and exits as if it had succeeded | Fixes it. A pseudo-terminal is never listed, so the tests depend on `--port` working |
-| The command-line tool never prints its "transfer completed" message | Not fixed |
-| Progress stops one chunk short of the total in both tools, such as 11/12, even after a complete transfer | Not fixed |
-| If the coaster is unplugged during an update, the web page cannot connect again until it is reloaded | Not fixed |
+| The command-line tool never prints its "transfer completed" message | Not fixed. [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50) |
+| Progress stops one chunk short of the total in both tools, such as 11/12, even after a complete transfer | Not fixed. [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51) |
+| If the coaster is unplugged during an update, the web page cannot connect again until it is reloaded | Not fixed. [#52](https://github.com/paulhampson/smart-coaster-fw/issues/52) |
 | A web page module built with an old `wasm-opt` does not start. The published page is not affected | Adds a note to AGENTS.md. The new tests would catch it |
 
 What limits the choice: no coaster is available, and the simulated bootloader must use the real download loop, so that it
@@ -139,8 +139,8 @@ already do, so faults are put into the tools on purpose to check that the tests 
 | Unplugged part-way: the page says that the upload failed, old firmware starts | HOST-04 |
 | The page shows its own version and the latest firmware version | HOST-05 |
 
-- If the developer agrees to issues for the three faults that are not fixed, each gets a test marked as an expected
-  failure.
+- [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50), [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51) and
+  [#52](https://github.com/paulhampson/smart-coaster-fw/issues/52) each get a test marked as an expected failure.
 - **Not tested:** a real coaster, real USB, the browser's own Web Serial and its port chooser, other browsers, and the
   tool on Windows and macOS.
 
