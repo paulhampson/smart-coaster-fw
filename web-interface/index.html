@@ -79,6 +79,10 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             color: gray;
         }
 
+        #log:not(.show-debug) .debug {
+            display: none;
+        }
+
         footer {
             margin-top: 40px;
             padding-top: 20px;
@@ -121,6 +125,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
 </div>
 
 <h3>Log:</h3>
+<label><input type="checkbox" id="show-debug" autocomplete="off"/> Show debug messages</label>
 <div id="log"></div>
 
 <footer>
@@ -145,16 +150,34 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     const BUFFER_SIZE = 4096;
     const READ_TIMEOUT = 5000;
 
-    const log = (msg, level = 'info') => {
-        if (level === 'debug') {
-            return;
+    const logDiv = document.getElementById('log');
+
+    // At most once for each time the screen is drawn. Scrolling for every line makes a long log slow
+    let scrollPending = false;
+    const scrollLogToEnd = () => {
+        if (!scrollPending) {
+            scrollPending = true;
+            requestAnimationFrame(() => {
+                scrollPending = false;
+                logDiv.scrollTop = logDiv.scrollHeight;
+            });
         }
-        const logDiv = document.getElementById('log');
-        const timestamp = new Date().toLocaleTimeString('en-US', {hour12: false});
-        const className = level;
-        logDiv.innerHTML += `<span class="${className}">[${timestamp}] ${msg}</span><br>`;
-        logDiv.scrollTop = logDiv.scrollHeight;
     };
+
+    const log = (msg, level = 'info') => {
+        const timestamp = new Date().toLocaleTimeString('en-US', {hour12: false});
+        const line = document.createElement('div');
+        line.className = level;
+        line.textContent = `[${timestamp}] ${msg}`;
+        logDiv.append(line);
+        scrollLogToEnd();
+    };
+
+    // Debug messages are always in the log, but hidden until the box is ticked
+    document.getElementById('show-debug').addEventListener('change', (e) => {
+        logDiv.classList.toggle('show-debug', e.target.checked);
+        scrollLogToEnd();
+    });
 
     const setStatus = (msg) => {
         document.getElementById('status').textContent = `Status: ${msg}`;

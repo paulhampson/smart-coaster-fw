@@ -376,6 +376,7 @@ The page needs a browser with Web Serial, such as Chrome, Edge or Opera.
 | **Select Local Firmware File** | Loads a `.bin` file. The size is shown. |
 | **Connect and Upload to Device** | Asks the user to choose a serial port, then starts the upload at once |
 | **Disconnect** | Closes the connection. Available only while connected. |
+| **Show debug messages** | Shows or hides debug messages in the log, including earlier ones. Off when the page opens. |
 
 | Status | Meaning |
 |---|---|
@@ -391,6 +392,8 @@ The page needs a browser with Web Serial, such as Chrome, Edge or Opera.
 The log shows successes in green, information in blue and errors in red, each with a time. After an upload, it tells the
 user to wait while the coaster installs the firmware and starts. Choosing Connect with no firmware loaded only adds an
 error to the log. An upload stops with an error after 120 s.
+
+Debug messages are grey, and hidden unless **Show debug messages** is ticked. There are several for each chunk.
 
 ### 9.3 Command-line tool
 

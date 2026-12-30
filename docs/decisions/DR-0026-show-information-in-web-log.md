@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved. The [amendment](#amendment-a-tick-box-for-debug-messages) is Proposed |
+| **Status** | Approved, with an [amendment](#amendment-a-tick-box-for-debug-messages) |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | HOST-03. Its status does not change |
@@ -121,9 +121,9 @@ specification. Applied after approval.
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 
 Paul Hampson asked for this when approving the decision above: a tick box on the page to show debug messages if wanted. It
 replaces the "Add a switch to show more detail" row in the alternatives. The rest of the decision stays the same.

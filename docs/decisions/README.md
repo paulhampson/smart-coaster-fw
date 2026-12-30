@@ -31,9 +31,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0020](DR-0020-encoder-input-override.md) | Turn the encoder by overriding the chip's input, not by pulling its lines low | Approved |
 | [DR-0021](DR-0021-ui-designs-and-ui-specification.md) | Show UI designs in decision records, and make the UI specification a grounding document | Approved |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
-| [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Proposed |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
-| [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved. Amendment proposed |
 
 ## Status
 

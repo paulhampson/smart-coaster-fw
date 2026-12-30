@@ -103,6 +103,31 @@ check('HOST-03: the log says what to do after an upload', async (t) => {
     assert.doesNotMatch(await page.locator('#log').innerText(), /Sent \d+ bytes/);
 });
 
+check('HOST-03: shows debug messages when asked', async (t) => {
+    const {page} = await openPage(t);
+    const box = page.getByLabel('Show debug messages');
+    assert.equal(await box.count(), 1, 'there is no box to tick');
+    assert.equal(await box.isChecked(), false);
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await waitForLog(page, 'Device disconnected');
+
+    const debugLines = page.locator('#log .debug:visible');
+    assert.equal(await debugLines.count(), 0, 'shown without being asked');
+
+    await box.check();
+    // The messages of the upload that has already ended
+    assert.ok(await debugLines.filter({hasText: /Sent \d+ bytes/}).count() >= 12, 'earlier messages are missing');
+    await page.waitForFunction(() => {
+        const log = document.getElementById('log');
+        return log.scrollTop > 0 && log.scrollHeight - log.scrollTop - log.clientHeight < 2;
+    });
+
+    await box.uncheck();
+    assert.equal(await debugLines.count(), 0, 'still shown');
+    assert.match(await page.locator('#log').innerText(), /Please wait for device/);
+});
+
 /** Sends 3000 bytes, which is 12 chunks. Gives each count that the page showed, as [sent, total]. */
 async function shownProgress(t) {
     const {page} = await openPage(t);
