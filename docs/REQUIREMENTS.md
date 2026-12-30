@@ -90,8 +90,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Partial | `CORE/hmi/inputs.rs`. A press or release can be lost if the encoder moves within 4 ms of it. See [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58). A spike, or part of a step, counts as a whole encoder step. See [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59). |
 | SET-02 | Pressing the button on the monitoring screen shall open the settings menu. | Implemented | `monitoring/mod.rs` |
 | SET-03 | The settings menu shall group options under Drink Monitoring, Device & System, and About. | Implemented | `settings_menu/mod.rs` |
-| SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Partial | In Device & System, two clicks are needed before scrolling starts (TN), and scrolling up can stop on a section heading. See [menu library #1](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/1) and [#3](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/3). |
-| SET-05 | Opening the settings menu shall start at the first item. | Partial | TN: it returns to "Exit". |
+| SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Implemented | `settings_menu/mod.rs`, menu library |
+| SET-05 | Opening the settings menu shall start at the first item. | Implemented | `CORE/hmi/display.rs` |
 | SET-06 | The user shall be able to set display brightness to low, medium or high. | Implemented | `settings_menu/display_options.rs` |
 | SET-07 | The user shall be able to set the display timeout to 5, 10, 15, 30 or 60 minutes. | Partial | The value is saved, but it is wrong until restart. When unset, the menu shows 30 min but 15 min is used. See [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) and [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13). |
 | SET-08 | The user shall be able to set LED brightness to off, low, medium, high or max. | Implemented | `settings_menu/led_brightness_options.rs` |
@@ -182,7 +182,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-04 | LED, input, weighing and clock tasks shall run at higher priority than display, storage and monitoring tasks. | Implemented | `main.rs`. Single core; multicore is blocked by embassy issue 1634. |
 | SYS-05 | CI shall build the bootloader, application, command-line tool and web page for every push to `main` and every pull request. | Implemented | `.github/workflows/rust.yml` |
 | SYS-06 | A `v*` tag shall create a draft release, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
-| SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. A workaround is in place. |
+| SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. The library handles such menus, but has no builder. |
 | SYS-08 | Consumption calculations shall have automated tests, run in CI. | Implemented | `CORE/drink_monitor/calculations.rs`, tested in `smartcoaster-core/tests/drink_calculations.rs` |
 | SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
 | SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 5 |

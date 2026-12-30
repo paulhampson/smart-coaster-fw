@@ -222,8 +222,10 @@ below it.
   no undo.
 - **Sections** are centred headings. They cannot be selected and the highlight skips them.
 - **Scrolling:** the highlighted item is the second row, with the one before it above. The first item is an exception
-  when it is at the top.
-- **Back** opens the Settings menu with its first item highlighted.
+  when it is at the top. Near the end of a menu, the rows stay full and the highlight moves down instead.
+- **Opening** the menu from a monitoring screen highlights the first item of Settings (SET-05). After another screen,
+  such as Target, the item that opened it is still highlighted.
+- **Back** opens the Settings menu with the submenu that was open highlighted.
 - The menu stays open until the user chooses Exit.
 
 ## 7. Other screens

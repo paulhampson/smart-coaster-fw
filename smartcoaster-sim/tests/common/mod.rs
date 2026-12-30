@@ -101,7 +101,7 @@ const DEVICE_AND_SYSTEM: &[&str] = &[
 ];
 const HEADING: &str = "";
 
-/// Where the highlight is in the settings menu. The menu remembers it when the user leaves, but not over a restart.
+/// Where the highlight is in the settings menu.
 pub struct Menu {
     items: &'static [&'static str],
     highlighted: usize,
@@ -126,15 +126,13 @@ impl Menu {
     #[track_caller]
     pub fn turn(&mut self, coaster: &mut Coaster, steps: i32) {
         let count = self.items.len();
+        let step = if steps > 0 { 1 } else { count - 1 };
         for _ in 0..steps.abs() {
-            if steps > 0 {
-                self.highlighted = (self.highlighted + 1) % count;
-                if self.highlighted() == HEADING {
-                    self.highlighted += 1;
+            loop {
+                self.highlighted = (self.highlighted + step) % count;
+                if self.highlighted() != HEADING {
+                    break;
                 }
-            } else {
-                // Turning back can stop on a heading (issue #37)
-                self.highlighted = (self.highlighted + count - 1) % count;
             }
         }
         coaster.turn(steps);
@@ -143,16 +141,17 @@ impl Menu {
     /// Presses the button on the highlighted item.
     #[track_caller]
     pub fn click(&mut self, coaster: &mut Coaster) {
-        let items = match self.highlighted() {
-            "Drink Monitoring" => Some(DRINK_MONITORING),
-            "Device & System" => Some(DEVICE_AND_SYSTEM),
-            "Back" => Some(MAIN),
-            _ => None,
+        let (items, highlighted) = match self.highlighted() {
+            "Drink Monitoring" => (DRINK_MONITORING, "Target type"),
+            "Device & System" => (DEVICE_AND_SYSTEM, "LED Brightness"),
+            "Back" if self.items == DRINK_MONITORING => (MAIN, "Drink Monitoring"),
+            "Back" => (MAIN, "Device & System"),
+            // The menu opens at its first item again
+            "Exit" => (MAIN, "Drink Monitoring"),
+            other => (self.items, other),
         };
-        if let Some(items) = items {
-            self.items = items;
-            self.highlighted = 0;
-        }
+        self.items = items;
+        self.highlighted = items.iter().position(|item| *item == highlighted).unwrap();
         coaster.click();
     }
 

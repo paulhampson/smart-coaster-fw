@@ -234,7 +234,6 @@ async fn assert_press_changes_the_option(screens: &Screens) {
 
 #[test]
 #[req("SET-04")]
-#[should_panic(expected = "issue #37:")]
 fn the_first_item_of_a_menu_page_can_be_pressed() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         open_device_and_system(&screens).await;
@@ -244,7 +243,6 @@ fn the_first_item_of_a_menu_page_can_be_pressed() {
 
 #[test]
 #[req("SET-04")]
-#[should_panic(expected = "issue #37:")]
 fn an_item_can_be_pressed_after_turning_back() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         open_device_and_system(&screens).await;

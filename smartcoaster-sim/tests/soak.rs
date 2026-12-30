@@ -118,6 +118,12 @@ impl Soak {
         // Without this, a coaster that ignores all input would seem to be back from the settings at once
         let state = self.coaster.state();
         assert_eq!(state, "Settings", "after {:?}", self.inputs);
+        // The menu always opens at its first item, so half of the visits start further in
+        if self.random.below(2) == 0 {
+            let page = ["Drink Monitoring", "Device & System"][self.random.below(2) as usize];
+            self.inputs.push(format!("open {page}"));
+            self.menu.select(&mut self.coaster, page);
+        }
         for _ in 0..self.random.below(20) {
             if self.unread() > 0.0 {
                 break;
@@ -183,6 +189,10 @@ impl Soak {
     }
 
     fn run(mut self) -> BTreeSet<String> {
+        // The menu takes a little memory the first time that a submenu opens, and keeps it
+        self.menu
+            .open(&mut self.coaster, "Drink Monitoring", "Back");
+        self.menu.leave(&mut self.coaster);
         let heap_used = self.coaster.value("mem", "heap-used");
         while self.seconds < DAYS * DAY {
             match self.random.below(10) {

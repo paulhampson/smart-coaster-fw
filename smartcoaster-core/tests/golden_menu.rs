@@ -17,7 +17,7 @@
 mod common;
 
 use common::MemorySettings;
-use common::golden::Golden;
+use common::golden::{Golden, pixels};
 use common::screens::{BUILD_INFO, Screens, with_screens};
 use smartcoaster_core::application::application_state::ApplicationState;
 use smartcoaster_test_macros::req;
@@ -63,8 +63,8 @@ fn menu_screens_match_their_references() {
         ];
         add_page(&mut golden, &screens, "drink", &drink_monitoring).await;
 
-        // Back, then to the second item, and in. One more turn, because the page opens on a heading (issue #37)
-        screens.input(".+.+").await;
+        // Back, then to the second item, and in
+        screens.input(".+.").await;
         // The options start from the ones used when nothing is stored
         let device_and_system: [(&str, &[&str]); 8] = [
             ("led-brightness", &["medium", "high", "max", "off", "low"]),
@@ -79,4 +79,89 @@ fn menu_screens_match_their_references() {
         add_page(&mut golden, &screens, "device", &device_and_system).await;
     });
     golden.check();
+}
+
+/// Opens the settings from the monitoring screen, as a press there does.
+async fn open(screens: &Screens) {
+    screens.state(ApplicationState::Monitoring).await;
+    screens.state(ApplicationState::Settings).await;
+}
+
+#[test]
+#[req("SET-05")]
+fn the_menu_opens_at_the_first_item() {
+    with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
+        open(&screens).await;
+        let first_item = pixels(&screens.frame().await);
+        // Exit, and an item of another page
+        for inputs in ["+++.", "+.+"] {
+            screens.input(inputs).await;
+            assert!(pixels(&screens.frame().await) != first_item);
+            open(&screens).await;
+            let opened = pixels(&screens.frame().await);
+            assert!(
+                opened == first_item,
+                "not at the first item, after {inputs}"
+            );
+        }
+    });
+}
+
+#[test]
+#[req("SET-04")]
+fn the_highlight_stays_where_it_was_after_another_screen() {
+    with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
+        open(&screens).await;
+        // Heap Status
+        screens.input("+.--").await;
+        let before = pixels(&screens.frame().await);
+        screens.input(".").await;
+        screens.state(ApplicationState::HeapStatus).await;
+        screens.state(ApplicationState::Settings).await;
+        assert!(pixels(&screens.frame().await) == before);
+    });
+}
+
+#[test]
+#[req("SET-04")]
+fn back_highlights_the_page_that_was_open() {
+    with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
+        open(&screens).await;
+        screens.input("+").await;
+        let before = pixels(&screens.frame().await);
+        // In, round to Back, and out
+        screens.input(".-.").await;
+        assert!(pixels(&screens.frame().await) == before);
+    });
+}
+
+/// The items of Device & System. The three headings are not among them.
+const DEVICE_AND_SYSTEM_ITEMS: usize = 8;
+
+#[test]
+#[req("SET-04")]
+fn every_turn_moves_the_highlight() {
+    with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
+        open(&screens).await;
+        screens.input("+.").await;
+        let first_item = pixels(&screens.frame().await);
+        let mut down = vec![first_item.clone()];
+        for _ in 1..DEVICE_AND_SYSTEM_ITEMS {
+            screens.input("+").await;
+            let screen = pixels(&screens.frame().await);
+            assert!(!down.contains(&screen), "turn {} does nothing", down.len());
+            down.push(screen);
+        }
+        screens.input("+").await;
+        let round = pixels(&screens.frame().await);
+        assert!(
+            round == first_item,
+            "the last item does not lead to the first"
+        );
+        for (index, screen) in down.iter().enumerate().rev() {
+            screens.input("-").await;
+            let up = pixels(&screens.frame().await);
+            assert!(up == *screen, "turning back does not stop at item {index}");
+        }
+    });
 }
