@@ -37,6 +37,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
 | [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Approved |
 | [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) | Pass on drink updates in every application state | Approved |
+| [DR-0029](DR-0029-debounce-each-input-line.md) | Debounce each input line separately, and count only whole encoder steps | Proposed |
 | [DR-0030](DR-0030-start-without-the-display.md) | Free the display's data line at start-up, and limit how long a display write can take | Approved |
 | [DR-0031](DR-0031-display-timeout-while-monitoring.md) | Let the display time out while monitoring | Approved |
 | [DR-0032](DR-0032-wrap-message-text-correctly.md) | Wrap message text without losing characters, and centre it exactly | Approved |
