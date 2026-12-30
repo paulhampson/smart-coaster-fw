@@ -61,12 +61,19 @@ impl Commands {
     /// Sends a command, and gives the data lines of its reply.
     pub fn send(&mut self, command: &str) -> Result<Vec<String>, Failure> {
         self.sequence += 1;
-        let request = format_request(self.sequence, command);
         let started = Instant::now();
+        let mut damaged = false;
         while started.elapsed() < TIME_LIMIT {
-            self.write(&request)?;
-            if let Some(result) = self.reply()? {
-                return result;
+            self.write(&format_request(self.sequence, command))?;
+            let mut data = Vec::new();
+            if let Some(result) = self.reply(&mut data, &mut damaged)? {
+                return result.map(|()| data);
+            }
+            // The rest of this reply may still come, and must not be taken for the reply to the next request. Only
+            // commands that change nothing give data, so one can be carried out again under a new number
+            if !data.is_empty() {
+                self.sequence += 1;
+                damaged = false;
             }
             // Sent twice, it could restart the coaster twice
             if command == "reset" {
@@ -82,21 +89,28 @@ impl Commands {
         sent.map_err(|_| Failure::Closed)
     }
 
-    /// Reads until the final line of the reply. Gives nothing if it does not come in time or part of it was lost.
-    fn reply(&mut self) -> Result<Option<Result<Vec<String>, Failure>>, Failure> {
-        let mut data = Vec::new();
+    /// Reads until the final line of the reply, and adds its data lines to `data`. Gives nothing if the final line does
+    /// not come in time, or if a line was damaged. `damaged` stays true until the final line, which can come after the
+    /// request is sent again.
+    fn reply(
+        &mut self,
+        data: &mut Vec<String>,
+        damaged: &mut bool,
+    ) -> Result<Option<Result<(), Failure>>, Failure> {
         let mut last_received = Instant::now();
-        let mut damaged = false;
         while last_received.elapsed() < SEND_AGAIN {
             let Some(line) = self.line()? else { continue };
             last_received = Instant::now();
             match parse_reply(&line) {
-                None => damaged = true,
+                None => *damaged = true,
                 // The rest of an earlier reply, to a request that was sent twice
                 Some((sequence, _)) if sequence != self.sequence => {}
                 Some((_, Reply::Data(line))) => data.push(line.into()),
-                Some(_) if damaged => return Ok(None),
-                Some((_, Reply::Done)) => return Ok(Some(Ok(data))),
+                Some(_) if *damaged => {
+                    *damaged = false;
+                    return Ok(None);
+                }
+                Some((_, Reply::Done)) => return Ok(Some(Ok(()))),
                 Some((_, Reply::Failed(reason))) => {
                     return Ok(Some(Err(Failure::Refused(reason.into()))));
                 }

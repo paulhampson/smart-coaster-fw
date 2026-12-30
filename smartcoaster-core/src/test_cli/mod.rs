@@ -20,7 +20,9 @@ mod inject;
 mod protocol;
 mod status;
 
-pub use commands::{Channels, CommandInterface, Hardware, LastRequest, Line, Memory};
+pub use commands::{
+    Channels, CommandInterface, Hardware, LastRequest, Line, Memory, layout_number,
+};
 pub use inject::{TestClock, TestGauge, WeightControl};
 pub use protocol::{Connection, MAX_REPLY, MAX_REQUEST, Reply, format_request, parse_reply};
 pub use status::{Observer, Status};

@@ -17,7 +17,8 @@
 mod common;
 
 use common::{EMPTY, LOADED, Menu, assert_near, calibrated_coaster, load, new_coaster, number};
-use smartcoaster_core::test_cli::{MAX_REQUEST, Reply, format_request, parse_reply};
+use smartcoaster_core::storage::settings::SettingValue;
+use smartcoaster_core::test_cli::{MAX_REQUEST, Reply, format_request, layout_number, parse_reply};
 use smartcoaster_sim::Coaster;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -193,6 +194,17 @@ fn weight_commands_replace_the_readings() {
 }
 
 #[test]
+fn weight_set_refuses_what_is_not_a_number() {
+    let mut coaster = calibrated_coaster("weight-nan");
+    open_test_mode(&mut coaster);
+    load(&mut coaster, 250.0);
+    for grams in ["nan", "NaN", "inf", "-inf", "1e39"] {
+        refused(&mut coaster, &format!("weight set {grams}"), "bad-argument");
+    }
+    assert_near("the weight", weight(&mut coaster), 250.0, 0.5);
+}
+
+#[test]
 fn weight_set_needs_a_calibration() {
     let mut coaster = new_coaster("weight-uncalibrated");
     refused(&mut coaster, "weight set 100", "not-calibrated");
@@ -249,6 +261,40 @@ fn every_setting_can_be_read_and_written() {
     refused(&mut coaster, "setting set colour 1", "bad-argument");
     refused(&mut coaster, "setting set layout 256", "bad-argument");
     refused(&mut coaster, "setting set target-time noon", "bad-argument");
+}
+
+#[test]
+fn settings_that_the_firmware_cannot_use_are_refused() {
+    let mut coaster = calibrated_coaster("setting-refused");
+    let cases = [
+        ("tare", &["NaN", "inf", "-inf", "1e39"][..]),
+        ("gradient", &["nan", "infinity"]),
+        ("layout", &["5", "255"]),
+        ("target-type", &["2", "255"]),
+        ("noise-bits", &["25", "255"]),
+    ];
+    for (name, values) in cases {
+        let before = coaster.get(&format!("setting get {name}"));
+        for value in values {
+            let command = format!("setting set {name} {value}");
+            refused(&mut coaster, &command, "bad-argument");
+        }
+        coaster.restart();
+        coaster.advance(1.0);
+        assert_eq!(coaster.get(&format!("setting get {name}")), before);
+    }
+    // The largest that are allowed
+    for (name, value) in [("layout", 4), ("target-type", 1), ("noise-bits", 24)] {
+        coaster.send(&format!("setting set {name} {value}"));
+    }
+}
+
+/// An older coaster could have such a value in its flash, although the commands refuse to put it there.
+#[test]
+fn a_stored_layout_that_does_not_exist_is_reported_as_it_is() {
+    assert_eq!(layout_number(Some(SettingValue::SmallUInt(255))), 256);
+    assert_eq!(layout_number(Some(SettingValue::SmallUInt(4))), 5);
+    assert_eq!(layout_number(None), 1);
 }
 
 #[test]

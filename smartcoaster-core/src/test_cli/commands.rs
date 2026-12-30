@@ -23,6 +23,7 @@ use crate::drink_monitor::log_data::DrinkMonitorLogData;
 use crate::drink_monitor::messaging::{DrinkMonitorChannel, MonitoringStateSubstates};
 use crate::hmi::display_recorder::DisplayMirror;
 use crate::hmi::messaging::{HmiChannel, UiActionChannel};
+use crate::hmi::screens::monitoring::MAX_SCREENS;
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::settings_screens::about::BuildInfo;
 use crate::rtc::accessor::{RtcAccessor, set_date_time};
@@ -54,6 +55,9 @@ const TIME_LIMIT: Duration = Duration::from_secs(3);
 
 /// Largest reading of the 24-bit converter
 const MAX_COUNTS: f32 = 8_388_607.0;
+
+/// The converter has no more bits than this to discard
+const MAX_NOISE_BITS: u8 = 24;
 
 const BAD_ARGUMENT: &str = "bad-argument";
 const TOO_LONG: &str = "too-long";
@@ -374,13 +378,10 @@ where
             MonitoringStateSubstates::VesselRemoved => ("VesselRemoved", None),
             MonitoringStateSubstates::VesselPlaced => ("VesselPlaced", None),
         };
-        let layout = match self
-            .setting(SettingsAccessorId::MonitoringDisplayIndex)
-            .await
-        {
-            Some(SettingValue::SmallUInt(layout)) => layout + 1,
-            _ => 1,
-        };
+        let layout = layout_number(
+            self.setting(SettingsAccessorId::MonitoringDisplayIndex)
+                .await,
+        );
         let line = format_args!("state={state} substate={substate} layout={layout}");
         replies.data(line).await;
         let (total, last_hour, day) = (status.total, status.last_hour, status.day_rate);
@@ -474,8 +475,13 @@ where
         else {
             return Err(NOT_CALIBRATED);
         };
-        let counts = F32Ext::round(grams / gradient + tare) * (1u32 << noise_bits.min(24)) as f32;
-        if !counts.is_finite() || counts.abs() > MAX_COUNTS {
+        let reading = grams / gradient + tare;
+        // Rounding would turn a value that is not a number into 0
+        if !reading.is_finite() {
+            return Err(BAD_ARGUMENT);
+        }
+        let counts = F32Ext::round(reading) * (1u32 << noise_bits.min(MAX_NOISE_BITS)) as f32;
+        if counts.abs() > MAX_COUNTS {
             return Err(BAD_ARGUMENT);
         }
         self.set_counts(Some(counts as i32))
@@ -607,6 +613,14 @@ where
     }
 }
 
+/// The number of a monitoring screen, from 1, as `status` gives it.
+pub fn layout_number(stored: Option<SettingValue>) -> u16 {
+    match stored {
+        Some(SettingValue::SmallUInt(layout)) => u16::from(layout) + 1,
+        _ => 1,
+    }
+}
+
 /// The name of a state without what is in it, and the message of an error screen.
 fn name_and_message(state: &ApplicationState) -> (String<32>, Option<&'static str>) {
     let mut name = String::<64>::new();
@@ -624,12 +638,13 @@ fn setting_id(name: &str) -> Result<SettingsAccessorId, &'static str> {
     setting.map(|(_, id)| *id).ok_or(BAD_ARGUMENT)
 }
 
-/// Reads a value of the type that the firmware stores for the setting.
+/// Reads a value of the type that the firmware stores for the setting. Gives nothing for one that the firmware cannot use.
 fn setting_value(id: SettingsAccessorId, text: &str) -> Option<SettingValue> {
     use SettingsAccessorId as Id;
     match id {
         Id::WeighingSystemTareOffset | Id::WeighingSystemCalibrationGradient => {
-            text.parse().ok().map(SettingValue::Float)
+            let value = text.parse().ok().filter(|value: &f32| value.is_finite());
+            value.map(SettingValue::Float)
         }
         Id::MonitoringTargetDaily | Id::MonitoringTargetHourly => {
             text.parse().ok().map(SettingValue::UInt)
@@ -640,6 +655,15 @@ fn setting_value(id: SettingsAccessorId, text: &str) -> Option<SettingValue> {
         | Id::WeighingSystemBitsToDiscard
         | Id::MonitoringTargetType
         | Id::DisplayTimeoutMinutes
-        | Id::MonitoringDisplayIndex => text.parse().ok().map(SettingValue::SmallUInt),
+        | Id::MonitoringDisplayIndex => {
+            let largest = match id {
+                Id::WeighingSystemBitsToDiscard => MAX_NOISE_BITS,
+                Id::MonitoringTargetType => MonitoringTargetPeriodOptions::Hourly.into(),
+                Id::MonitoringDisplayIndex => MAX_SCREENS - 1,
+                _ => u8::MAX,
+            };
+            let value = text.parse().ok().filter(|value| *value <= largest);
+            value.map(SettingValue::SmallUInt)
+        }
     }
 }

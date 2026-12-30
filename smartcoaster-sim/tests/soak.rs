@@ -19,7 +19,7 @@
 
 mod common;
 
-use common::{EMPTY, Menu, calibrated_coaster, number};
+use common::{EMPTY, Menu, calibrated_coaster, load, number};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
@@ -58,7 +58,8 @@ struct Soak {
 impl Soak {
     fn new(number: u64) -> Self {
         let mut coaster = calibrated_coaster(&format!("soak-{number}"));
-        coaster.advance(10.0);
+        // `notices_a_vessel` starts by taking one away
+        load(&mut coaster, 540.0);
         Self {
             coaster,
             random: Random(number * 7919 + 1),
@@ -158,14 +159,16 @@ impl Soak {
         panic!("no way back from {}", self.coaster.state());
     }
 
-    /// Whether the coaster notices that something is put on it. It may take a second try, because the drink monitor may
-    /// still be busy with the event before.
+    /// Whether the coaster notices that its vessel is taken away, and then that one is put back. `status` gives the last
+    /// that the application said, so a coaster that has stopped would still say that a vessel is there. It may take a
+    /// second try, because the drink monitor may still be busy with the event before.
     fn notices_a_vessel(&mut self) -> bool {
         (0..2).any(|_| {
             self.coaster.send(&format!("weight raw {EMPTY}"));
             self.advance(5.0);
+            let removed = self.coaster.value("status", "substate") == "VesselRemoved";
             self.weigh(540);
-            self.coaster.value("status", "substate") == "VesselPlaced"
+            removed && self.coaster.value("status", "substate") == "VesselPlaced"
         })
     }
 
