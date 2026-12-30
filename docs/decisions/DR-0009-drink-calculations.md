@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SYS-08 becomes Implemented. WGH-03 and WGH-05 become Partial, because of two faults found |
-| **Related** | Verification plan, change T4 and tests UT-CALC, UT-WGH, UT-SET, UT-LOG. Follows [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0008](DR-0008-hardware-traits.md). [Review of proptest](../dependency-review/proptest.md). Issues [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9), [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12), [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13), [#17](https://github.com/paulhampson/smart-coaster-fw/issues/17), [#33](https://github.com/paulhampson/smart-coaster-fw/issues/33), and four new ones. OI-0001 |
+| **Related** | Verification plan, change T4 and tests UT-CALC, UT-WGH, UT-SET, UT-LOG. Follows [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0008](DR-0008-hardware-traits.md). [Review of proptest](../dependency-review/proptest.md). Issues [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9), [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12), [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13), [#17](https://github.com/paulhampson/smart-coaster-fw/issues/17), [#33](https://github.com/paulhampson/smart-coaster-fw/issues/33), and four new ones: [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40), [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41), [#42](https://github.com/paulhampson/smart-coaster-fw/issues/42), [#43](https://github.com/paulhampson/smart-coaster-fw/issues/43). OI-0001 |
 
 ## Context
 
@@ -58,15 +58,15 @@ verification plan says.
 | #17 | With no target time stored, the whole target is not due at 10:00 |
 | #33 | A damaged log record gives an error. Two tests are marked already. This adds the one way a log record can reach the bug |
 
-**3. New faults.** Four were found while preparing this. **Approving this record includes creating a GitHub issue for
-each.** They are not fixed here.
+**3. New faults.** Four were found while preparing this. **Approving this record included creating a GitHub issue
+for each.** They are not fixed here.
 
 | | Fault | Evidence | Marked test |
 |---|---|---|---|
-| A | Calibrating with no mass on the coaster is reported as done, and stores an infinite value. Every weight is then invalid until the scale is calibrated again | Run on a computer | Yes |
-| B | If readings have almost no noise, such as from a scale that is stuck at one value, the number of bits to discard goes below zero. The released firmware stores a number such as 192, and then reads 0 g. **Calibrating again does not repair it**, because the number is never allowed to go down | Run on a computer, with and without overflow checks | Yes |
-| C | A stored target type other than 0 or 1 stops the coaster each time it starts. No way to reach this in normal use is known | Reading the code. The test will confirm it | Yes |
-| D | A damaged history entry can stop the coaster, or stop drink monitoring without a message. No way to reach this in normal use is known, because stored items have a CRC | Reading the code | No. It belongs with the storage component tests (CT-STO) |
+| [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40) | Calibrating with no mass on the coaster is reported as done, and stores an infinite value. Every weight is then invalid until the scale is calibrated again | Run on a computer | Yes |
+| [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41) | If readings have almost no noise, such as from a scale that is stuck at one value, the number of bits to discard goes below zero. The released firmware stores a number such as 192, and then reads 0 g. **Calibrating again does not repair it**, because the number is never allowed to go down | Run on a computer, with and without overflow checks | Yes |
+| [#42](https://github.com/paulhampson/smart-coaster-fw/issues/42) | A stored target type other than 0 or 1 stops the coaster each time it starts. No way to reach this in normal use is known | Run on a computer | Yes |
+| [#43](https://github.com/paulhampson/smart-coaster-fw/issues/43) | A damaged history entry can stop the coaster, or stop drink monitoring without a message. No way to reach this in normal use is known, because stored items have a CRC | Reading the code | No. It belongs with the storage component tests (CT-STO) |
 
 **4. Dependency.** `smartcoaster-core` gains `proptest` as a development dependency, at the version and features already
 reviewed and in use. `Cargo.lock` gains no package. The firmware does not use it. The "Used by" line of its review gains
@@ -99,7 +99,7 @@ reviewed and in use. `Cargo.lock` gains no package. The firmware does not use it
 
 - SYS-08 is met: CI checks the calculations on every pull request.
 - Midnight, hourly mode and missing settings gain their first tests.
-- Faults A and B, which a user could meet, are recorded.
+- Faults #40 and #41, which a user could meet, are recorded.
 
 ## Risks
 
@@ -131,7 +131,7 @@ They run in the existing `unit and component` job, so CI does not change. Also c
 
 ## Changes to grounding documents
 
-Applied after approval, with the new issue numbers in place of `#A` and `#B`. The plan speaks of a "documented default"
+Applied after approval. The plan speaks of a "documented default"
 for each setting, but none was written down, so the architecture document gains today's defaults.
 
 ```diff
@@ -178,10 +178,10 @@ diff --git a/docs/REQUIREMENTS.md b/docs/REQUIREMENTS.md
 @@ -23,5 +23,5 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  | WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
 -| WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `CORE/weight/weight.rs` |
-+| WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Partial | `CORE/weight/weight.rs`. Readings with almost no noise give a wrong number of bits. See [#B](https://github.com/paulhampson/smart-coaster-fw/issues/B). |
++| WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Partial | `CORE/weight/weight.rs`. Readings with almost no noise give a wrong number of bits. See [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41). |
  | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
 -| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Implemented | `application_manager.rs`, `drink_monitoring.rs` |
-+| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#A](https://github.com/paulhampson/smart-coaster-fw/issues/A). |
++| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40). |
  | WGH-06 | The device shall recover from a scale error without a restart. | Planned | `TODO - error recovery?` in `drink_monitoring.rs`. Today the user must restart the device. |
 @@ -185,3 +185,3 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  | SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. A workaround is in place. |
