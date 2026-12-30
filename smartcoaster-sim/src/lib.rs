@@ -140,6 +140,8 @@ pub struct Coaster {
     process: Child,
     folder: PathBuf,
     pub commands: Commands,
+    /// How fast `turn` turns the encoder, in steps per second.
+    pub turn_speed: u32,
 }
 
 impl Coaster {
@@ -159,6 +161,7 @@ impl Coaster {
             process,
             folder: folder.into(),
             commands,
+            turn_speed: 10,
         }
     }
 
@@ -223,7 +226,8 @@ impl Coaster {
     /// Turns the encoder. Negative is anticlockwise.
     #[track_caller]
     pub fn turn(&mut self, steps: i32) {
-        self.send(&format!("enc {steps}"));
+        let speed = self.turn_speed;
+        self.send(&format!("enc {steps} {speed}"));
     }
 
     /// Lets this many seconds pass.

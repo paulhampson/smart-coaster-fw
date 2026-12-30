@@ -34,6 +34,7 @@ use crate::hmi::screens::monitoring::monitoring_screen_debug::MonitoringScreenDe
 use crate::hmi::screens::monitoring::top_status_bar::TopStatusBar;
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use crate::logging::{Debug2Format, debug};
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use chrono::NaiveDateTime;
 use embedded_graphics::Drawable;
@@ -96,6 +97,8 @@ pub struct MonitoringScreen<'a, SA> {
     state: MonitoringStateSubstates,
 
     active_screen_index: u8,
+    /// The settings store has not accepted the layout yet
+    is_layout_unsaved: bool,
     datetime: NaiveDateTime,
     settings: &'a SA,
 }
@@ -128,8 +131,26 @@ where
             },
             state: MonitoringStateSubstates::WaitingForActivity,
             active_screen_index,
+            is_layout_unsaved: false,
             datetime: NaiveDateTime::default(),
             settings,
+        }
+    }
+
+    /// Saves the layout if it has changed. The settings store refuses it while its queue is full, so call this often: it
+    /// tries again until the layout is accepted.
+    pub async fn save_layout(&mut self) {
+        if !self.is_layout_unsaved {
+            return;
+        }
+        let layout = SettingValue::SmallUInt(self.active_screen_index);
+        match self
+            .settings
+            .save_setting(SettingsAccessorId::MonitoringDisplayIndex, layout)
+            .await
+        {
+            Ok(()) => self.is_layout_unsaved = false,
+            Err(e) => debug!("Monitoring layout not saved yet: {:?}", Debug2Format(&e)),
         }
     }
 
@@ -187,13 +208,7 @@ where
                     if self.active_screen_index >= MAX_SCREENS {
                         self.active_screen_index = 0;
                     }
-                    self.settings
-                        .save_setting(
-                            SettingsAccessorId::MonitoringDisplayIndex,
-                            SettingValue::SmallUInt(self.active_screen_index),
-                        )
-                        .await
-                        .unwrap();
+                    self.is_layout_unsaved = true;
                 }
             }
             UiInput::EncoderCounterClockwise => {
@@ -204,13 +219,7 @@ where
                     if self.active_screen_index >= MAX_SCREENS {
                         self.active_screen_index = MAX_SCREENS - 1;
                     }
-                    self.settings
-                        .save_setting(
-                            SettingsAccessorId::MonitoringDisplayIndex,
-                            SettingValue::SmallUInt(self.active_screen_index),
-                        )
-                        .await
-                        .unwrap();
+                    self.is_layout_unsaved = true;
                 }
             }
             UiInput::ButtonPress => ui_action_publisher
