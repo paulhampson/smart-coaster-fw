@@ -49,7 +49,7 @@ use smartcoaster_core::storage::storage_manager::{
     StorageManagerSequentialStorage, StoredLogConfig,
 };
 use smartcoaster_core::test_cli::{
-    Channels, CommandInterface, Connection, Hardware, LastRequest, Line, Memory, Observer,
+    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, Memory, Observer,
     TestClock, TestGauge, WeightControl,
 };
 use smartcoaster_core::weight::messaging::{
@@ -107,16 +107,26 @@ struct Simulated {
     resetting: Rc<Cell<bool>>,
 }
 
+impl Simulated {
+    fn pin(&self, line: Line) -> &Pin {
+        match line {
+            Line::EncoderClk => &self.clk,
+            Line::EncoderDt => &self.dt,
+            Line::Button => &self.button,
+        }
+    }
+}
+
 impl Hardware for Simulated {
     const BUILD: &str = "simulated";
     const PCB: &str = "none";
 
-    fn pull_low(&mut self, line: Line, low: bool) {
-        match line {
-            Line::EncoderClk => self.clk.pull_low(low),
-            Line::EncoderDt => self.dt.pull_low(low),
-            Line::Button => self.button.pull_low(low),
-        }
+    fn drive(&mut self, line: Line, to: Drive) {
+        self.pin(line).pull_low(to == Drive::Low);
+    }
+
+    fn is_low(&self, _line: Line) -> bool {
+        false
     }
 
     fn leds(&self) -> [RGB8; LED_COUNT] {
@@ -128,7 +138,7 @@ impl Hardware for Simulated {
             heap_used: heap::HEAP.used(),
             heap_peak: heap::peak(),
             heap_size: heap::size(),
-            stack_peak: None,
+            stack: None,
         }
     }
 
@@ -210,7 +220,7 @@ impl Coaster {
             build_info: &BUILD_INFO,
             clock: RtcAccessor::new().unwrap(),
             last: LastRequest::default(),
-            encoder_low: false,
+            encoder: None,
         };
         Self {
             scheduler,

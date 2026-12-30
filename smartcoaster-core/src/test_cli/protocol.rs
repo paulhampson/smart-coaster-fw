@@ -77,3 +77,31 @@ pub fn parse_reply(line: &str) -> Option<(u32, Reply<'_>)> {
     };
     Some((sequence.parse().ok()?, reply))
 }
+
+/// Puts the bytes that arrive together into requests.
+#[derive(Default)]
+pub struct RequestReader {
+    /// Has room for one more than a request may have, so that one that is too long is refused
+    line: heapless::Vec<u8, { MAX_REQUEST + 1 }>,
+    complete: bool,
+}
+
+impl RequestReader {
+    /// Takes the next byte. Gives the request if this was the last byte of one.
+    pub fn push(&mut self, byte: u8) -> Option<&str> {
+        if core::mem::take(&mut self.complete) {
+            self.line.clear();
+        }
+        if byte == b'\n' {
+            self.complete = true;
+            return core::str::from_utf8(&self.line).ok();
+        }
+        if self.line.push(byte).is_err()
+            && let Some(last) = self.line.last_mut()
+        {
+            // Not a space, which would be left off and make the request look short enough
+            *last = b'~';
+        }
+        None
+    }
+}

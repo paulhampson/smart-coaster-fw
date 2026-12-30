@@ -19,3 +19,7 @@ inherits = "release"
 debug = "line-tables-only"
 opt-level = 3
 lto = "off"
+
+# For the test image. The same as a release, but in its own folder, so that neither can be taken for the other
+[profile.test-image]
+inherits = "release"

@@ -17,12 +17,16 @@
 
 mod commands;
 mod inject;
+mod observe;
 mod protocol;
 mod status;
 
 pub use commands::{
-    Channels, CommandInterface, Hardware, LastRequest, Line, Memory, layout_number,
+    Channels, CommandInterface, Drive, Hardware, LastRequest, Line, Memory, StackUse, layout_number,
 };
 pub use inject::{TestClock, TestGauge, WeightControl};
-pub use protocol::{Connection, MAX_REPLY, MAX_REQUEST, Reply, format_request, parse_reply};
+pub use observe::{LedMirror, RecordedLeds, TaskWatch};
+pub use protocol::{
+    Connection, MAX_REPLY, MAX_REQUEST, Reply, RequestReader, format_request, parse_reply,
+};
 pub use status::{Observer, Status};

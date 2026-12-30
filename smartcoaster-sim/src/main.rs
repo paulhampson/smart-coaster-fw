@@ -26,7 +26,7 @@ mod scheduler;
 
 use coaster::Coaster;
 use serialport::{SerialPort, TTYPort};
-use smartcoaster_core::test_cli::Connection;
+use smartcoaster_core::test_cli::{Connection, RequestReader};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -72,7 +72,7 @@ fn main() {
     std::fs::rename(&new_link, &link).unwrap();
 
     let mut port = Port(port);
-    let mut line = Vec::new();
+    let mut requests = RequestReader::default();
     let mut buffer = [0; 256];
     while !coaster.resetting() {
         let length = match port.0.read(&mut buffer) {
@@ -81,13 +81,8 @@ fn main() {
             Err(e) => panic!("{e}"),
         };
         for byte in &buffer[..length] {
-            if *byte == b'\n' {
-                if let Ok(request) = std::str::from_utf8(&line) {
-                    coaster.handle(request, &mut port);
-                }
-                line.clear();
-            } else {
-                line.push(*byte);
+            if let Some(request) = requests.push(*byte) {
+                coaster.handle(request, &mut port);
             }
         }
     }
