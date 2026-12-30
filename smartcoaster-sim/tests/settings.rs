@@ -286,7 +286,7 @@ fn turn_after_target_type_changes(test: &str, changes: usize) {
     let before = coaster.screen();
     menu.turn(&mut coaster, 1);
     coaster.advance(0.5);
-    assert_ne!(coaster.screen(), before, "issue #7: input is ignored");
+    assert_ne!(coaster.screen(), before, "input is ignored");
 }
 
 #[test]
@@ -294,10 +294,34 @@ fn input_works_after_a_target_type_change() {
     turn_after_target_type_changes("set-type-once", 1);
 }
 
-/// Each change sends several messages to the monitoring screen, which does not read them while the settings are open.
-/// Once its channel is full, input is lost.
 #[test]
-#[should_panic(expected = "issue #7:")]
+#[req("MON-09")]
 fn input_works_after_three_target_type_changes() {
     turn_after_target_type_changes("set-type-often", 3);
+}
+
+/// Takes a drink of 150 g with the settings open, and spends this long there. Gives the monitoring screen after it.
+fn drink_with_settings_open(coaster: &mut Coaster, minutes: f64) -> Vec<u8> {
+    load(coaster, 500.0);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    coaster.advance(minutes * 60.0);
+    load(coaster, 0.0);
+    load(coaster, 350.0);
+    // To Exit
+    coaster.turn(3);
+    coaster.click();
+    coaster.advance(1.0);
+    coaster.screen()
+}
+
+#[test]
+#[req("MON-09")]
+fn a_drink_with_the_settings_open_is_shown_afterwards() {
+    let mut coaster = calibrated_coaster("set-drink");
+    let screen = drink_with_settings_open(&mut coaster, 10.0);
+    let status = coaster.values("status");
+    assert_eq!(status["state"], "Monitoring");
+    assert_near("the total", number(&status["total"]), 150.0, 1.0);
+    assert_near("the last hour", number(&status["last-hour"]), 150.0, 1.0);
 }

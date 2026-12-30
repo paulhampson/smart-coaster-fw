@@ -406,6 +406,10 @@ There are two ways to publish, and the difference matters:
 State changes, calibration steps and drink monitor updates use `publish`. Input, weights, settings changes and
 most other data use `publish_immediate`.
 
+The drink monitor therefore stops if a subscriber does not read its updates. The application manager reads them in every
+state, next to the state functions in section 7.2, and passes them on with `publish_immediate`. It must not wait for
+room in `APP_CHANNEL`, because the drink monitor may be the subscriber that has to make the room.
+
 ### 5.3 Shared stores
 
 ```mermaid
@@ -604,8 +608,9 @@ sequenceDiagram
 
 If `APP_CHANNEL` is full, the application manager discards the input rather than waiting.
 
-`DisplayManager` keeps one object for each screen and sends input to the one for the current state. It redraws
-after each message or tick, at most once every 33 ms, and turns the display off when the timeout expires.
+`DisplayManager` keeps one object for each screen and sends input to the one for the current state. Drink monitor updates
+always go to the monitoring screen, so that it is up to date when the user returns to it. The display is redrawn after
+each message or tick, at most once every 33 ms, and turned off when the timeout expires.
 
 ### 7.4 Weighing
 

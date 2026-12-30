@@ -40,7 +40,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
 | MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |
-| MON-09 | Monitoring shall continue while the user is in the settings menu. | Partial | Monitoring stalls after about 2-3 minutes outside the monitoring screen. See [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). |
+| MON-09 | Monitoring shall continue while the user is in the settings menu. | Implemented | `CORE/application/application_manager.rs` |
 | MON-10 | The user shall be able to add or subtract consumption manually. | Planned | TN: Monitoring functionality |
 | MON-11 | When a drink exceeds a large-consumption threshold, the device shall ask whether the vessel was changed. | Planned | TN: Application logic. Whether to use a fixed threshold or learned history is undecided. |
 | MON-12 | The large-consumption threshold shall be settable. | Planned | TN: Settings menu |

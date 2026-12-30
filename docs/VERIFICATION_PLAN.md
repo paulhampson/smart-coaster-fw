@@ -193,10 +193,10 @@ extra command, `sim advance <seconds>`, moves its clock.
 | ID | Scenario |
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
-| SIM-SET | Change every setting through the menu, restart, and check each is kept and used |
+| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings open |
 | SIM-CAL | Calibrate through the screens, then check a known mass |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
-| SIM-SOAK | At least 30 simulated days of random but repeatable input, shared between four coasters that run side by side; no panic, no stall, no heap growth |
+| SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
 
 **Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
@@ -612,7 +612,7 @@ the pull request that builds it.
 | MON-06 | UT-CALC | HT-05 |
 | MON-07 | UT-CALC, CT-MON | HT-05 |
 | MON-08 | CT-MON, CT-STO | HT-05 |
-| MON-09 | CT-MON, CT-APP | HT-13 |
+| MON-09 | CT-MON, CT-APP, SIM-SET | HT-13 |
 
 **Targets**
 

@@ -14,12 +14,11 @@
 
 //! SIM-SOAK: weeks of random use. The starting numbers are fixed, so each run is the same.
 //!
-//! Four coasters share the time, so that they can run side by side. Issue #7 stops a coaster that is used in some
-//! ways, so this test keeps away from those ways. OI-0013 lists them, to be removed with the bug.
+//! Four coasters share the time, so that they can run side by side.
 
 mod common;
 
-use common::{EMPTY, Menu, calibrated_coaster, load, number};
+use common::{EMPTY, LOADED, Menu, calibrated_coaster, load, number};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
@@ -111,12 +110,16 @@ impl Soak {
         assert_eq!(now, expected, "the layout after {:?}", self.inputs);
     }
 
-    /// Messages that the monitoring screen has not read. When there is no more room, input stops (issue #7).
-    fn unread(&mut self) -> f64 {
-        let lines = self.coaster.send("tasks");
-        let mut lines = lines.iter();
-        let waiting = lines.find_map(|line| line.strip_prefix("channel=drink-monitor waiting="));
-        number(waiting.unwrap())
+    /// Calibrates with the right mass, because a wrong one would make all later weights wrong.
+    fn calibrate(&mut self) {
+        assert_eq!(self.coaster.state(), "Calibration");
+        for counts in [EMPTY, LOADED] {
+            self.coaster.send(&format!("weight raw {counts}"));
+            self.advance(3.0);
+            self.coaster.click();
+            self.advance(5.0);
+        }
+        assert_eq!(self.coaster.state(), "Settings", "after {:?}", self.inputs);
     }
 
     /// Turns and presses at random in the settings, then goes back to monitoring.
@@ -133,16 +136,22 @@ impl Soak {
             self.menu.select(&mut self.coaster, page);
         }
         for _ in 0..self.random.below(20) {
-            if self.unread() > 0.0 {
-                break;
+            match self.random.below(20) {
+                // Monitoring carries on with the settings open
+                0 => self.drink_or_refill(),
+                1 => {
+                    let wait = self.random.below(1800);
+                    self.inputs.push(format!("wait {wait} s"));
+                    self.advance(wait as f64);
+                }
+                _ => {}
             }
             let state = self.coaster.state();
             let in_menu = state == "Settings";
             let steps = self.random.steps();
             self.coaster.turn_speed = self.random.speed();
             let press = self.random.below(3) == 0;
-            // Calibration sends many messages too (issue #7)
-            let press = press && !(in_menu && self.menu.highlighted() == "Calibration");
+            let calibrates = press && in_menu && self.menu.highlighted() == "Calibration";
             let input = if press {
                 "press"
             } else {
@@ -157,6 +166,10 @@ impl Soak {
             }
             self.states.insert(state);
             self.advance(0.3);
+            if calibrates {
+                self.states.insert(self.coaster.state());
+                self.calibrate();
+            }
         }
         self.go_back();
     }

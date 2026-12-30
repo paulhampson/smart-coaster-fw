@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | MON-09, from Partial to Implemented. DSP-10, whose status does not change |
 | **Related** | Issue [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). Closes open item OI-0013. Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) and [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) |
 
