@@ -6,7 +6,7 @@
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | *Name and date, once approved* |
 | **Requirements** | None. SYS-10 stays Planned. No status changes |
-| **Related** | Closes OI-0002 and OI-0010. New open item OI-0015. Verification plan, sections 4.2, 5, 6.1 and 6.2 |
+| **Related** | Closes OI-0002 and OI-0010. New open item OI-0015. Found [#67](https://github.com/paulhampson/smart-coaster-fw/issues/67). Verification plan, sections 4.2, 5, 6.1 and 6.2 |
 
 ## Context
 
@@ -38,7 +38,7 @@ found:
 - **Holding the button at start-up works**, with a data watchpoint. But the v2026.1.0 bootloader needed 4.56 s to enter
   update mode, in three tries, not the 2 s in BOOT-01. The button check redraws the screen each time that it reads the
   button, which probably takes the extra time. The current bootloader has the same steps and has not been measured. This
-  looks like a bug, and the developer is asked whether to report it as an issue.
+  is [#67](https://github.com/paulhampson/smart-coaster-fw/issues/67).
 
 **Why the encoder's values cannot work.** Each step changes both lines, from high to low or from low to high. The knob can
 therefore rest with both contacts closed.
@@ -98,7 +98,7 @@ No firmware, test or tool changes. This change is only to documents.
 | The encoder's own wiring is no longer tested by injected steps | Certain, minor | Section 10 already leaves the feel of the encoder to a manual check |
 | A test lets go after an odd number of steps, which adds a step | Possible, minor | The plan gives the rule. The test program can keep it in one place |
 | A knob that rests with both lines high behaves differently | Unlikely, minor | It was not seen, because the knob on this coaster rested low. The test reads the real levels first. The button, whose line rests high, was also worked by overriding its input |
-| RT-03 fails because of the long hold that the bootloader needs | Likely, moderate | That is what the test is for. The developer is asked whether to report the bug |
+| RT-03 fails because of the long hold that the bootloader needs | Likely, moderate | That is what the test is for. The bug is [#67](https://github.com/paulhampson/smart-coaster-fw/issues/67) |
 
 ## Verification
 
