@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Not yet* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-01 becomes Partial, because of two faults found. WGH-05 stays Partial, with two more faults noted |
-| **Related** | Verification plan, tests CT-WGH, CT-STO, CT-LED, CT-HMI and CT-RTC. Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md). Issues [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#16](https://github.com/paulhampson/smart-coaster-fw/issues/16), [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40) and [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41). Four new issues, A to D below. New open item OI-0012 |
+| **Related** | Verification plan, tests CT-WGH, CT-STO, CT-LED, CT-HMI and CT-RTC. Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md). Issues [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#16](https://github.com/paulhampson/smart-coaster-fw/issues/16), [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40) and [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41). Four new ones: [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57), [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58), [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59) and [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). New open item OI-0012 |
 
 ## Context
 
@@ -71,18 +71,18 @@ verification plan says. #40 and #41 already have marked tests.
 | #16 | The LEDs show progress within 1 s of leaving settings |
 
 **5. New faults.** Four were found while preparing this. Each was reproduced on a computer, not on a coaster. What the
-user sees comes from reading the code. They are not fixed here. **Approving this record includes creating a GitHub issue
-for each.** Each gets a marked test. The letters are replaced by the issue numbers.
+user sees comes from reading the code. They are not fixed here. **Approving this record included creating a GitHub issue
+for each.** Each gets a marked test.
 
 | | Fault | What the user sees |
 |---|---|---|
-| A | If the HX711 stops answering, the driver waits for ever. The only errors it can report are pin errors, and the RP2040's pins cannot fail. So no scale error can be reported on a coaster today | With a broken or unplugged scale, no error message. Monitoring stops noticing the vessel, and calibration stays on "Please wait" |
-| B | A press or release is lost if the encoder starts to move within 4 ms of it. The encoder message cancels the wait for the button to settle | A press while turning does nothing. After a lost release, the next press does nothing |
-| C | The encoder reports a step at the first edge on either line, before that line settles | A 1 ms spike, or turning part of a step and back, moves the selection by one |
-| D | Scale messages wait until the application manager next uses the scale. An old reading error among them is taken as the answer to a new request | Calibration fails at once, although the scale works again. This cannot happen on a coaster until A is fixed |
+| [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57) | If the HX711 stops answering, the driver waits for ever. The only errors it can report are pin errors, and the RP2040's pins cannot fail. So no scale error can be reported on a coaster today | With a broken or unplugged scale, no error message. Monitoring stops noticing the vessel, and calibration stays on "Please wait" |
+| [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58) | A press or release is lost if the encoder starts to move within 4 ms of it. The encoder message cancels the wait for the button to settle | A press while turning does nothing. After a lost release, the next press does nothing |
+| [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59) | The encoder reports a step at the first edge on either line, before that line settles | A 1 ms spike, or turning part of a step and back, moves the selection by one |
+| [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60) | Scale messages wait until the application manager next uses the scale. An old reading error among them is taken as the answer to a new request | Calibration fails at once, although the scale works again. This cannot happen on a coaster until #57 is fixed |
 
-Fault A means that #14 and #15 cannot happen on a coaster today either. They matter once A is fixed, so they still need
-their tests.
+#57 means that #14 and #15 cannot happen on a coaster today either. They matter once it is fixed, so they still need their
+tests.
 
 **6. Corrections to documents.** Two figures in the UI specification do not match the code:
 
@@ -147,7 +147,7 @@ really interrupt the read can be shown only on a coaster.
 
 ## Changes to grounding documents
 
-Applied after approval, with the numbers of the new issues in place of A to D.
+Applied after approval, with the numbers of the new issues.
 
 ````diff
 diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
@@ -161,12 +161,12 @@ diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
 @@ -644,2 +644,9 @@ sequenceDiagram
  
 +- The HX711 driver waits for a conversion with no time limit, so if the scale stops answering, neither a reading nor an
-+  error is sent ([#A](https://github.com/paulhampson/smart-coaster-fw/issues/A)).
++  error is sent ([#57](https://github.com/paulhampson/smart-coaster-fw/issues/57)).
 +  The driver reports only pin errors, and the pins of the RP2040 cannot fail, so the coaster cannot report a scale error
 +  today.
 +- Replies wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first, and
 +  takes an old error among them as the answer to a new request
-+  ([#D](https://github.com/paulhampson/smart-coaster-fw/issues/D)).
++  ([#60](https://github.com/paulhampson/smart-coaster-fw/issues/60)).
  - Replies do not say which request they answer. This is safe only while one task at a time makes requests.
 @@ -1041,3 +1048,4 @@ The application records its version, git commit and tag at build time with the `
  - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
@@ -180,12 +180,12 @@ diff --git a/docs/REQUIREMENTS.md b/docs/REQUIREMENTS.md
 @@ -25,3 +25,3 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
 -| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40). |
-+| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40). A scale that stops answering is not reported. See [#A](https://github.com/paulhampson/smart-coaster-fw/issues/A). An error from before calibration can make it fail. See [#D](https://github.com/paulhampson/smart-coaster-fw/issues/D). |
++| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40). A scale that stops answering is not reported. See [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). An error from before calibration can make it fail. See [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). |
  | WGH-06 | The device shall recover from a scale error without a restart. | Planned | `TODO - error recovery?` in `drink_monitoring.rs`. Today the user must restart the device. |
 @@ -89,3 +89,3 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  |---|---|---|---|
 -| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Implemented | `CORE/hmi/inputs.rs` |
-+| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Partial | `CORE/hmi/inputs.rs`. A press or release can be lost if the encoder moves within 4 ms of it. See [#B](https://github.com/paulhampson/smart-coaster-fw/issues/B). A spike, or part of a step, counts as a whole encoder step. See [#C](https://github.com/paulhampson/smart-coaster-fw/issues/C). |
++| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Partial | `CORE/hmi/inputs.rs`. A press or release can be lost if the encoder moves within 4 ms of it. See [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58). A spike, or part of a step, counts as a whole encoder step. See [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59). |
  | SET-02 | Pressing the button on the monitoring screen shall open the settings menu. | Implemented | `monitoring/mod.rs` |
 diff --git a/docs/VERIFICATION_PLAN.md b/docs/VERIFICATION_PLAN.md
 --- a/docs/VERIFICATION_PLAN.md

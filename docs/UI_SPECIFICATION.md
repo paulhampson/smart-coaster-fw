@@ -51,7 +51,8 @@ There is no sound or touch input. Everything can be done with the encoder and bu
 | Hold for 2 s at power-on | Starts update mode (section 9) |
 
 - The encoder and button are debounced for 4 ms.
-- Each encoder step counts as one. Turning faster does not speed up changes.
+- Each encoder step counts as one. Turning faster does not speed up changes. Above about 100 steps a second, steps are
+  missed.
 - Lists and fields wrap round: moving past the last item goes to the first, and the other way round.
 
 ### 2.2 Editing a value
@@ -325,11 +326,11 @@ Both error screens ignore all input. The coaster must be restarted.
 | Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, 0.75 turns/s |
 | Settings menu | Purple (191, 64, 191) | Steady |
 | Calibration: empty the coaster | Red (255, 0, 0) | Steady |
-| Calibration: add the mass | Violet (177, 3, 252) | Pulsing, 3 times/s |
+| Calibration: add the mass | Violet (177, 3, 252) | Pulsing, 2.5 times/s |
 | Calibration: complete | Green (0, 255, 0) | Rotating, 1 turn/s |
 | About | Rainbow | Rotating, 0.5 turns/s |
 | Test mode | Red, then green, then blue | One LED at a time round the ring, 10 s for all three |
-| Error screen | Red (255, 0, 0) | Pulsing, 3 times/s |
+| Error screen | Red (255, 0, 0) | Pulsing, 2.5 times/s |
 
 - **"Behind target"** is the target rate minus the amount drunk in the last hour. In daily mode, in the final hour before
   the target time and after it, the amount still to drink is used instead.

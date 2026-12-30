@@ -61,7 +61,7 @@ fn settings() -> [(SettingsAccessorId, u16, SettingValue, SettingValue); 11] {
 const UNSET: SettingsAccessorId = SettingsAccessorId::MonitoringDisplayIndex;
 
 #[test]
-#[req("NVM-01")]
+#[req("NVM-01", "WGH-04", "DSP-08")]
 fn settings_survive_a_restart() {
     run_slowly(async {
         let flash = RamFlash::new();
@@ -123,5 +123,26 @@ fn settings_survive_a_restart() {
             Some(SettingValue::SmallUInt(3))
         );
         save(5).await.unwrap();
+        process_save_queue(&STORAGE).await;
+
+        // If the flash cannot be written, that change is lost. The old value is kept, and later changes are saved
+        flash.set_writes_fail(true);
+        save(6).await.unwrap();
+        process_save_queue(&STORAGE).await;
+        let kept = Some(SettingValue::SmallUInt(5));
+        assert_eq!(accessor.get_setting(UNSET).await, kept);
+        flash.set_writes_fail(false);
+        save(7).await.unwrap();
+        process_save_queue(&STORAGE).await;
+        let mut restarted = storage_after_restart(&flash).await;
+        for (id, key, _, value) in settings() {
+            let expected = if id == UNSET {
+                SettingValue::SmallUInt(7)
+            } else {
+                value
+            };
+            let stored = restarted.read_key_value_pair(key).await.unwrap();
+            assert_eq!(stored, Some(expected), "{id:?}");
+        }
     });
 }

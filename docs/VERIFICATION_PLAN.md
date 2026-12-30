@@ -66,9 +66,9 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs all the unit tests (section 3.2), CT-MON and CT-APP, and parts of CT-HMI, CT-RTC,
-  CT-LED and CT-STO. It also compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job
-  runs CLI, and the `web` job runs WEB.
+  ST-6. The `unit and component` job runs all the unit tests (section 3.2) and component tests (section 3.3). It also
+  compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs CLI, and the `web`
+  job runs WEB.
 - T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
   is in `smartcoaster-bootloader-core`.
 - Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
@@ -149,11 +149,11 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | ID | Component | Main cases |
 |---|---|---|
 | CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
-| CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery |
+| CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running |
 | CT-LED | LED manager and controller | Pattern for each state; colour at each threshold; brightness; 30 frames per second |
-| CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; fast turning; long press |
+| CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure |
 
 ### 3.4 L2: golden screen images

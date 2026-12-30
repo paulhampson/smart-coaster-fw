@@ -20,7 +20,7 @@ use common::{run_slowly, wait_ms};
 use core::convert::Infallible;
 use core::future::poll_fn;
 use core::task::Poll;
-use embassy_futures::select::select;
+use embassy_futures::select::select3;
 use embassy_sync::pubsub::PubSubChannel;
 use embassy_time::Duration;
 use embedded_hal::digital::{ErrorType, InputPin};
@@ -134,7 +134,14 @@ fn messages(script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
     let mut encoder =
         DebouncedRotaryEncoder::new(controls.dt.clone(), controls.clk.clone(), DEBOUNCE);
 
-    run_slowly(select(
+    let mut sent = Vec::new();
+    let receiver = async {
+        loop {
+            sent.push(subscriber.next_message_pure().await);
+        }
+    };
+    run_slowly(select3(
+        receiver,
         hmi_input_handler(channel.publisher().unwrap(), button, &mut encoder),
         async {
             wait_ms(SETTLED_MS).await;
@@ -142,7 +149,7 @@ fn messages(script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
             wait_ms(SETTLED_MS).await;
         },
     ));
-    core::iter::from_fn(|| subscriber.try_next_message_pure()).collect()
+    sent
 }
 
 #[test]
@@ -228,4 +235,158 @@ fn encoder_direction_comes_from_the_line_that_changes_first() {
             HmiMessage::EncoderUpdate(Direction::CounterClockwise),
         ]
     );
+}
+
+#[test]
+#[req("SET-01")]
+fn long_press_is_one_press_and_one_release() {
+    let sent = messages(async |controls| {
+        controls.button.set(false);
+        wait_ms(2500).await;
+        controls.button.set(true);
+    });
+    assert_eq!(sent, [true, false].map(HmiMessage::PushButtonPressed));
+
+    let held = messages(async |controls| {
+        controls.button.set(false);
+        wait_ms(2500).await;
+    });
+    assert_eq!(held, [HmiMessage::PushButtonPressed(true)]);
+}
+
+#[test]
+#[req("SET-01")]
+fn bouncing_step_is_sent_once() {
+    let sent = messages(async |controls| {
+        for (first, second) in [(&controls.clk, &controls.dt), (&controls.dt, &controls.clk)] {
+            for level in [false, true] {
+                for line in [first, second] {
+                    for high in [level, !level, level, !level, level] {
+                        line.set(high);
+                        wait_ms(1).await;
+                    }
+                    wait_ms(5).await;
+                }
+                wait_ms(SETTLED_MS).await;
+            }
+        }
+    });
+    let expected = [
+        Direction::Clockwise,
+        Direction::Clockwise,
+        Direction::CounterClockwise,
+        Direction::CounterClockwise,
+    ];
+    assert_eq!(sent, expected.map(HmiMessage::EncoderUpdate));
+}
+
+#[test]
+#[req("SET-01")]
+fn every_step_counts_at_100_steps_a_second() {
+    const STEPS: usize = 50;
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = messages(async |controls| {
+            let (first, second) = match direction {
+                Direction::Clockwise => (&controls.clk, &controls.dt),
+                _ => (&controls.dt, &controls.clk),
+            };
+            for step in 0..STEPS {
+                for line in [first, second] {
+                    line.set(step % 2 == 1);
+                    wait_ms(5).await;
+                }
+            }
+        });
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction); STEPS]);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn button_works_between_steps() {
+    let sent = messages(async |controls| {
+        turn(&controls.clk, &controls.dt, false).await;
+        controls.button.set(false);
+        wait_ms(SETTLED_MS).await;
+        turn(&controls.clk, &controls.dt, true).await;
+        controls.button.set(true);
+        wait_ms(SETTLED_MS).await;
+    });
+    let step = HmiMessage::EncoderUpdate(Direction::Clockwise);
+    let [press, release] = [true, false].map(HmiMessage::PushButtonPressed);
+    assert_eq!(sent, [step, press, step, release]);
+}
+
+/// Clicks the button, and turns one step that starts this long after the press or after the release. Gives the button
+/// messages, and the number of steps sent.
+fn click_with_a_step(step_after_press: bool, delay_ms: u64) -> (Vec<HmiMessage>, usize) {
+    let mut sent = messages(async |controls| {
+        for pressed in [true, false] {
+            controls.button.set(!pressed);
+            if pressed == step_after_press {
+                wait_ms(delay_ms).await;
+                turn(&controls.clk, &controls.dt, false).await;
+            }
+            wait_ms(SETTLED_MS).await;
+        }
+    });
+    let count = sent.len();
+    sent.retain(|message| matches!(message, HmiMessage::PushButtonPressed(_)));
+    let steps = count - sent.len();
+    (sent, steps)
+}
+
+/// The step may start before the button has settled, or just after
+const STEP_DELAYS_MS: core::ops::RangeInclusive<u64> = 0..=10;
+
+#[test]
+#[should_panic(expected = "issue #58:")]
+#[req("SET-01")]
+fn step_just_after_a_press_loses_nothing() {
+    let click = [true, false].map(HmiMessage::PushButtonPressed).to_vec();
+    for delay in STEP_DELAYS_MS {
+        assert_eq!(
+            click_with_a_step(true, delay),
+            (click.clone(), 1),
+            "issue #58: step {delay} ms after the press"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "issue #58:")]
+#[req("SET-01")]
+fn step_just_after_a_release_loses_nothing() {
+    let click = [true, false].map(HmiMessage::PushButtonPressed).to_vec();
+    for delay in STEP_DELAYS_MS {
+        assert_eq!(
+            click_with_a_step(false, delay),
+            (click.clone(), 1),
+            "issue #58: step {delay} ms after the release"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "issue #59:")]
+#[req("SET-01")]
+fn spike_on_an_encoder_line_is_ignored() {
+    let sent = messages(async |controls| {
+        controls.clk.set(false);
+        wait_ms(1).await;
+        controls.clk.set(true);
+    });
+    assert_eq!(sent, [], "issue #59: a spike of 1 ms was taken as a step");
+}
+
+#[test]
+#[should_panic(expected = "issue #59:")]
+#[req("SET-01")]
+fn part_of_a_step_and_back_is_ignored() {
+    let sent = messages(async |controls| {
+        controls.clk.set(false);
+        wait_ms(50).await;
+        controls.clk.set(true);
+    });
+    assert_eq!(sent, [], "issue #59: part of a step was taken as a step");
 }

@@ -20,6 +20,8 @@
 pub mod display;
 pub mod drink_monitor;
 pub mod golden;
+pub mod hx711;
+pub mod leds;
 pub mod png;
 pub mod screens;
 
@@ -36,7 +38,7 @@ use smartcoaster_core::storage::settings::{
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
@@ -93,6 +95,11 @@ pub fn catch_known_panic<R>(known: &str, run: impl FnOnce() -> R) -> Option<R> {
     None
 }
 
+/// Makes something live as long as the program, as the coaster's `static`s do.
+pub fn leak<T>(value: T) -> &'static T {
+    Box::leak(Box::new(value))
+}
+
 pub async fn wait_ms(time: u64) {
     Timer::after(Duration::from_millis(time)).await;
 }
@@ -109,7 +116,13 @@ const ERASED: u8 = 0xFF;
 pub struct RamFlash {
     memory: Arc<Mutex<Vec<u8>>>,
     writes_fail: Arc<AtomicBool>,
+    /// How much more can be written before the power is lost
+    steps_left: Arc<AtomicUsize>,
+    erases: Arc<AtomicUsize>,
 }
+
+/// Steps in erasing a sector. If the power is lost after the first one, half of the sector is erased.
+const ERASE_STEPS: usize = 2;
 
 #[derive(Debug)]
 pub enum RamFlashError {
@@ -117,6 +130,7 @@ pub enum RamFlashError {
     NotAligned,
     NotErased,
     Failed,
+    PowerLost,
 }
 
 impl NorFlashError for RamFlashError {
@@ -124,7 +138,7 @@ impl NorFlashError for RamFlashError {
         match self {
             Self::OutOfBounds => NorFlashErrorKind::OutOfBounds,
             Self::NotAligned => NorFlashErrorKind::NotAligned,
-            Self::NotErased | Self::Failed => NorFlashErrorKind::Other,
+            Self::NotErased | Self::Failed | Self::PowerLost => NorFlashErrorKind::Other,
         }
     }
 }
@@ -134,7 +148,52 @@ impl RamFlash {
         Self {
             memory: Arc::new(Mutex::new(vec![ERASED; SETTINGS_RANGE.end as usize])),
             writes_fail: Arc::default(),
+            steps_left: Arc::new(AtomicUsize::new(usize::MAX)),
+            erases: Arc::default(),
         }
+    }
+
+    /// How many sectors have been erased, or partly erased.
+    pub fn erases(&self) -> usize {
+        self.erases.load(Ordering::Relaxed)
+    }
+
+    /// Another flash with the same contents, and with power.
+    pub fn copy(&self) -> Self {
+        let copy = Self::new();
+        copy.memory
+            .lock()
+            .unwrap()
+            .copy_from_slice(&self.memory.lock().unwrap());
+        copy
+    }
+
+    /// Turns the power off after this many more steps. Writing a byte is one step, and erasing a sector is two. An
+    /// operation can therefore stop part-way. After that, everything fails until the power is on again.
+    pub fn lose_power_after(&self, steps: usize) {
+        self.steps_left.store(steps, Ordering::Relaxed);
+    }
+
+    /// Turns the power on again. Gives whether it had been lost.
+    pub fn restore_power(&self) -> bool {
+        self.steps_left.swap(usize::MAX, Ordering::Relaxed) == 0
+    }
+
+    fn check_power(&self) -> Result<(), RamFlashError> {
+        match self.steps_left.load(Ordering::Relaxed) {
+            0 => Err(RamFlashError::PowerLost),
+            _ => Ok(()),
+        }
+    }
+
+    /// Uses up to `wanted` steps, and gives how many there were.
+    fn use_steps(&self, wanted: usize) -> usize {
+        let left = self.steps_left.load(Ordering::Relaxed);
+        let used = wanted.min(left);
+        if left != usize::MAX {
+            self.steps_left.store(left - used, Ordering::Relaxed);
+        }
+        used
     }
 
     /// Makes every write and erase fail and change nothing, or makes them work again.
@@ -143,6 +202,7 @@ impl RamFlash {
     }
 
     fn check_writable(&self) -> Result<(), RamFlashError> {
+        self.check_power()?;
         if self.writes_fail.load(Ordering::Relaxed) {
             return Err(RamFlashError::Failed);
         }
@@ -158,6 +218,7 @@ impl ReadNorFlash for RamFlash {
     const READ_SIZE: usize = 1;
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), RamFlashError> {
+        self.check_power()?;
         let flash = self.memory.lock().unwrap();
         let start = offset as usize;
         let source = flash
@@ -184,8 +245,12 @@ impl NorFlash for RamFlash {
         }
         let mut flash = self.memory.lock().unwrap();
         let sectors = flash.get_mut(from..to).ok_or(RamFlashError::OutOfBounds)?;
-        sectors.fill(ERASED);
-        Ok(())
+        for sector in sectors.chunks_mut(SECTOR_SIZE) {
+            let steps = self.use_steps(ERASE_STEPS);
+            self.erases.fetch_add(steps.min(1), Ordering::Relaxed);
+            sector[..SECTOR_SIZE * steps / ERASE_STEPS].fill(ERASED);
+        }
+        self.check_power()
     }
 
     async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), RamFlashError> {
@@ -198,8 +263,9 @@ impl NorFlash for RamFlash {
         if target.iter().any(|byte| *byte != ERASED) {
             return Err(RamFlashError::NotErased);
         }
-        target.copy_from_slice(bytes);
-        Ok(())
+        let written = self.use_steps(bytes.len());
+        target[..written].copy_from_slice(&bytes[..written]);
+        self.check_power()
     }
 }
 
