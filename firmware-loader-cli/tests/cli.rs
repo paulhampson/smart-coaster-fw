@@ -1,0 +1,331 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! CLI: the real command-line tool, connected to a simulated coaster by a pseudo-terminal.
+
+#![cfg(target_os = "linux")]
+
+use serialport::{SerialPort, TTYPort};
+use smartcoaster_bootloader_sim::{Coaster, Outcome, WrongHash};
+use smartcoaster_test_macros::req;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Mutex;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const OLD: &[u8] = b"old firmware";
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+
+/// Held while a pseudo-terminal is made and while a program is started. A program that inherited the coaster's end would
+/// keep the connection open after the coaster has gone.
+static STARTING: Mutex<()> = Mutex::new(());
+
+/// An image in which neighbouring chunks differ.
+fn image(length: usize) -> Vec<u8> {
+    (0..length).map(|i| (i % 251) as u8).collect()
+}
+
+/// The two ends of a new pseudo-terminal. Only the second has a name.
+fn pseudo_terminal() -> (TTYPort, TTYPort) {
+    let _guard = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    let (one, other) = TTYPort::pair().unwrap();
+    // Programs do not inherit the clones, but would inherit the originals
+    (
+        one.try_clone_native().unwrap(),
+        other.try_clone_native().unwrap(),
+    )
+}
+
+/// A folder for the files of one test.
+fn folder(test: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+    fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+struct Tool {
+    process: Child,
+    folder: PathBuf,
+}
+
+struct Finished {
+    status: ExitStatus,
+    stdout: String,
+    stderr: String,
+}
+
+impl Tool {
+    /// Starts the tool. Its output goes to files, because it would stop if it filled a pipe.
+    fn start(folder: &Path, args: &[&str]) -> Self {
+        let stderr = File::create(folder.join("stderr")).unwrap();
+        Self::start_with_stderr(folder, args, stderr)
+    }
+
+    fn start_with_stderr(folder: &Path, args: &[&str], stderr: File) -> Self {
+        let _guard = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+        let process = Command::new(env!("CARGO_BIN_EXE_firmware-loader-cli"))
+            .args(args)
+            .env_remove("RUST_LOG")
+            .stdin(Stdio::null())
+            .stdout(File::create(folder.join("stdout")).unwrap())
+            .stderr(stderr)
+            .spawn()
+            .unwrap();
+        Self {
+            process,
+            folder: folder.into(),
+        }
+    }
+
+    fn finish(mut self) -> Finished {
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = self.process.try_wait().unwrap() {
+                break status;
+            }
+            assert!(started.elapsed() < TIME_LIMIT, "the tool did not finish");
+            thread::sleep(Duration::from_millis(5));
+        };
+        let read = |name| fs::read_to_string(self.folder.join(name)).unwrap_or_default();
+        Finished {
+            status,
+            stdout: read("stdout"),
+            stderr: read("stderr"),
+        }
+    }
+}
+
+impl Drop for Tool {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Behaviour {
+    Normal,
+    RejectsImage,
+    UnpluggedAfterBytes(u64),
+}
+
+/// Runs a coaster in update mode at one end of a connection. Gives how the transfer ended, and what is in the
+/// application's flash after the power has been off and on. Unless it is unplugged, its end stays open until then, so
+/// that the tool can read the last message.
+fn coaster(port: TTYPort, behaviour: Behaviour) -> JoinHandle<(Outcome, Vec<u8>, Option<TTYPort>)> {
+    thread::spawn(move || {
+        let coaster = Coaster::running(OLD);
+        let to_host = port.try_clone_native().unwrap();
+        let plugged_in = match behaviour {
+            Behaviour::UnpluggedAfterBytes(_) => None,
+            _ => Some(port.try_clone_native().unwrap()),
+        };
+        let outcome = match behaviour {
+            Behaviour::Normal => coaster.download(port, to_host),
+            Behaviour::RejectsImage => coaster.download(WrongHash::new(port), to_host),
+            Behaviour::UnpluggedAfterBytes(count) => coaster.download(port.take(count), to_host),
+        };
+        (outcome, coaster.start(), plugged_in)
+    })
+}
+
+struct Update {
+    tool: Finished,
+    outcome: Outcome,
+    /// What is in the application's flash afterwards.
+    flash: Vec<u8>,
+}
+
+fn update(test: &str, image: &[u8], behaviour: Behaviour, options: &[&str]) -> Update {
+    let folder = folder(test);
+    let file = folder.join("firmware.bin");
+    fs::write(&file, image).unwrap();
+    let (coaster_end, host_end) = pseudo_terminal();
+    let port = host_end.name().unwrap();
+
+    let coaster = coaster(coaster_end, behaviour);
+    let mut args = options.to_vec();
+    args.extend(["--port", &port, file.to_str().unwrap()]);
+    let tool = Tool::start(&folder, &args).finish();
+    drop(host_end);
+
+    let (outcome, flash, _) = coaster.join().unwrap();
+    Update {
+        tool,
+        outcome,
+        flash,
+    }
+}
+
+#[test]
+#[req("HOST-01", "HOST-02")]
+fn installs_a_firmware_file() {
+    let image = image(5000);
+    let update = update("installs", &image, Behaviour::Normal, &[]);
+
+    assert!(update.tool.status.success(), "{}", update.tool.stderr);
+    assert_eq!(update.outcome, Outcome::Finished);
+    assert!(update.flash.starts_with(&image));
+}
+
+#[test]
+#[req("HOST-04")]
+#[should_panic(expected = "issue #50:")]
+fn says_that_the_transfer_completed() {
+    let update = update("completed", &image(1000), Behaviour::Normal, &[]);
+
+    assert_eq!(update.outcome, Outcome::Finished);
+    assert!(
+        update.tool.stdout.contains("Firmware transfer completed"),
+        "issue #50: the tool does not say that the transfer completed"
+    );
+}
+
+#[test]
+#[req("HOST-04")]
+#[should_panic(expected = "issue #10:")]
+fn reports_a_rejected_image() {
+    let update = update("rejected", &image(1000), Behaviour::RejectsImage, &[]);
+
+    assert_eq!(update.outcome, Outcome::Finished);
+    assert!(update.flash.starts_with(OLD));
+    assert!(
+        !update.tool.status.success(),
+        "issue #10: a rejected image is reported as a success"
+    );
+}
+
+#[test]
+#[req("HOST-01", "HOST-04")]
+fn reports_a_coaster_that_is_unplugged() {
+    let behaviour = Behaviour::UnpluggedAfterBytes(1000);
+    let update = update("unplugged", &image(5000), behaviour, &[]);
+
+    assert_eq!(update.outcome, Outcome::LinkLost);
+    assert!(update.flash.starts_with(OLD));
+    assert_eq!(update.tool.status.code(), Some(1));
+    assert!(update.tool.stderr.contains("Serial read error"));
+}
+
+/// Runs an update with the progress bar on a terminal, because it is not shown anywhere else. Gives the chunk counts
+/// that were shown, as (sent, total).
+fn shown_progress(test: &str, image: &[u8]) -> Vec<(u32, u32)> {
+    let folder = folder(test);
+    let file = folder.join("firmware.bin");
+    fs::write(&file, image).unwrap();
+    let (coaster_end, host_end) = pseudo_terminal();
+    let (mut screen, terminal) = pseudo_terminal();
+    let stderr = File::options()
+        .read(true)
+        .write(true)
+        .open(terminal.name().unwrap())
+        .unwrap();
+
+    let coaster = coaster(coaster_end, Behaviour::Normal);
+    let port = host_end.name().unwrap();
+    let args = ["--port", &port, file.to_str().unwrap()];
+    let tool = Tool::start_with_stderr(&folder, &args, stderr).finish();
+    drop(host_end);
+    assert!(tool.status.success());
+    assert!(coaster.join().unwrap().1.starts_with(image));
+
+    // The tool has finished, so all its output is waiting. `terminal` stays open, because closing it can lose output
+    let mut shown = Vec::new();
+    let mut buffer = [0; 1024];
+    loop {
+        match screen.read(&mut buffer) {
+            Ok(length) => shown.extend(&buffer[..length]),
+            Err(e) if e.kind() == ErrorKind::TimedOut => break,
+            Err(e) => panic!("the screen could not be read: {e}"),
+        }
+    }
+    let shown = String::from_utf8_lossy(&shown);
+    let counts = shown.split(" chunks").filter_map(|text| {
+        let (sent, total) = text.rsplit(' ').next()?.split_once('/')?;
+        Some((sent.parse().ok()?, total.parse().ok()?))
+    });
+    counts.collect()
+}
+
+#[test]
+#[req("HOST-01")]
+fn shows_progress() {
+    let shown = shown_progress("progress", &image(2500));
+
+    assert!(shown.len() > 2, "{shown:?}");
+    assert!(shown.iter().all(|&(_, total)| total == 10), "{shown:?}");
+    assert!(shown.is_sorted(), "{shown:?}");
+}
+
+#[test]
+#[req("HOST-01")]
+#[should_panic(expected = "issue #51:")]
+fn progress_reaches_the_total() {
+    let shown = shown_progress("progress_total", &image(1000));
+
+    let last = shown.last().expect("no progress was shown");
+    assert_eq!(*last, (4, 4), "issue #51: progress stops too early");
+}
+
+/// The options come last here, so that today's tool looks for a file named after the last value and stops at once.
+#[test]
+#[req("HOST-01")]
+#[should_panic(expected = "issue #24:")]
+fn needs_a_firmware_file() {
+    let (_coaster_end, host_end) = pseudo_terminal();
+    let port = host_end.name().unwrap();
+    let args = ["--port", &port, "--log-level", "info"];
+    let tool = Tool::start(&folder("no_file"), &args).finish();
+
+    assert_eq!(tool.status.code(), Some(1));
+    assert!(
+        tool.stderr.contains("No firmware file path provided"),
+        "issue #24: an option's value was taken as the firmware file"
+    );
+}
+
+#[test]
+#[req("HOST-02")]
+fn reports_a_port_that_does_not_exist() {
+    let folder = folder("no_such_port");
+    let file = folder.join("firmware.bin");
+    fs::write(&file, image(10)).unwrap();
+    let args = ["--port", "/dev/no-such-port", file.to_str().unwrap()];
+    let tool = Tool::start(&folder, &args).finish();
+
+    assert_eq!(tool.status.code(), Some(1));
+    assert!(tool.stderr.contains("No such file"), "{}", tool.stderr);
+}
+
+#[test]
+#[req("HOST-02")]
+fn shows_debug_messages_only_when_asked() {
+    for (options, shown) in [
+        (&[][..], false),
+        (&["--log-level", "info"], false),
+        (&["--log-level", "debug"], true),
+        (&["--log-level", "DEBUG"], true),
+    ] {
+        let update = update("log_level", &image(300), Behaviour::Normal, options);
+        assert!(update.tool.status.success(), "{options:?}");
+        assert_eq!(
+            update.tool.stderr.contains("Baud rate"),
+            shown,
+            "{options:?}"
+        );
+    }
+}

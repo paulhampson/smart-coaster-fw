@@ -22,6 +22,7 @@ log = "0.4"
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+smartcoaster-bootloader-sim = { path = "../smartcoaster-bootloader-sim" }
 smartcoaster-host-core = { path = "../smartcoaster-host-core" }
 smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
 

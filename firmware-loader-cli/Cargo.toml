@@ -11,6 +11,10 @@ env_logger = "0.11"
 indicatif = "0.17"
 smartcoaster-host-core = { path = "../smartcoaster-host-core", version = "0.2.1" }
 
+[dev-dependencies]
+smartcoaster-bootloader-sim = { path = "../smartcoaster-bootloader-sim" }
+smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
+
 # Findings that were here when the lint check was added. Do not add to this list (OI-0006).
 [lints.clippy]
 collapsible_if = "allow"

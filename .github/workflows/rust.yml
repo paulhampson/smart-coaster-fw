@@ -102,6 +102,28 @@ jobs:
           path: target/tmp/golden-failures
           if-no-files-found: ignore
 
+  system:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-system-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Test the command-line tool
+        run: cargo test --no-fail-fast --package firmware-loader-cli
+
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -178,6 +200,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.inject_version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -228,6 +252,7 @@ jobs:
         run: cp -rv web-interface/* pages-build/
 
       - name: Inject version into index.html
+        id: inject_version
         run: |
           VERSION="dev"
           if [[ $GITHUB_REF == refs/tags/web-interface-v* ]]; then
@@ -237,6 +262,7 @@ jobs:
           fi
           echo "Injecting version: $VERSION"
           sed -i "s/BUILD_VERSION/$VERSION/g" pages-build/index.html
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Download latest application release
         run: |
@@ -260,8 +286,48 @@ jobs:
           name: web-interface-build
           path: web-interface-build.zip
 
-  page-release:
+  # Tests the page that build-wasm built, which is the one that page-release publishes
+  web:
     needs: [ build-wasm ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-web-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Build the simulated coaster
+        run: cargo build --package smartcoaster-bootloader-sim
+      - name: Download web interface artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: web-interface-build
+      - name: Unzip web interface artifacts
+        run: unzip web-interface-build.zip
+      # Pinned in package-lock.json and reviewed in docs/dependency-review/playwright-core.md
+      - name: Install Playwright and its browser
+        working-directory: web-interface-tests
+        run: |
+          npm ci
+          npx playwright-core install --with-deps chromium-headless-shell
+      - name: Test the web page
+        working-directory: web-interface-tests
+        env:
+          SITE_DIR: ${{ github.workspace }}/pages-build
+          SITE_VERSION: ${{ needs.build-wasm.outputs.version }}
+        run: npm test
+
+  page-release:
+    needs: [ build-wasm, web ]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/web-interface-v')
 
@@ -287,7 +353,7 @@ jobs:
           publish_branch: pages-live
 
   release:
-    needs: [ static, unit, build, build-loader-cli-multi ]
+    needs: [ static, unit, system, web, build, build-loader-cli-multi ]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
 
