@@ -121,13 +121,23 @@ struct Controls {
     clk: Pin,
 }
 
+impl Controls {
+    fn new() -> Self {
+        Self {
+            button: Pin::new(),
+            dt: Pin::new(),
+            clk: Pin::new(),
+        }
+    }
+}
+
 /// Runs the input task while `script` works the controls. Returns the messages sent.
 fn messages(script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
-    let controls = Controls {
-        button: Pin::new(),
-        dt: Pin::new(),
-        clk: Pin::new(),
-    };
+    messages_from(Controls::new(), script)
+}
+
+/// Like `messages`, with the controls as they are when the coaster starts.
+fn messages_from(controls: Controls, script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
     let channel: HmiChannel = PubSubChannel::new();
     let mut subscriber = channel.subscriber().unwrap();
     let button = Debouncer::new(controls.button.clone(), DEBOUNCE);
@@ -280,9 +290,8 @@ fn bouncing_step_is_sent_once() {
     assert_eq!(sent, expected.map(HmiMessage::EncoderUpdate));
 }
 
-#[test]
-#[req("SET-01")]
-fn every_step_counts_at_100_steps_a_second() {
+/// Turns 50 steps each way without a rest. Each step lasts `step_ms`, and its second line changes `lead_ms` after the first.
+fn check_every_step_counts(step_ms: u64, lead_ms: u64) {
     const STEPS: usize = 50;
     for direction in [Direction::Clockwise, Direction::CounterClockwise] {
         let sent = messages(async |controls| {
@@ -291,14 +300,26 @@ fn every_step_counts_at_100_steps_a_second() {
                 _ => (&controls.dt, &controls.clk),
             };
             for step in 0..STEPS {
-                for line in [first, second] {
-                    line.set(step % 2 == 1);
-                    wait_ms(5).await;
-                }
+                first.set(step % 2 == 1);
+                wait_ms(lead_ms).await;
+                second.set(step % 2 == 1);
+                wait_ms(step_ms - lead_ms).await;
             }
         });
         assert_eq!(sent, [HmiMessage::EncoderUpdate(direction); STEPS]);
     }
+}
+
+#[test]
+#[req("SET-01")]
+fn every_step_counts_at_100_steps_a_second() {
+    check_every_step_counts(10, 5);
+}
+
+#[test]
+#[req("SET-01")]
+fn every_step_counts_at_200_steps_a_second() {
+    check_every_step_counts(5, 2);
 }
 
 #[test]
@@ -340,7 +361,6 @@ fn click_with_a_step(step_after_press: bool, delay_ms: u64) -> (Vec<HmiMessage>,
 const STEP_DELAYS_MS: core::ops::RangeInclusive<u64> = 0..=10;
 
 #[test]
-#[should_panic(expected = "issue #58:")]
 #[req("SET-01")]
 fn step_just_after_a_press_loses_nothing() {
     let click = [true, false].map(HmiMessage::PushButtonPressed).to_vec();
@@ -348,13 +368,12 @@ fn step_just_after_a_press_loses_nothing() {
         assert_eq!(
             click_with_a_step(true, delay),
             (click.clone(), 1),
-            "issue #58: step {delay} ms after the press"
+            "step {delay} ms after the press"
         );
     }
 }
 
 #[test]
-#[should_panic(expected = "issue #58:")]
 #[req("SET-01")]
 fn step_just_after_a_release_loses_nothing() {
     let click = [true, false].map(HmiMessage::PushButtonPressed).to_vec();
@@ -362,13 +381,12 @@ fn step_just_after_a_release_loses_nothing() {
         assert_eq!(
             click_with_a_step(false, delay),
             (click.clone(), 1),
-            "issue #58: step {delay} ms after the release"
+            "step {delay} ms after the release"
         );
     }
 }
 
 #[test]
-#[should_panic(expected = "issue #59:")]
 #[req("SET-01")]
 fn spike_on_an_encoder_line_is_ignored() {
     let sent = messages(async |controls| {
@@ -376,11 +394,10 @@ fn spike_on_an_encoder_line_is_ignored() {
         wait_ms(1).await;
         controls.clk.set(true);
     });
-    assert_eq!(sent, [], "issue #59: a spike of 1 ms was taken as a step");
+    assert_eq!(sent, [], "a spike of 1 ms was taken as a step");
 }
 
 #[test]
-#[should_panic(expected = "issue #59:")]
 #[req("SET-01")]
 fn part_of_a_step_and_back_is_ignored() {
     let sent = messages(async |controls| {
@@ -388,5 +405,59 @@ fn part_of_a_step_and_back_is_ignored() {
         wait_ms(50).await;
         controls.clk.set(true);
     });
-    assert_eq!(sent, [], "issue #59: part of a step was taken as a step");
+    assert_eq!(sent, [], "part of a step was taken as a step");
+}
+
+#[test]
+#[req("SET-01")]
+fn spike_on_the_second_line_during_a_step_is_ignored() {
+    let sent = messages(async |controls| {
+        controls.clk.set(false);
+        wait_ms(SETTLED_MS).await;
+        controls.dt.set(false);
+        wait_ms(1).await;
+        controls.dt.set(true);
+        wait_ms(SETTLED_MS).await;
+        controls.clk.set(true);
+    });
+    assert_eq!(sent, []);
+}
+
+#[test]
+#[req("SET-01")]
+fn direction_is_right_when_the_first_line_bounces_past_the_second() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = messages(async |controls| {
+            let (first, second) = match direction {
+                Direction::Clockwise => (&controls.clk, &controls.dt),
+                _ => (&controls.dt, &controls.clk),
+            };
+            for level in [false, true] {
+                for (line, high) in [
+                    (first, level),
+                    (first, !level),
+                    (second, level),
+                    (first, level),
+                ] {
+                    line.set(high);
+                    wait_ms(1).await;
+                }
+                wait_ms(SETTLED_MS).await;
+            }
+        });
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction); 2]);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn button_held_at_start_up_counts_only_when_pressed_again() {
+    let controls = Controls::new();
+    controls.button.set(false);
+    let sent = messages_from(controls, async |controls| {
+        controls.button.set(true);
+        wait_ms(SETTLED_MS).await;
+        controls.button.set(false);
+    });
+    assert_eq!(sent, [HmiMessage::PushButtonPressed(true)]);
 }

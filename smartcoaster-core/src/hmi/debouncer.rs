@@ -14,17 +14,37 @@
 
 use core::convert::Infallible;
 use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use embedded_hal::digital::{InputPin, PinState};
 use embedded_hal_async::digital::Wait;
 
-/// Waits for a pin to settle. The pin must be one that cannot fail, as on a microcontroller.
+/// Follows the level of a pin, and ignores changes that do not last. The pin must be one that cannot fail, as on a
+/// microcontroller.
+///
+/// It waits for levels, not edges, so a change that happens between two waits is still seen.
 pub struct Debouncer<P> {
     input: P,
     debounce_time: Duration,
+    /// `None` until the pin has settled for the first time
+    settled: Option<Settled>,
+    settling: Option<Settling>,
 }
 
-#[allow(dead_code)]
+/// A level that has lasted for the debounce time.
+#[derive(Clone, Copy)]
+pub struct Settled {
+    pub level: PinState,
+    /// When the pin first moved towards this level, before any bounces
+    pub since: Instant,
+}
+
+#[derive(Clone, Copy)]
+struct Settling {
+    level: PinState,
+    since: Instant,
+    ends: Instant,
+}
+
 impl<P> Debouncer<P>
 where
     P: InputPin<Error = Infallible> + Wait,
@@ -33,76 +53,70 @@ where
         Self {
             input,
             debounce_time: debounce,
+            settled: None,
+            settling: None,
         }
     }
 
-    pub async fn debounce(&mut self) -> PinState {
-        loop {
-            let io_changed = select(
-                self.input.wait_for_any_edge(),
-                Timer::after(self.debounce_time),
-            )
-            .await;
-
-            match io_changed {
-                Either::First(_) => {
-                    // edge detected, signal not yet stable for time required
-                    continue;
-                }
-                Either::Second(_) => {
-                    // timer completed, signal stable
-                    let Ok(high) = self.input.is_high();
-                    break high.into();
-                }
-            }
-        }
+    pub fn settled(&self) -> Option<Settled> {
+        self.settled
     }
 
-    pub async fn wait_for_first_rising_edge(&mut self) {
-        let Ok(()) = self.input.wait_for_rising_edge().await;
-    }
-
-    pub async fn wait_for_first_falling_edge(&mut self) {
-        let Ok(()) = self.input.wait_for_falling_edge().await;
-    }
-
+    /// Waits for the pin to settle at a new level. The first call gives the level that the pin starts at.
+    ///
+    /// Nothing is lost if this is cancelled and called again.
     pub async fn wait_for_change(&mut self) -> PinState {
-        let starting_level = self.debounce().await;
-
-        match starting_level {
-            PinState::High => {
-                self.wait_for_change_to(PinState::Low).await;
-                PinState::Low
-            }
-            PinState::Low => {
-                self.wait_for_change_to(PinState::High).await;
-                PinState::High
-            }
-        }
-    }
-
-    pub async fn wait_for_change_to(&mut self, target_level: PinState) {
         loop {
-            let Ok(()) = match target_level {
-                PinState::High => self.input.wait_for_rising_edge().await,
-                PinState::Low => self.input.wait_for_falling_edge().await,
+            let Some(settling) = self.settling else {
+                let level = match self.settled {
+                    Some(settled) => {
+                        self.wait_for_level(!settled.level).await;
+                        !settled.level
+                    }
+                    None => self.level(),
+                };
+                self.settle_at(level, Instant::now());
+                continue;
             };
 
-            if self.debounce().await == target_level {
-                break;
+            let next = select(
+                self.wait_for_level(!settling.level),
+                Timer::at(settling.ends),
+            )
+            .await;
+            match next {
+                Either::First(()) => self.settle_at(!settling.level, settling.since),
+                Either::Second(()) => {
+                    self.settling = None;
+                    if self.settled.map(|settled| settled.level) != Some(settling.level) {
+                        self.settled = Some(Settled {
+                            level: settling.level,
+                            since: settling.since,
+                        });
+                        return settling.level;
+                    }
+                }
             }
         }
     }
 
-    pub async fn wait_until_stable(&mut self, target_level: PinState) {
-        match target_level {
-            PinState::High => {
-                let Ok(()) = self.input.wait_for_high().await;
-            }
-            PinState::Low => {
-                let Ok(()) = self.input.wait_for_low().await;
-            }
-        }
-        while self.debounce().await != target_level {}
+    fn settle_at(&mut self, level: PinState, since: Instant) {
+        self.settling = Some(Settling {
+            level,
+            since,
+            ends: Instant::now() + self.debounce_time,
+        });
+    }
+
+    fn level(&mut self) -> PinState {
+        let Ok(high) = self.input.is_high();
+        high.into()
+    }
+
+    async fn wait_for_level(&mut self, level: PinState) {
+        let Ok(()) = match level {
+            PinState::High => self.input.wait_for_high().await,
+            PinState::Low => self.input.wait_for_low().await,
+        };
     }
 }

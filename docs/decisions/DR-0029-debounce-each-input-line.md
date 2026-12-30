@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-01, from Partial to Implemented |
 | **Related** | Issues [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58) and [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59). UI specification, section 2.1. Verification plan, section 3.3 |
 

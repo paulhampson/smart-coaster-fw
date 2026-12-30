@@ -330,7 +330,7 @@ flowchart TB
 
 | Task | Main object | Wakes on |
 |---|---|---|
-| `hmi_input_task` | `hmi_input_handler` | Encoder or button edges, debounced for 4 ms |
+| `hmi_input_task` | `hmi_input_handler` | A new level on an encoder or button line. Each line is debounced separately for 4 ms |
 | `led_task` | `LedManager` | Every 33 ms (about 30 Hz), application messages, drink monitor messages |
 | `weighing_task` | `WeighingManager` | Every 250 ms, weight requests |
 | `rtc_task` | `RtcControl` | Every 1 s |

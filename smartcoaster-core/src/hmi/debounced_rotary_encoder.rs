@@ -15,15 +15,17 @@
 use crate::hmi::debouncer::Debouncer;
 use crate::hmi::rotary_encoder::{Direction, RotaryEncoder};
 use core::convert::Infallible;
-use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
 use embassy_time::Duration;
 use embedded_hal::digital::{InputPin, PinState};
 use embedded_hal_async::digital::Wait;
 
+/// An encoder on which each step moves both lines to the other level.
 pub struct DebouncedRotaryEncoder<P> {
     debounced_dt: Debouncer<P>,
     debounced_clk: Debouncer<P>,
+    /// The level of both lines after the last whole step. `None` until both have been at the same level.
+    rest: Option<PinState>,
 }
 
 impl<P> DebouncedRotaryEncoder<P>
@@ -34,6 +36,7 @@ where
         Self {
             debounced_dt: Debouncer::new(pin_dt, debounce_duration),
             debounced_clk: Debouncer::new(pin_clk, debounce_duration),
+            rest: None,
         }
     }
 }
@@ -42,53 +45,28 @@ impl<P> RotaryEncoder for DebouncedRotaryEncoder<P>
 where
     P: InputPin<Error = Infallible> + Wait,
 {
+    /// Waits for a whole step. Its direction comes from the line that moved first.
     async fn state_change(&mut self) -> Direction {
-        let mut clk_level: PinState;
-        let mut dt_level: PinState;
-
-        // ensure we aren't in the middle of a transition
         loop {
-            (clk_level, dt_level) =
-                join(self.debounced_clk.debounce(), self.debounced_dt.debounce()).await;
-            if clk_level == dt_level {
-                break;
-            }
-        }
+            select(
+                self.debounced_dt.wait_for_change(),
+                self.debounced_clk.wait_for_change(),
+            )
+            .await;
 
-        match clk_level {
-            PinState::Low => {
-                let io_changes = select(
-                    self.debounced_dt.wait_for_first_rising_edge(),
-                    self.debounced_clk.wait_for_first_rising_edge(),
-                )
-                .await;
-                match io_changes {
-                    Either::First(_) => {
-                        // DT changed first
-                        Direction::CounterClockwise
-                    }
-                    Either::Second(_) => {
-                        // CLK changed first
-                        Direction::Clockwise
-                    }
-                }
+            let (Some(dt), Some(clk)) = (self.debounced_dt.settled(), self.debounced_clk.settled())
+            else {
+                continue;
+            };
+            if dt.level != clk.level || self.rest == Some(dt.level) {
+                continue;
             }
-            PinState::High => {
-                let io_changes = select(
-                    self.debounced_dt.wait_for_first_falling_edge(),
-                    self.debounced_clk.wait_for_first_falling_edge(),
-                )
-                .await;
-                match io_changes {
-                    Either::First(_) => {
-                        // DT changed first
-                        Direction::CounterClockwise
-                    }
-                    Either::Second(_) => {
-                        // CLK changed first
-                        Direction::Clockwise
-                    }
-                }
+            if self.rest.replace(dt.level).is_some() {
+                return if clk.since < dt.since {
+                    Direction::Clockwise
+                } else {
+                    Direction::CounterClockwise
+                };
             }
         }
     }
