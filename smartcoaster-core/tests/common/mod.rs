@@ -42,34 +42,29 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
+///
+/// Every test shares the clock, so tests that use this, or one of the functions below, take turns. Do not use one inside
+/// another.
 pub fn run<F: Future>(future: F) -> F::Output {
-    const MAX_POLLS: usize = 1_000_000;
-    let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    for _ in 0..MAX_POLLS {
-        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
-            return output;
-        }
-        MockDriver::get().advance(Duration::from_micros(1));
-    }
-    panic!("future did not finish");
+    poll_with_clock(Duration::from_micros(1), 1_000_000, future)
 }
 
 /// Like `run`, for tasks that wait for longer. The clock moves on by 1 ms at a time.
-///
-/// Every test shares the clock, so tests that use this take turns.
 pub fn run_slowly<F: Future>(future: F) -> F::Output {
     run_in_steps(Duration::from_millis(1), future)
 }
 
 /// Like `run_slowly`, with a longer or shorter time between polls.
 pub fn run_in_steps<F: Future>(step: Duration, future: F) -> F::Output {
+    poll_with_clock(step, 10 * 60 * 1000, future)
+}
+
+fn poll_with_clock<F: Future>(step: Duration, max_polls: usize, future: F) -> F::Output {
     static TURN: Mutex<()> = Mutex::new(());
-    const MAX_POLLS: usize = 10 * 60 * 1000;
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
     let mut future = pin!(future);
     let mut context = Context::from_waker(Waker::noop());
-    for _ in 0..MAX_POLLS {
+    for _ in 0..max_polls {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
             return output;
         }

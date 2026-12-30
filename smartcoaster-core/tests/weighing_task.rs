@@ -46,6 +46,9 @@ const NOISE: i32 = 12;
 /// start or end part-way through one.
 const BETWEEN_READINGS_MS: u64 = 100;
 
+/// The first regular reading is 250 ms after the start
+const BEFORE_FIRST_READING: Duration = Duration::from_millis(200);
+
 fn calibrated() -> MemorySettings {
     MemorySettings::with(&[
         (
@@ -172,9 +175,9 @@ fn scale_is_calibrated_on_request() {
 fn weight_can_be_asked_for() {
     let chip = Chip::new(WITH_500_G, NOISE);
     with_scale(&chip, &calibrated(), async |mut user, _| {
-        // Before the first regular reading, which comes after 250 ms
+        // Before the first regular reading, which could be taken for the reply
         let weight = user.get_instantaneous_weight_grams();
-        let weight = with_timeout(Duration::from_millis(200), weight);
+        let weight = with_timeout(BEFORE_FIRST_READING, weight);
         let weight = weight.await.expect("no answer").unwrap();
         assert!((weight - 500.0).abs() < 0.2, "{weight} g");
     });
@@ -195,12 +198,17 @@ fn failure_of_each_request_is_reported() {
         let chip = Chip::new(EMPTY, NOISE);
         chip.fault.set(Some(Fault::PinError));
         with_scale(&chip, &calibrated(), async |mut user, _| {
-            let result = match request {
-                Request::Stabilisation => user.stabilize_measurements().await,
-                Request::Tare => user.tare().await,
-                Request::CalibrationAtMass(mass) => user.calibrate(mass).await,
-                Request::Weight => user.get_instantaneous_weight_grams().await.map(|_| ()),
+            let result = async {
+                match request {
+                    Request::Stabilisation => user.stabilize_measurements().await,
+                    Request::Tare => user.tare().await,
+                    Request::CalibrationAtMass(mass) => user.calibrate(mass).await,
+                    Request::Weight => user.get_instantaneous_weight_grams().await.map(|_| ()),
+                }
             };
+            // Before the first regular reading, which fails too, and could be taken for the reply
+            let result = with_timeout(BEFORE_FIRST_READING, result).await;
+            let result = result.unwrap_or_else(|_| panic!("no reply to {request:?}"));
             assert_eq!(result, Err(error));
         });
     }
