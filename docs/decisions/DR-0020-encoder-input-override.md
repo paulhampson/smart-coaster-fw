@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None. SYS-10 stays Planned. No status changes |
 | **Related** | Closes OI-0002 and OI-0010. New open item OI-0015. Found [#67](https://github.com/paulhampson/smart-coaster-fw/issues/67). Verification plan, sections 4.2, 5, 6.1 and 6.2 |
 
@@ -61,6 +61,10 @@ Both overrides are in the same register as the plan's old values, so one write c
 are in the changes below. The `enc` command of the test image will work in the same way.
 
 No firmware, test or tool changes. This change is only to documents.
+
+## User interface
+
+None. Users will see no difference.
 
 ## Why this option
 
