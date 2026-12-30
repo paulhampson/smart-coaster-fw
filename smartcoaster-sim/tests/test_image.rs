@@ -272,6 +272,21 @@ fn an_encoder_is_let_go_only_when_that_adds_no_step() {
 
 #[test]
 #[req("SYS-09")]
+fn a_refused_turn_leaves_the_encoder_alone() {
+    let _turn = take_turn();
+    let mut commands = Commands::new([true, true]);
+    for request in ["1 enc x", "2 enc 1 0", "3 enc 1 51", "4 enc 1 x"] {
+        assert_eq!(
+            commands.send(request),
+            (vec![], Err("bad-argument".into())),
+            "{request}"
+        );
+    }
+    assert_eq!(commands.0.hardware.drives, []);
+}
+
+#[test]
+#[req("SYS-09")]
 fn status_answers_when_the_storage_does_not() {
     let _turn = take_turn();
     let mut commands = Commands::new([false, false]);
