@@ -16,6 +16,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
+mod coverage;
 mod size;
 
 /// The test programs of `smartcoaster-core` that compare screens with reference images
@@ -46,6 +47,7 @@ enum Command_ {
     WasmWatch,
     Size { target: BuildTarget, update: bool },
     UpdateGolden,
+    Coverage,
 }
 
 fn main() {
@@ -168,6 +170,10 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
             Some(arg) => Err(format!("Unknown update-golden argument: {}", arg)),
             None => Ok(Command_::UpdateGolden),
         },
+        "coverage" => match args.get(1) {
+            Some(arg) => Err(format!("Unknown coverage argument: {}", arg)),
+            None => Ok(Command_::Coverage),
+        },
         "help" => Ok(Command_::Help),
         _ => Err(format!("Unknown command: {}", args[0])),
     }
@@ -194,6 +200,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::WasmWatch => watch_wasm(),
         Command_::Size { target, update } => check_size(&target, update),
         Command_::UpdateGolden => update_golden(),
+        Command_::Coverage => coverage::run(),
         Command_::Help => {
             print_usage();
             Ok(())
@@ -611,6 +618,7 @@ fn print_usage() {
          \trun         Build and run the specified target (bootloader, application, or firmware-loader-cli)\n\
          \tattach      Attach to the specified target with probe-rs (bootloader or application)\n\
          \tsize        Check the built firmware against its flash limits and static RAM baseline\n\
+         \tcoverage    Check that every requirement that is built has a test\n\
          \tupdate-golden  Accept the current screens as the reference images\n\
          \thelp        Show this help message\n\
          \n\
@@ -690,6 +698,12 @@ mod tests {
             Ok(Command_::UpdateGolden)
         ));
         assert!(parse(&["update-golden", "menu"]).is_err());
+    }
+
+    #[test]
+    fn coverage_takes_no_arguments() {
+        assert!(matches!(parse(&["coverage"]), Ok(Command_::Coverage)));
+        assert!(parse(&["coverage", "MON-01"]).is_err());
     }
 
     #[test]

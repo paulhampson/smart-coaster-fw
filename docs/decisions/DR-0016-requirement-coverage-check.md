@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Waiting for the developer* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | BOOT-01 and BOOT-06 get their first tests off the device. No status changes |
 | **Related** | Verification plan, section 9 and check ST-6. New open item OI-0014. OI-0011 also covers the bootloader change |
 

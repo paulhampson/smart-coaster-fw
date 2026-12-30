@@ -2528,8 +2528,11 @@ name = "smartcoaster-bootloader-core"
 version = "0.1.0"
 dependencies = [
  "ascon-hash",
+ "critical-section",
  "defmt 1.0.1",
  "embassy-boot",
+ "embassy-time",
+ "embedded-hal 1.0.0",
  "embedded-io-async",
  "embedded-storage",
  "log",

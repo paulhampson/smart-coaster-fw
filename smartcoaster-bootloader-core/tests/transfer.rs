@@ -155,6 +155,38 @@ fn the_coaster_sends_the_same_bytes_as_released_bootloaders() {
     );
 }
 
+// Whether the new firmware confirms that it started
+
+#[test]
+#[req("BOOT-06")]
+fn firmware_that_does_not_confirm_is_replaced_by_the_old_one() {
+    let coaster = Coaster::running(OLD);
+    let image = image(10_000);
+    transfer(&coaster, &image, perfect_link);
+
+    assert!(coaster.start_without_confirming().starts_with(&image));
+
+    coaster.assert_starts(OLD, "after new firmware did not confirm");
+    coaster.assert_starts(OLD, "after the old firmware confirmed");
+
+    transfer(&coaster, &image, perfect_link);
+    coaster.assert_starts(&image, "after a second update");
+}
+
+#[test]
+#[req("BOOT-06")]
+fn firmware_that_confirmed_stays() {
+    let coaster = Coaster::running(OLD);
+    let image = image(10_000);
+    transfer(&coaster, &image, perfect_link);
+    coaster.assert_starts(&image, "after the update");
+
+    for restart in 1..=3 {
+        let running = coaster.start_without_confirming();
+        assert!(running.starts_with(&image), "restart {restart}");
+    }
+}
+
 // Damaged, lost, repeated and out-of-order chunks
 
 #[test]

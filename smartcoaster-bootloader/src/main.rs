@@ -30,7 +30,7 @@ use embassy_executor::Spawner;
 use embassy_rp::flash::Flash;
 use embassy_rp::gpio::{Input, Pull};
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_time::{Duration, Timer};
+use embassy_time::Timer;
 
 use crate::display::DisplayManager;
 use crate::status_messaging::{BootloaderStatusChannel, BootloaderStatusMessage};
@@ -41,6 +41,7 @@ use embassy_rp::peripherals::I2C0;
 use embassy_rp::{bind_interrupts, peripherals};
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::{Builder, prelude::*};
+use smartcoaster_bootloader_core::button_check::held_at_power_on;
 
 static STATUS_CHANNEL: BootloaderStatusChannel = PubSubChannel::new();
 
@@ -107,29 +108,13 @@ async fn main(spawner: Spawner) -> ! {
     let mut current_state = updater.get_state().unwrap();
 
     if current_state == State::Boot {
-        let saved_state = updater.get_state().unwrap();
-
-        // check if button is pushed - if so and it's still held after 2 sec, enter DFU mode
+        // enter DFU mode if the button is held
         let push_btn_pin = resources.hmi_inputs.push_btn_pin;
-        let push_btn_input = Input::new(push_btn_pin, Pull::Up);
-        if push_btn_input.is_low() {
-            info!("Button pressed - checking for hold");
-            const CHECK_PERIOD: Duration = Duration::from_millis(50);
-            const HOLD_TIME: Duration = Duration::from_millis(2000);
-            for _ in 0..(HOLD_TIME.as_millis() / CHECK_PERIOD.as_millis()) {
-                Timer::after(CHECK_PERIOD).await;
-                status_publisher.publish_immediate(BootloaderStatusMessage::HoldButton);
-                if push_btn_input.is_high() {
-                    // released, carry on
-                    current_state = saved_state;
-                    info!("Button released early - continuing");
-                    break;
-                } else {
-                    // held, enter DFU mode
-                    info!("Button held - entering DFU mode");
-                    current_state = State::DfuDetach;
-                }
-            }
+        let mut push_btn_input = Input::new(push_btn_pin, Pull::Up);
+        let show_hold_prompt =
+            || status_publisher.publish_immediate(BootloaderStatusMessage::HoldButton);
+        if held_at_power_on(&mut push_btn_input, show_hold_prompt).await {
+            current_state = State::DfuDetach;
         }
     }
 
