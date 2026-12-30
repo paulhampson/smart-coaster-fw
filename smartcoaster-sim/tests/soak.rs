@@ -1,0 +1,229 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! SIM-SOAK: weeks of random use. The starting numbers are fixed, so each run is the same.
+//!
+//! Four coasters share the time, so that they can run side by side. Issues #7 and #11 stop a coaster that is used in some
+//! ways, so this test keeps away from those ways. OI-0013 lists them, to be removed with the bugs.
+
+mod common;
+
+use common::{EMPTY, Menu, calibrated_coaster, number};
+use smartcoaster_sim::Coaster;
+use smartcoaster_test_macros::req;
+use std::collections::BTreeSet;
+
+const DAYS: f64 = 8.0;
+const DAY: f64 = 24.0 * 3600.0;
+
+/// A xorshift generator.
+struct Random(u64);
+
+impl Random {
+    /// From 0 to one less than this.
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) % limit
+    }
+
+    /// Up to 4 steps either way.
+    fn steps(&mut self) -> i32 {
+        self.below(9) as i32 - 4
+    }
+}
+
+struct Soak {
+    coaster: Coaster,
+    random: Random,
+    menu: Menu,
+    seconds: f64,
+    /// The latest inputs, for when the test fails.
+    inputs: Vec<String>,
+    states: BTreeSet<String>,
+}
+
+impl Soak {
+    fn new(number: u64) -> Self {
+        let mut coaster = calibrated_coaster(&format!("soak-{number}"));
+        coaster.advance(10.0);
+        Self {
+            coaster,
+            random: Random(number * 7919 + 1),
+            menu: Menu::new(),
+            seconds: 0.0,
+            inputs: Vec::new(),
+            states: BTreeSet::new(),
+        }
+    }
+
+    fn advance(&mut self, seconds: f64) {
+        self.coaster.advance(seconds);
+        self.seconds += seconds;
+    }
+
+    fn weigh(&mut self, grams: u64) {
+        self.inputs.push(format!("{grams} g"));
+        self.coaster.send(&format!("weight set {grams}"));
+        self.advance(5.0);
+    }
+
+    fn drink_or_refill(&mut self) {
+        let before = 100 + self.random.below(500);
+        self.weigh(before);
+        self.weigh(0);
+        let after = before - 50 + self.random.below(100);
+        self.weigh(after);
+    }
+
+    fn turn_on_monitoring_screen(&mut self) {
+        let steps = self.random.steps();
+        self.inputs.push(format!("turn {steps}"));
+        self.coaster.turn(steps);
+        self.advance(1.0);
+    }
+
+    /// Messages that the monitoring screen has not read. When there is no more room, input stops (issue #7).
+    fn unread(&mut self) -> f64 {
+        let lines = self.coaster.send("tasks");
+        let mut lines = lines.iter();
+        let waiting = lines.find_map(|line| line.strip_prefix("channel=drink-monitor waiting="));
+        number(waiting.unwrap())
+    }
+
+    /// Turns and presses at random in the settings, then goes back to monitoring.
+    fn visit_settings(&mut self) {
+        self.inputs.push("open settings".into());
+        self.coaster.click();
+        for _ in 0..self.random.below(20) {
+            if self.unread() > 0.0 {
+                break;
+            }
+            let state = self.coaster.state();
+            let in_menu = state == "Settings";
+            let steps = self.random.steps();
+            let press = self.random.below(3) == 0;
+            // Calibration sends many messages too (issue #7)
+            let press = press && !(in_menu && self.menu.highlighted() == "Calibration");
+            let input = if press {
+                "press"
+            } else {
+                &format!("turn {steps}")
+            };
+            self.inputs.push(format!("{input} in {state}"));
+            match (in_menu, press) {
+                (true, true) => self.menu.click(&mut self.coaster),
+                (true, false) => self.menu.turn(&mut self.coaster, steps),
+                (false, true) => self.coaster.click(),
+                (false, false) => self.coaster.turn(steps),
+            }
+            self.states.insert(state);
+            self.advance(0.3);
+        }
+        self.go_back();
+    }
+
+    /// Finds the way back to monitoring, as a user would.
+    fn go_back(&mut self) {
+        for _ in 0..200 {
+            let state = self.coaster.state();
+            match state.as_str() {
+                "Monitoring" => return,
+                "Settings" => self.menu.leave(&mut self.coaster),
+                "TestScreen" => {
+                    self.coaster.send("btn hold 2100");
+                }
+                _ => {
+                    // Presses each choice in turn, until one closes the screen
+                    self.coaster.click();
+                    if self.coaster.state() == state {
+                        self.coaster.turn(1);
+                    }
+                }
+            }
+            self.advance(0.3);
+        }
+        panic!("no way back from {}", self.coaster.state());
+    }
+
+    /// Whether the coaster notices that something is put on it. It may take a second try, because the drink monitor may
+    /// still be busy with the event before.
+    fn notices_a_vessel(&mut self) -> bool {
+        (0..2).any(|_| {
+            self.coaster.send(&format!("weight raw {EMPTY}"));
+            self.advance(5.0);
+            self.weigh(540);
+            self.coaster.value("status", "substate") == "VesselPlaced"
+        })
+    }
+
+    fn run(mut self) -> BTreeSet<String> {
+        let heap_used = self.coaster.value("mem", "heap-used");
+        while self.seconds < DAYS * DAY {
+            match self.random.below(10) {
+                0..=4 => self.drink_or_refill(),
+                5..=6 => self.turn_on_monitoring_screen(),
+                _ => self.visit_settings(),
+            }
+            let wait = self.random.below(3600);
+            self.advance(wait as f64);
+
+            let recent = self.inputs.len().saturating_sub(40);
+            self.inputs.drain(..recent);
+            let state = self.coaster.state();
+            assert!(
+                state == "Monitoring" && self.notices_a_vessel(),
+                "stopped in {state} after {:.2} days, after {:?}: {:?}",
+                self.seconds / DAY,
+                self.inputs,
+                self.coaster.send("tasks")
+            );
+        }
+        let now_used = self.coaster.value("mem", "heap-used");
+        assert_eq!(now_used, heap_used, "bytes of heap in use");
+        self.states
+    }
+}
+
+/// Runs one of the coasters. Between its visits to the settings it must have opened most of the screens there, or the
+/// test does not show much.
+fn soak(number: u64) {
+    let states = Soak::new(number).run();
+    assert!(states.len() >= 8, "it only opened {states:?}");
+}
+
+#[test]
+#[req("DSP-02")]
+fn soak_1() {
+    soak(1);
+}
+
+#[test]
+#[req("DSP-02")]
+fn soak_2() {
+    soak(2);
+}
+
+#[test]
+#[req("DSP-02")]
+fn soak_3() {
+    soak(3);
+}
+
+#[test]
+#[req("DSP-02")]
+fn soak_4() {
+    soak(4);
+}
