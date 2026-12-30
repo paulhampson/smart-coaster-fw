@@ -66,9 +66,9 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs all the unit tests (section 3.2), and parts of CT-HMI, CT-RTC, CT-LED, CT-STO
-  and CT-MON. It also compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs
-  CLI, and the `web` job runs WEB.
+  ST-6. The `unit and component` job runs all the unit tests (section 3.2), CT-MON and CT-APP, and parts of CT-HMI, CT-RTC,
+  CT-LED and CT-STO. It also compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job
+  runs CLI, and the `web` job runs WEB.
 - T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
   is in `smartcoaster-bootloader-core`.
 - Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
@@ -103,9 +103,9 @@ settings can be faked without further change.
 
 - **Virtual clock:** use the `mock-driver` feature of `embassy-time`. A quick trial ran an hour of a repeating
   60-second timer in about 2 ms.
-- **One process per test:** the application's channels and stores are `static`. Run tests with `cargo nextest`, which
-  starts a process for each test, so no state leaks between them. Until `cargo nextest` is added, each test program in
-  `tests/` that uses a `static` holds one test, because `cargo test` starts a process for each program.
+- **Clean start for each test:** the application's channels and stores are `static`. A test program in `tests/` that uses
+  them holds one test, because `cargo test` starts a process for each program. It may hold more if every test in it first
+  empties the stores and channels it uses, and the tests take turns.
 - **Flash model:** a RAM-backed `NorFlash` with the real page and sector sizes. It rejects writes to flash that has not
   been erased, and can fail or stop part-way through an operation on demand.
 - **No sleeps:** a test waits for a condition with a time limit, never for a fixed delay.
@@ -547,7 +547,7 @@ the pull request that builds it.
 | WGH-02 | CT-APP, SIM-CAL, UI-SET | HT-03 |
 | WGH-03 | UT-WGH, CT-WGH | HT-03 |
 | WGH-04 | CT-STO, SIM-CAL | HT-03 |
-| WGH-05 | CT-WGH, CT-APP, SIM-ERR | HT-16 |
+| WGH-05 | CT-WGH, CT-MON, CT-APP, SIM-ERR | HT-16 |
 
 **Drink monitoring**
 
@@ -597,7 +597,7 @@ the pull request that builds it.
 | SET-02 | CT-APP | HT-09, RT-02 |
 | SET-03 | UI-MENU | HT-09 |
 | SET-04 | UI-MENU, SIM-SET | HT-09 |
-| SET-05 | UI-MENU, CT-APP | HT-09 |
+| SET-05 | UI-MENU | HT-09 |
 | SET-06 | UT-SET, SIM-SET | HT-10 |
 | SET-07 | UT-SET, SIM-SET | HT-10, HT-14 |
 | SET-08 | UT-SET, CT-LED | HT-10 |

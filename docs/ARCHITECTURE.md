@@ -644,7 +644,7 @@ sequenceDiagram
 
 - Replies do not say which request they answer. This is safe only while one task at a time makes requests.
 - `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
-  this as a scale error and stops.
+  this as a scale error (section 7.5).
 
 ### 7.5 Drink monitoring
 
@@ -661,10 +661,18 @@ stateDiagram-v2
     WaitingForActivity --> Error: scale error
     VesselPlaced --> Error: scale error
     VesselRemoved --> Error: scale error
-    Error --> [*]: restart needed
+    Error --> [*]: restart needed, see below
 ```
 
 A weight is stable when four readings in a row are within 5 g.
+
+The error message asks the user to restart the coaster. What the drink monitor does until then depends on when the scale
+failed:
+
+- **While it waited for a stable weight:** it stops for good, and no longer reads its messages
+  ([#14](https://github.com/paulhampson/smart-coaster-fw/issues/14)).
+- **At any other time:** each message it gets makes it try the scale again. If the scale still fails, it sends the error
+  again. If the scale works, monitoring carries on, but the screen shows the error until the vessel is next moved.
 
 ```mermaid
 sequenceDiagram
@@ -1031,10 +1039,11 @@ The application records its version, git commit and tag at build time with the `
   module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-  It also compares every screen, including those of the bootloader, with a reference image, and runs whole firmware
-  transfers between the bootloader's download loop and the host session. The command-line tool, and the web page in a
-  browser, are run against a simulated coaster in update mode. The application and bootloader crates have no automated
-  tests of their own yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
+  It runs the drink monitor and the application manager as whole tasks with a virtual clock. It also compares every
+  screen, including those of the bootloader, with a reference image, and runs whole firmware transfers between the
+  bootloader's download loop and the host session. The command-line tool, and the web page in a browser, are run against
+  a simulated coaster in update mode. The application and bootloader crates have no automated tests of their own yet.
+  [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 
 ## 11. How to extend the firmware
 

@@ -1,0 +1,444 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! CT-MON: the drink monitor over time, with a fake scale and flash. MON-01 to MON-05, MON-07 to MON-09, TGT-01, TGT-05,
+//! NVM-03, WGH-05.
+//!
+//! Each test begins with `clean_start`, because the log, the settings channel and the time are shared through `static`s.
+
+mod common;
+
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use common::drink_monitor::{
+    APPLICATION, NOTICED_MS, Scale, Sent, assert_last, clean_start, log_config, run_monitor,
+    run_monitor_with_reader, substates,
+};
+use common::{MemorySettings, RamFlash, run_slowly, storage_after_restart, wait_ms};
+use smartcoaster_core::application::messaging::ApplicationMessage;
+use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
+use smartcoaster_core::drink_monitor::messaging::{
+    DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
+};
+use smartcoaster_core::hmi::messaging::HmiMessage;
+use smartcoaster_core::hmi::rotary_encoder::Direction;
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
+use smartcoaster_core::storage::historical::{
+    DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
+};
+use smartcoaster_core::storage::settings::messaging::{
+    SETTINGS_CHANNEL, SettingData, SettingsMessage,
+};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
+use smartcoaster_core::storage::storage_manager::StorageManager;
+use smartcoaster_test_macros::req;
+use std::cell::Cell;
+
+/// Long enough for the monitor to start and send its first updates
+const START_MS: u64 = 5000;
+/// Longer than the time between two regular updates
+const MINUTE_MS: u64 = 61_000;
+
+fn time(day: u32, hour: u32, minute: u32, second: u32) -> NaiveDateTime {
+    let date = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
+    date.and_hms_opt(hour, minute, second).unwrap()
+}
+
+fn morning() -> NaiveDateTime {
+    time(30, 10, 0, 0)
+}
+
+/// A daily target of 2000 ml by 20:00, and an hourly target that is not in use
+fn settings() -> MemorySettings {
+    let target_time = NaiveTime::from_hms_opt(20, 0, 0).unwrap();
+    MemorySettings::with(&[
+        (
+            SettingsAccessorId::MonitoringTargetType,
+            SettingValue::SmallUInt(0),
+        ),
+        (
+            SettingsAccessorId::MonitoringTargetDaily,
+            SettingValue::UInt(2000),
+        ),
+        (
+            SettingsAccessorId::MonitoringTargetHourly,
+            SettingValue::UInt(125),
+        ),
+        (
+            SettingsAccessorId::MonitoringDailyTargetTime,
+            SettingValue::Time(target_time),
+        ),
+    ])
+}
+
+fn scale(grams: f32) -> Scale {
+    Scale(Cell::new(Ok(grams)))
+}
+
+async fn put(scale: &Scale, grams: f32) {
+    scale.0.set(Ok(grams));
+    wait_ms(NOTICED_MS).await;
+}
+
+/// Runs the monitor from a clean start, with empty flash. The script begins once the first updates have been sent.
+fn monitor(now: NaiveDateTime, scale: &Scale, sent: &Sent, script: impl Future<Output = ()>) {
+    run_slowly(async {
+        clean_start(&RamFlash::new(), now).await;
+        run_monitor(scale, &settings(), sent, async {
+            wait_ms(START_MS).await;
+            sent.take();
+            script.await;
+        })
+        .await;
+    });
+}
+
+/// How many of `count` messages the application channel takes, when each has time to be read
+async fn messages_taken(count: usize) -> usize {
+    let application = APPLICATION.publisher().unwrap();
+    let mut taken = 0;
+    for _ in 0..count {
+        let turn = HmiMessage::EncoderUpdate(Direction::Clockwise);
+        if application
+            .try_publish(ApplicationMessage::HmiInput(turn))
+            .is_ok()
+        {
+            taken += 1;
+        }
+        wait_ms(100).await;
+    }
+    taken
+}
+
+/// Every drink in flash, in order. Records with no drink are left out
+async fn drinks_in_flash(flash: &RamFlash) -> Vec<f32> {
+    let mut storage = storage_after_restart(flash).await;
+    let mut buffer = [[0; DATA_BUFFER_SIZE]; 100];
+    let config = log_config();
+    let count = storage.get_log_items(&config, 0, 100, &mut buffer);
+    let count = count.await.unwrap();
+    assert!(count < 100, "there may be more");
+    let entries = buffer[..count].iter().map(|bytes| {
+        let entry = RetrievedLogEntry::from_buffer(bytes).unwrap();
+        DrinkMonitorLogData::from_bytes(&entry.data)
+            .unwrap()
+            .get_last_consumption()
+    });
+    entries.filter(|amount| *amount != 0.0).collect()
+}
+
+#[test]
+#[req("MON-01", "MON-02")]
+fn only_a_change_of_more_than_10_g_is_a_vessel() {
+    let (scale, sent) = (scale(0.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        put(&scale, 10.0).await;
+        put(&scale, 0.0).await;
+        assert_eq!(substates(&sent.take()), []);
+
+        put(&scale, 10.5).await;
+        assert_eq!(substates(&sent.take()), [Substate::VesselPlaced]);
+        put(&scale, 0.5).await;
+        put(&scale, 10.5).await;
+        assert_eq!(substates(&sent.take()), []);
+
+        put(&scale, 0.0).await;
+        assert_eq!(substates(&sent.take()), [Substate::VesselRemoved]);
+    });
+}
+
+#[test]
+#[req("MON-02")]
+fn a_vessel_counts_only_once_its_weight_is_steady() {
+    let (scale, sent) = (scale(0.0), Sent::default());
+    // Changes more often than once in four readings, so that any four in a row see both weights
+    let swing = async |grams: f32| {
+        for _ in 0..40 {
+            scale.0.set(Ok(300.0));
+            wait_ms(130).await;
+            scale.0.set(Ok(300.0 + grams));
+            wait_ms(130).await;
+        }
+    };
+    monitor(morning(), &scale, &sent, async {
+        swing(6.0).await;
+        assert_eq!(substates(&sent.take()), []);
+        swing(4.0).await;
+        assert_eq!(substates(&sent.take()), [Substate::VesselPlaced]);
+    });
+}
+
+#[test]
+#[req("MON-03", "MON-04", "MON-07")]
+fn drinks_add_up_and_refills_do_not() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        // Weight when put back, what was drunk, and the total
+        let cycles = [
+            (350.0, 150.0, 150.0),
+            (350.0, 0.0, 150.0), // put back untouched
+            (600.0, 0.0, 150.0), // refilled
+            (580.0, 20.0, 170.0),
+            (700.0, 0.0, 170.0), // refilled
+            (200.0, 500.0, 670.0),
+        ];
+        for (grams, drink, total) in cycles {
+            put(&scale, 0.0).await;
+            put(&scale, grams).await;
+            let updates = sent.take();
+            assert_eq!(
+                substates(&updates),
+                [Substate::VesselRemoved, Substate::VesselPlaced]
+            );
+            assert_last(&updates, Update::Consumption(drink));
+            assert_last(&updates, Update::TotalConsumed(total));
+            assert_last(&updates, Update::LastHourConsumptionRate(total));
+        }
+    });
+}
+
+#[test]
+#[req("MON-05")]
+fn a_vessel_on_the_coaster_at_midnight_starts_a_new_total() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(time(30, 23, 58, 0), &scale, &sent, async {
+        put(&scale, 0.0).await;
+        put(&scale, 400.0).await;
+        assert_last(&sent.take(), Update::TotalConsumed(100.0));
+
+        RTC_TIME_UPDATE.sender().send(time(31, 0, 0, 0));
+        wait_ms(MINUTE_MS).await;
+        put(&scale, 0.0).await;
+        put(&scale, 350.0).await;
+        let updates = sent.take();
+        assert_last(&updates, Update::Consumption(50.0));
+        assert_last(&updates, Update::TotalConsumed(50.0));
+        // Both drinks are in the last hour
+        assert_last(&updates, Update::LastHourConsumptionRate(150.0));
+    });
+}
+
+#[test]
+#[req("MON-05")]
+fn a_vessel_off_the_coaster_at_midnight_starts_a_new_total() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(time(30, 23, 58, 0), &scale, &sent, async {
+        put(&scale, 0.0).await;
+        put(&scale, 400.0).await;
+        put(&scale, 0.0).await;
+        RTC_TIME_UPDATE.sender().send(time(31, 0, 0, 0));
+        wait_ms(MINUTE_MS).await;
+        sent.take();
+
+        // The weight from before midnight is still used
+        put(&scale, 330.0).await;
+        let updates = sent.take();
+        assert_last(&updates, Update::Consumption(70.0));
+        assert_last(&updates, Update::TotalConsumed(70.0));
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #54:")]
+#[req("MON-05")]
+fn a_drink_just_after_midnight_is_in_the_new_total() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(time(30, 23, 59, 50), &scale, &sent, async {
+        put(&scale, 0.0).await;
+        RTC_TIME_UPDATE.sender().send(time(31, 0, 0, 5));
+        put(&scale, 300.0).await;
+        let updates = sent.take();
+        assert_last(&updates, Update::Consumption(200.0));
+        assert!(
+            updates.contains(&Update::TotalConsumed(200.0)),
+            "issue #54: the drink is not in the total in {updates:?}"
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #53:")]
+#[req("MON-02")]
+fn a_vessel_lifted_as_a_message_arrives_is_noticed() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        // The scale is read every 200 ms, so try different moments between two readings
+        const LIFTS: u64 = 10;
+        let mut noticed = 0;
+        for lift in 0..LIFTS {
+            wait_ms(lift * 20).await;
+            scale.0.set(Ok(0.0));
+            wait_ms(1).await;
+            assert_eq!(messages_taken(1).await, 1);
+            wait_ms(NOTICED_MS).await;
+            if substates(&sent.take()) == [Substate::VesselRemoved] {
+                noticed += 1;
+            }
+            put(&scale, 500.0).await;
+            sent.take();
+        }
+        assert_eq!(noticed, LIFTS, "issue #53: a change was missed");
+    });
+}
+
+#[test]
+#[req("TGT-01", "TGT-05")]
+fn target_type_can_be_changed_while_running() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let choose = |target_type| {
+        let data = SettingData {
+            setting_id: SettingsAccessorId::MonitoringTargetType,
+            value: SettingValue::SmallUInt(target_type),
+        };
+        let publisher = SETTINGS_CHANNEL.immediate_publisher();
+        publisher.publish_immediate(SettingsMessage::Change(data));
+    };
+    monitor(morning(), &scale, &sent, async {
+        choose(1);
+        wait_ms(NOTICED_MS).await;
+        let updates = sent.take();
+        assert_last(
+            &updates,
+            Update::TargetMode(MonitoringTargetPeriodOptions::Hourly),
+        );
+        assert_last(&updates, Update::TargetRate(125.0));
+
+        choose(0);
+        wait_ms(NOTICED_MS).await;
+        let updates = sent.take();
+        assert_last(
+            &updates,
+            Update::TargetMode(MonitoringTargetPeriodOptions::Daily),
+        );
+        assert_last(&updates, Update::TargetConsumption(2000.0));
+        assert_last(&updates, Update::TargetRate(200.0)); // 2000 ml in 10 hours
+    });
+}
+
+#[test]
+#[req("MON-03", "MON-08", "NVM-03")]
+fn monitoring_carries_on_after_a_restart() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let settings = settings();
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, morning()).await;
+        run_monitor(&scale, &settings, &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(150.0));
+
+        clean_start(&flash, time(30, 11, 30, 0)).await;
+        run_monitor(&scale, &settings, &sent, async {
+            wait_ms(START_MS).await;
+            let updates = sent.take();
+            assert_eq!(substates(&updates), []);
+            assert_last(&updates, Update::TotalConsumed(150.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(0.0));
+
+            put(&scale, 0.0).await;
+            put(&scale, 300.0).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::Consumption(50.0));
+            assert_last(&updates, Update::TotalConsumed(200.0));
+        })
+        .await;
+        assert_eq!(drinks_in_flash(&flash).await, [150.0, 50.0]);
+    });
+}
+
+#[test]
+#[req("MON-09")]
+fn a_slow_reader_gets_every_update() {
+    let updates_with_pause = |pause_ms| {
+        let (scale, sent) = (scale(500.0), Sent::default());
+        run_slowly(async {
+            clean_start(&RamFlash::new(), morning()).await;
+            let script = async {
+                wait_ms(15_000).await;
+                for grams in [0.0, 400.0, 0.0, 250.0] {
+                    scale.0.set(Ok(grams));
+                    wait_ms(8_000).await;
+                }
+            };
+            run_monitor_with_reader(&scale, &settings(), &sent, pause_ms, script).await;
+        });
+        sent.take()
+    };
+    let updates = updates_with_pause(500);
+    assert_last(&updates, Update::TotalConsumed(250.0));
+    assert_eq!(updates, updates_with_pause(0));
+}
+
+#[test]
+#[req("MON-03", "NVM-03")]
+fn drinks_are_counted_while_flash_writes_fail() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, morning()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            flash.set_writes_fail(true);
+            put(&scale, 0.0).await;
+            put(&scale, 400.0).await;
+            assert_last(&sent.take(), Update::TotalConsumed(100.0));
+            wait_ms(5 * MINUTE_MS).await;
+
+            // Once the flash works again, drinks are logged again
+            flash.set_writes_fail(false);
+            put(&scale, 0.0).await;
+            put(&scale, 370.0).await;
+            assert_last(&sent.take(), Update::TotalConsumed(130.0));
+        })
+        .await;
+        assert_eq!(drinks_in_flash(&flash).await, [30.0]);
+    });
+}
+
+const SCALE_ERROR: Substate = Substate::Error("Scale reading failed. Restart device");
+
+#[test]
+#[req("WGH-05")]
+fn messages_are_read_after_a_scale_error() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+        assert_eq!(messages_taken(40).await, 40);
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #14:")]
+#[req("WGH-05")]
+fn messages_are_read_after_a_scale_error_while_settling() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        scale.0.set(Ok(0.0));
+        wait_ms(300).await;
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+        assert_eq!(
+            messages_taken(40).await,
+            40,
+            "issue #14: the drink monitor stopped reading application messages"
+        );
+    });
+}

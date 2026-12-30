@@ -1,0 +1,601 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! CT-APP: the application state machine, with fake input, screens, scale and drink monitor. WGH-02, WGH-05, MON-09,
+//! DSP-02, DSP-10, SET-02, SET-09, SET-10, SYS-02.
+//!
+//! Each test has its own channels. The one that also runs the real drink monitor begins with `clean_start`.
+
+mod common;
+
+use chrono::NaiveDate;
+use common::drink_monitor::{self, Sent, clean_start, run_monitor, substates};
+use common::{MemorySettings, RamFlash, run_in_steps, run_slowly, wait_ms};
+use core::alloc::{GlobalAlloc, Layout};
+use embassy_futures::select::{Either3, select3};
+use embassy_sync::pubsub::PubSubChannel;
+use embassy_time::Duration;
+use embedded_alloc::LlffHeap as Heap;
+use smartcoaster_core::application::application_manager::ApplicationManager;
+use smartcoaster_core::application::application_state::{
+    ApplicationState as State, CalibrationStateSubstates as Step, ConfirmationId,
+};
+use smartcoaster_core::application::messaging::{
+    ApplicationChannel, ApplicationData as Data, ApplicationMessage as Message,
+};
+use smartcoaster_core::drink_monitor::messaging::{
+    DrinkMonitorChannel, DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
+};
+use smartcoaster_core::hmi::messaging::{
+    HmiChannel, HmiChannelPublisher, HmiMessage, UiActionChannel, UiActionChannelPublisher,
+    UiRequestMessage as Request,
+};
+use smartcoaster_core::hmi::rotary_encoder::Direction;
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::storage::settings::SettingsAccessorId;
+use smartcoaster_core::weight::WeighingSystem;
+use smartcoaster_test_macros::req;
+use std::cell::{Cell, RefCell};
+
+const TURN: HmiMessage = HmiMessage::EncoderUpdate(Direction::Clockwise);
+const TURN_BACK: HmiMessage = HmiMessage::EncoderUpdate(Direction::CounterClockwise);
+const PRESS: HmiMessage = HmiMessage::PushButtonPressed(true);
+const RELEASE: HmiMessage = HmiMessage::PushButtonPressed(false);
+const INPUTS: [HmiMessage; 4] = [TURN, TURN_BACK, PRESS, RELEASE];
+
+/// States that are left only when their screen asks for it
+const SCREENS: [State; 8] = [
+    State::NumberEntry(SettingsAccessorId::MonitoringTargetDaily),
+    State::NumberEntry(SettingsAccessorId::MonitoringTargetHourly),
+    State::TimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
+    State::DateTimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
+    State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),
+    State::SetSystemDateTime,
+    State::HeapStatus,
+    State::AboutScreen,
+];
+
+/// How long each step of calibration takes
+const SCALE_STEP_MS: u64 = 2000;
+const READING_MS: u64 = 250;
+
+/// Records what it is asked to do. One of the steps can fail.
+#[derive(Default)]
+struct FakeScale {
+    calls: RefCell<Vec<String>>,
+    fails_at: Option<&'static str>,
+    readings_fail: Cell<bool>,
+}
+
+impl FakeScale {
+    async fn step(&self, call: String) -> Result<(), ()> {
+        let fails = self.fails_at == Some(call.as_str());
+        self.calls.borrow_mut().push(call);
+        wait_ms(SCALE_STEP_MS).await;
+        if fails { Err(()) } else { Ok(()) }
+    }
+}
+
+impl WeighingSystem for &FakeScale {
+    type Error = ();
+
+    async fn stabilize_measurements(&mut self) -> Result<(), ()> {
+        self.step("stabilise".into()).await
+    }
+
+    async fn tare(&mut self) -> Result<(), ()> {
+        self.step("tare".into()).await
+    }
+
+    async fn calibrate(&mut self, mass: f32) -> Result<(), ()> {
+        self.step(format!("calibrate {mass}")).await
+    }
+
+    async fn get_instantaneous_weight_grams(&mut self) -> Result<f32, ()> {
+        unimplemented!("not used by the application manager")
+    }
+
+    async fn get_reading(&mut self) -> Result<f32, ()> {
+        wait_ms(READING_MS).await;
+        if self.readings_fail.get() {
+            return Err(());
+        }
+        Ok(12.5)
+    }
+}
+
+/// A running application manager. The test takes the place of the tasks around it.
+struct Application<'a> {
+    requests: UiActionChannelPublisher<'static>,
+    input: HmiChannelPublisher<'static>,
+    heap: &'static Heap,
+    seen: &'a RefCell<Vec<Message>>,
+}
+
+impl Application<'_> {
+    /// Everything sent to the other tasks since the last time this was called
+    async fn seen(&self) -> Vec<Message> {
+        wait_ms(5).await;
+        self.seen.take()
+    }
+
+    fn request(&self, request: Request) {
+        self.requests.publish_immediate(request);
+    }
+
+    fn input(&self, input: HmiMessage) {
+        self.input.publish_immediate(input);
+    }
+
+    /// Asks for a state, as a screen does, and gives what was sent after the change
+    #[track_caller]
+    fn go_to(&self, state: State) -> impl Future<Output = Vec<Message>> {
+        let caller = core::panic::Location::caller();
+        async move {
+            self.request(Request::ChangeState(state));
+            let mut seen = self.seen().await;
+            assert!(!seen.is_empty(), "no change to {state:?} at {caller}");
+            assert_eq!(seen.remove(0), Message::ApplicationStateUpdate(state));
+            seen
+        }
+    }
+}
+
+fn leak<T>(value: T) -> &'static T {
+    Box::leak(Box::new(value))
+}
+
+/// 4 KB, with some in use
+fn heap() -> &'static Heap {
+    const SIZE: usize = 4096;
+    let heap = leak(Heap::empty());
+    let memory = Box::leak(vec![0_u64; SIZE / 8].into_boxed_slice());
+    // SAFETY: the memory is never freed or used for anything else, and the heap is set up once
+    unsafe { heap.init(memory.as_mut_ptr() as usize, SIZE) };
+    // SAFETY: the size is not zero
+    let used = unsafe { heap.alloc(Layout::new::<[u8; 100]>()) };
+    assert!(!used.is_null());
+    heap
+}
+
+/// Runs the application manager until the script ends
+async fn run_application(
+    application: &'static ApplicationChannel,
+    updates: &'static DrinkMonitorChannel,
+    scale: &FakeScale,
+    script: impl AsyncFnOnce(Application<'_>),
+) {
+    let requests: &'static UiActionChannel = leak(PubSubChannel::new());
+    let input: &'static HmiChannel = leak(PubSubChannel::new());
+    let heap = heap();
+    let seen = RefCell::new(Vec::new());
+    let mut subscriber = application.subscriber().unwrap();
+    let mut manager = ApplicationManager::new(application.publisher().unwrap(), scale, heap);
+
+    let run = manager.run(
+        requests.subscriber().unwrap(),
+        input.subscriber().unwrap(),
+        updates.subscriber().unwrap(),
+    );
+    let receiver = async {
+        loop {
+            let message = subscriber.next_message_pure().await;
+            seen.borrow_mut().push(message);
+        }
+    };
+    let script = script(Application {
+        requests: requests.publisher().unwrap(),
+        input: input.publisher().unwrap(),
+        heap,
+        seen: &seen,
+    });
+    match select3(run, receiver, script).await {
+        Either3::First(()) | Either3::Second(()) => panic!("the application manager stopped"),
+        Either3::Third(()) => {}
+    }
+}
+
+/// Runs a script with a fake drink monitor, once the application is monitoring
+fn with_application(
+    scale: &FakeScale,
+    script: impl AsyncFnOnce(Application<'_>, &'static DrinkMonitorChannel),
+) {
+    let updates = leak(PubSubChannel::new());
+    run_slowly(run_application(
+        leak(PubSubChannel::new()),
+        updates,
+        scale,
+        async |application| {
+            assert_eq!(
+                application.seen().await,
+                [State::Startup, State::Monitoring].map(Message::ApplicationStateUpdate)
+            );
+            script(application, updates).await;
+        },
+    ));
+}
+
+fn step(step: Step) -> Message {
+    Message::ApplicationDataUpdate(Data::CalibrationSubstate(step))
+}
+
+#[test]
+#[req("SET-02", "SET-09", "SET-10", "SYS-02")]
+fn every_screen_is_entered_and_left_on_request() {
+    with_application(&FakeScale::default(), async |application, _| {
+        for screen in SCREENS {
+            assert_eq!(application.go_to(State::Settings).await, []);
+            let details = application.go_to(screen).await;
+            if screen == State::HeapStatus {
+                let (used, free) = (application.heap.used(), application.heap.free());
+                assert!(used > 0 && used < free);
+                let status = Message::ApplicationDataUpdate(Data::HeapStatus { used, free });
+                assert_eq!(details, [status]);
+            } else {
+                assert_eq!(details, []);
+            }
+        }
+        assert_eq!(application.go_to(State::Settings).await, []);
+        assert_eq!(application.go_to(State::Monitoring).await, []);
+    });
+}
+
+#[test]
+#[req("DSP-02", "SET-02", "SET-09")]
+fn every_input_is_passed_to_the_screen() {
+    with_application(&FakeScale::default(), async |application, _| {
+        let states = [State::Monitoring, State::Settings];
+        for state in states.into_iter().chain(SCREENS) {
+            application.go_to(state).await;
+            for input in INPUTS {
+                application.input(input);
+                // Nothing else is sent, so the state does not change
+                assert_eq!(
+                    application.seen().await,
+                    [Message::HmiInput(input)],
+                    "in {state:?}"
+                );
+            }
+        }
+    });
+}
+
+#[test]
+#[req("DSP-10", "SET-10")]
+fn settings_are_passed_on() {
+    with_application(&FakeScale::default(), async |application, _| {
+        application.go_to(State::Settings).await;
+        for (request, data) in [
+            (Request::ChangeLedBrightness(11), Data::LedBrightness(11)),
+            (
+                Request::ChangeDisplayBrightness(22),
+                Data::DisplayBrightness(22),
+            ),
+            (Request::ChangeDisplayTimeout(33), Data::DisplayTimeout(33)),
+        ] {
+            application.request(request);
+            assert_eq!(
+                application.seen().await,
+                [Message::ApplicationDataUpdate(data)]
+            );
+        }
+        // The history can be cleared only from the screen that asks first
+        application.request(Request::ClearHistoricalConsumptionLog());
+        assert_eq!(application.seen().await, []);
+
+        let confirm = State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog);
+        application.go_to(confirm).await;
+        application.request(Request::ClearHistoricalConsumptionLog());
+        application.request(Request::ChangeState(State::Settings));
+        assert_eq!(
+            application.seen().await,
+            [
+                Message::ClearHistoricalConsumptionLog,
+                Message::ApplicationStateUpdate(State::Settings)
+            ]
+        );
+    });
+}
+
+#[test]
+#[req("MON-09")]
+fn drink_updates_are_passed_on_while_monitoring() {
+    with_application(&FakeScale::default(), async |application, updates| {
+        let monitor = updates.publisher().unwrap();
+        for update in [
+            Update::Consumption(1.0),
+            Update::DayAverageHourlyConsumptionRate(2.0),
+            Update::LastHourConsumptionRate(3.0),
+            Update::TargetRate(4.0),
+            Update::TotalConsumed(5.0),
+            Update::TargetConsumption(6.0),
+            Update::TargetMode(MonitoringTargetPeriodOptions::Hourly),
+            Update::UpdateMonitoringSubstate(Substate::Error("An error")),
+            Update::LastHour(true),
+        ] {
+            monitor.publish(update).await;
+            assert_eq!(
+                application.seen().await,
+                [Message::ApplicationDataUpdate(Data::MonitoringUpdate(
+                    update
+                ))]
+            );
+        }
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #7:")]
+#[req("MON-09")]
+fn drink_updates_are_read_in_every_state() {
+    // Not the error screen, because the coaster must be restarted then
+    let states = [
+        State::Monitoring,
+        State::Settings,
+        State::TestScreen,
+        State::Calibration,
+    ];
+    let mut blocked = Vec::new();
+    for state in states.into_iter().chain(SCREENS) {
+        with_application(&FakeScale::default(), async |application, updates| {
+            application.go_to(state).await;
+            let monitor = updates.publisher().unwrap();
+            for n in 0..30 {
+                if monitor
+                    .try_publish(Update::TotalConsumed(n as f32))
+                    .is_err()
+                {
+                    blocked.push(state);
+                    break;
+                }
+                wait_ms(10).await;
+            }
+        });
+    }
+    assert!(!blocked.contains(&State::Monitoring));
+    assert_eq!(
+        blocked,
+        [],
+        "issue #7: the drink monitor has to wait in these states"
+    );
+}
+
+#[test]
+#[should_panic(expected = "issue #7:")]
+#[req("MON-09")]
+fn monitoring_and_input_carry_on_during_30_minutes_in_settings() {
+    let sent = Sent::default();
+    let scale = drink_monitor::Scale(Cell::new(Ok(500.0)));
+    let app_scale = FakeScale::default();
+    let settings = MemorySettings::default();
+    let date = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+
+    run_in_steps(Duration::from_millis(10), async {
+        let now = date.and_hms_opt(10, 0, 0).unwrap();
+        clean_start(&RamFlash::new(), now).await;
+        let script = run_application(
+            &drink_monitor::APPLICATION,
+            &drink_monitor::UPDATES,
+            &app_scale,
+            async |application| {
+                wait_ms(5000).await;
+                application.seen().await;
+                sent.take();
+                application.go_to(State::Settings).await;
+                let mut inputs_passed_on = 0;
+                for minute in 0..30 {
+                    match minute {
+                        10 => scale.0.set(Ok(0.0)),
+                        11 => scale.0.set(Ok(350.0)),
+                        _ => {}
+                    }
+                    wait_ms(60_000).await;
+                    application.input(TURN);
+                    wait_ms(100).await;
+                    let seen = application.seen().await;
+                    if seen.contains(&Message::HmiInput(TURN)) {
+                        inputs_passed_on += 1;
+                    }
+                }
+                let updates = sent.take();
+                assert_eq!(
+                    (
+                        substates(&updates),
+                        updates.contains(&Update::TotalConsumed(150.0)),
+                        inputs_passed_on
+                    ),
+                    (
+                        vec![Substate::VesselRemoved, Substate::VesselPlaced],
+                        true,
+                        30
+                    ),
+                    "issue #7: vessel changes, drink counted, inputs passed on"
+                );
+            },
+        );
+        run_monitor(&scale, &settings, &sent, script).await;
+    });
+}
+
+#[test]
+#[req("WGH-02")]
+fn calibration_follows_its_steps() {
+    let scale = FakeScale::default();
+    with_application(&scale, async |application, _| {
+        application.go_to(State::Settings).await;
+        assert_eq!(
+            application.go_to(State::Calibration).await,
+            [step(Step::Tare)]
+        );
+        // Only a press moves on. Input is not passed to the screen
+        for input in [TURN, TURN_BACK, RELEASE] {
+            application.input(input);
+        }
+        application.request(Request::ChangeState(State::Settings));
+        wait_ms(5000).await;
+        assert_eq!(application.seen().await, []);
+        assert_eq!(*scale.calls.borrow(), [""; 0]);
+
+        application.input(PRESS);
+        assert_eq!(application.seen().await, [step(Step::Wait)]);
+        wait_ms(2 * SCALE_STEP_MS).await;
+        assert_eq!(application.seen().await, [step(Step::Calibration(500))]);
+        assert_eq!(*scale.calls.borrow(), ["stabilise", "tare"]);
+
+        for input in [TURN, TURN_BACK, RELEASE] {
+            application.input(input);
+        }
+        wait_ms(5000).await;
+        assert_eq!(application.seen().await, []);
+
+        application.input(PRESS);
+        assert_eq!(application.seen().await, [step(Step::Wait)]);
+        wait_ms(SCALE_STEP_MS).await;
+        assert_eq!(application.seen().await, [step(Step::CalibrationDone)]);
+        assert_eq!(
+            *scale.calls.borrow(),
+            ["stabilise", "tare", "calibrate 500"]
+        );
+    });
+}
+
+#[test]
+#[req("WGH-02")]
+fn calibration_returns_to_settings_after_2_seconds() {
+    with_application(&FakeScale::default(), async |application, _| {
+        application.go_to(State::Settings).await;
+        application.go_to(State::Calibration).await;
+        application.input(PRESS);
+        wait_ms(2 * SCALE_STEP_MS + 100).await;
+        application.input(PRESS);
+        wait_ms(SCALE_STEP_MS + 100).await;
+        let done = application.seen().await;
+        assert_eq!(done.last(), Some(&step(Step::CalibrationDone)));
+
+        // A press while "Calibration complete" is shown does not reach the menu
+        application.input(PRESS);
+        wait_ms(1700).await;
+        assert_eq!(application.seen().await, []);
+        wait_ms(300).await;
+        assert_eq!(
+            application.seen().await,
+            [Message::ApplicationStateUpdate(State::Settings)]
+        );
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #55:")]
+#[req("WGH-02")]
+fn a_press_during_please_wait_does_not_confirm_the_mass() {
+    let scale = FakeScale::default();
+    with_application(&scale, async |application, _| {
+        application.go_to(State::Calibration).await;
+        application.input(PRESS);
+        wait_ms(SCALE_STEP_MS / 2).await;
+        application.input(PRESS);
+        wait_ms(5 * SCALE_STEP_MS).await;
+        let calls = scale.calls.borrow();
+        assert_eq!(calls[..2], ["stabilise", "tare"]);
+        assert_eq!(calls[2..], [""; 0], "issue #55: no mass was asked for");
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn a_failure_at_any_step_of_calibration_shows_an_error() {
+    for (presses, fails_at) in [(1, "stabilise"), (1, "tare"), (2, "calibrate 500")] {
+        let scale = FakeScale {
+            fails_at: Some(fails_at),
+            ..Default::default()
+        };
+        with_application(&scale, async |application, _| {
+            application.go_to(State::Settings).await;
+            application.go_to(State::Calibration).await;
+            for _ in 0..presses {
+                application.input(PRESS);
+                wait_ms(2 * SCALE_STEP_MS + 100).await;
+            }
+            let error = State::ErrorScreenWithMessage("Scale calibration failed");
+            let seen = application.seen().await;
+            assert_eq!(seen.last(), Some(&Message::ApplicationStateUpdate(error)));
+            assert_eq!(scale.calls.borrow().last().unwrap(), fails_at);
+
+            // Only a restart leaves the error screen
+            for input in INPUTS {
+                application.input(input);
+            }
+            application.request(Request::ChangeState(State::Settings));
+            wait_ms(5000).await;
+            assert_eq!(application.seen().await, []);
+        });
+    }
+}
+
+#[test]
+#[req("SYS-02")]
+fn test_mode_shows_weights_and_input_until_a_2_second_hold() {
+    with_application(&FakeScale::default(), async |application, _| {
+        application.go_to(State::Settings).await;
+        application.go_to(State::TestScreen).await;
+        wait_ms(READING_MS).await;
+        let weight = Message::ApplicationDataUpdate(Data::Weight(12.5));
+        assert_eq!(application.seen().await, std::slice::from_ref(&weight));
+
+        for hold_ms in [10, 1900] {
+            for input in [TURN, TURN_BACK, PRESS] {
+                application.input(input);
+            }
+            wait_ms(hold_ms).await;
+            application.input(RELEASE);
+            let mut seen = application.seen().await;
+            seen.retain(|message| *message != weight);
+            assert_eq!(seen, INPUTS.map(Message::HmiInput));
+        }
+
+        application.input(PRESS);
+        wait_ms(2000).await;
+        let mut seen = application.seen().await;
+        seen.retain(|message| *message != weight);
+        assert_eq!(seen, [Message::HmiInput(PRESS)]);
+        application.input(RELEASE);
+        assert_eq!(
+            application.seen().await,
+            [
+                Message::HmiInput(RELEASE),
+                Message::ApplicationStateUpdate(State::Settings)
+            ]
+        );
+    });
+}
+
+#[test]
+#[req("WGH-05", "SYS-02")]
+fn a_scale_error_in_test_mode_is_shown() {
+    let scale = FakeScale::default();
+    with_application(&scale, async |application, _| {
+        application.go_to(State::Settings).await;
+        application.go_to(State::TestScreen).await;
+        scale.readings_fail.set(true);
+        wait_ms(READING_MS).await;
+        let error = State::ErrorScreenWithMessage("Scale reading failed");
+        assert_eq!(
+            application.seen().await,
+            [Message::ApplicationStateUpdate(error)]
+        );
+        application.request(Request::ChangeState(State::Settings));
+        wait_ms(5000).await;
+        assert_eq!(application.seen().await, []);
+    });
+}
