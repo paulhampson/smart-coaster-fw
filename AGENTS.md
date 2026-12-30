@@ -128,6 +128,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |
 | Build the web page module | `cargo xtask wasm --release` |
+| Accept an intended change to a screen | `cargo xtask update-golden`, then look at each changed image |
 | Check formatting | `cargo fmt --all --check` |
 | Check firmware size, after building | `cargo xtask size` |
 | Check dependencies | `cargo deny check -W unsound -W unmaintained` |

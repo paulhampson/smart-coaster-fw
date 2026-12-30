@@ -15,6 +15,7 @@
 pub mod debounced_rotary_encoder;
 pub mod debouncer;
 pub mod display;
+pub mod display_recorder;
 pub mod inputs;
 pub mod messaging;
 pub mod rotary_encoder;

@@ -40,6 +40,7 @@ use defmt::{Debug2Format, error, info};
 use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
 use smartcoaster_core::hmi::debouncer::Debouncer;
 use smartcoaster_core::hmi::display::DisplayManager;
+use smartcoaster_core::hmi::display_recorder::{DisplayMirror, Recorder};
 use smartcoaster_core::hmi::inputs::hmi_input_handler;
 use smartcoaster_core::hmi::messaging::{
     HmiChannel, HmiChannelPublisher, HmiChannelSubscriber, UiActionChannel,
@@ -58,7 +59,7 @@ use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::watchdog::Watchdog;
 use embassy_rp::{bind_interrupts, flash, interrupt, peripherals, pio};
 use embassy_sync::pubsub::PubSubChannel;
-use sh1106::{Builder, prelude::*};
+use sh1106::interface::I2cInterface;
 
 use crate::ws2812_output::Ws2812Output;
 use smartcoaster_core::application::application_manager::ApplicationManager;
@@ -99,6 +100,10 @@ use smartcoaster_core::storage::settings::accessor::{
 
 #[global_allocator]
 static HEAP: Heap = Heap::empty();
+/// A copy of the screen. Tests find it by name in the ELF file, and read it with a debug probe.
+#[used]
+#[unsafe(no_mangle)]
+static DISPLAY_MIRROR: DisplayMirror = DisplayMirror::new();
 static HMI_CHANNEL: HmiChannel = PubSubChannel::new();
 static UI_ACTION_CHANNEL: UiActionChannel = PubSubChannel::new();
 static WEIGHT_CHANNEL: WeightChannel = PubSubChannel::new();
@@ -109,6 +114,7 @@ static DRINK_MONITOR_CHANNEL: DrinkMonitorChannel = PubSubChannel::new();
 #[cfg(feature = "multicore")]
 const CORE1_STACK_SIZE: usize = 16 * 1024;
 const HEAP_SIZE: usize = 16 * 1024;
+const DISPLAY_I2C_ADDRESS: u8 = 0x3C;
 
 // Ensure this matches memory.x
 const FLASH_SIZE: usize = 16 * 1024 * 1024; // TODO centralise this to make common across bootloader and application
@@ -421,7 +427,8 @@ async fn display_task(
     );
 
     let settings = FlashSettingsAccessor::new(&NV_STORAGE);
-    let display: GraphicsMode<_> = Builder::new().connect_i2c(i2c).into();
+    let display_interface = I2cInterface::new(i2c, DISPLAY_I2C_ADDRESS);
+    let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
         display,
         app_subscriber,

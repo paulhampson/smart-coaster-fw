@@ -14,22 +14,9 @@
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::pubsub::{PubSubChannel, Publisher, Subscriber};
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct TransferProgress {
-    pub transferred_chunks: usize,
-    pub total_chunks: usize,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub enum BootloaderStatusMessage {
-    Starting,
-    HoldButton,
-    WaitingForFirmware,
-    TransferringFirmware(TransferProgress),
-    FirmwareInstalling,
-    StartingApplication,
-}
+pub use smartcoaster_shared_utils::bootloader_screens::{
+    BootloaderStatusMessage, TransferProgress,
+};
 
 const CHANNEL_DEPTH: usize = 1;
 const CHANNEL_SUBS: usize = 1;

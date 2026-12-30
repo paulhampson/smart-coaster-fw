@@ -15,10 +15,8 @@
 use defmt::{error, info, warn};
 use sh1106::mode::GraphicsMode;
 
-use crate::status_messaging::{BootloaderStatusChannelSubscriber, BootloaderStatusMessage};
-use core::fmt::Write;
-use heapless::String;
-use smartcoaster_shared_utils::screen_text::draw_message_screen;
+use crate::status_messaging::BootloaderStatusChannelSubscriber;
+use smartcoaster_shared_utils::bootloader_screens::draw_bootloader_screen;
 
 const DISPLAY_BRIGHTNESS: u8 = 255;
 
@@ -60,46 +58,7 @@ where
             let new_state = self.status_subscriber.next_message_pure().await;
 
             self.display.clear();
-            match new_state {
-                BootloaderStatusMessage::Starting => {
-                    draw_message_screen(&mut self.display, "Bootloader starting").unwrap();
-                }
-                BootloaderStatusMessage::HoldButton => {
-                    info!("Button held display");
-                    draw_message_screen(
-                        &mut self.display,
-                        "Continue to hold button to enter update mode.",
-                    )
-                    .unwrap();
-                }
-                BootloaderStatusMessage::WaitingForFirmware => {
-                    draw_message_screen(
-                        &mut self.display,
-                        "Waiting for new firmware transfer.\nFirmware loader can be started.",
-                    )
-                    .unwrap();
-                }
-                BootloaderStatusMessage::TransferringFirmware(progress) => {
-                    let mut progress_string = String::<128>::new();
-                    write!(
-                        progress_string,
-                        "Transferring firmware.\nCompleted {} of {} chunks",
-                        progress.transferred_chunks, progress.total_chunks
-                    )
-                    .unwrap();
-                    draw_message_screen(&mut self.display, &progress_string).unwrap();
-                }
-                BootloaderStatusMessage::FirmwareInstalling => {
-                    draw_message_screen(
-                        &mut self.display,
-                        "Installing new firmware.\nPlease wait.",
-                    )
-                    .unwrap();
-                }
-                BootloaderStatusMessage::StartingApplication => {
-                    draw_message_screen(&mut self.display, "Starting up...").unwrap(); // first line same as application
-                }
-            }
+            draw_bootloader_screen(&mut self.display, &new_state).unwrap();
             let _ = self
                 .display
                 .flush()

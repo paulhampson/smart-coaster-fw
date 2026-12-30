@@ -93,6 +93,13 @@ jobs:
         run: >
           cargo test --no-fail-fast --package smartcoaster-core --package smartcoaster-messages
           --package smartcoaster-host-core --package smartcoaster-shared-utils --package smartcoaster-test-macros
+      - name: Upload screens that differ from their reference images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: target/tmp/golden-failures
+          if-no-files-found: ignore
 
   build:
     runs-on: ubuntu-latest

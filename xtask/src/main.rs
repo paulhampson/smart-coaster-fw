@@ -18,6 +18,14 @@ use std::process::Command;
 
 mod size;
 
+/// The test programs of `smartcoaster-core` that compare screens with reference images
+const GOLDEN_TESTS: [&str; 4] = [
+    "golden_monitoring",
+    "golden_menu",
+    "golden_settings",
+    "golden_bootloader",
+];
+
 #[derive(Debug)]
 enum BuildTarget {
     Bootloader,
@@ -37,6 +45,7 @@ enum Command_ {
     Wasm { release: bool, output: PathBuf },
     WasmWatch,
     Size { target: BuildTarget, update: bool },
+    UpdateGolden,
 }
 
 fn main() {
@@ -155,6 +164,10 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
             }
         }
         "wasm-watch" => Ok(Command_::WasmWatch),
+        "update-golden" => match args.get(1) {
+            Some(arg) => Err(format!("Unknown update-golden argument: {}", arg)),
+            None => Ok(Command_::UpdateGolden),
+        },
         "help" => Ok(Command_::Help),
         _ => Err(format!("Unknown command: {}", args[0])),
     }
@@ -180,6 +193,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::Wasm { release, output } => build_wasm(release, &output),
         Command_::WasmWatch => watch_wasm(),
         Command_::Size { target, update } => check_size(&target, update),
+        Command_::UpdateGolden => update_golden(),
         Command_::Help => {
             print_usage();
             Ok(())
@@ -234,6 +248,24 @@ fn check_size(target: &BuildTarget, update: bool) -> Result<(), String> {
             unreachable!("Host targets should have been rejected in parse_command")
         }
     }
+}
+
+/// Rewrites the reference images of the screens. The tests do it, because they draw the screens.
+fn update_golden() -> Result<(), String> {
+    let mut command = Command::new("cargo");
+    command.args(["test", "--package", "smartcoaster-core"]);
+    for test in GOLDEN_TESTS {
+        command.args(["--test", test]);
+    }
+    let status = command
+        .env("UPDATE_GOLDEN", "1")
+        .status()
+        .map_err(|e| format!("Failed to run cargo test: {}", e))?;
+    if !status.success() {
+        return Err("The reference images were not all updated".to_string());
+    }
+    println!("✓ Reference images updated. Look at each change with git before you commit it");
+    Ok(())
 }
 
 fn flash(target: &BuildTarget) -> Result<(), String> {
@@ -574,6 +606,7 @@ fn print_usage() {
          \trun         Build and run the specified target (bootloader, application, or firmware-loader-cli)\n\
          \tattach      Attach to the specified target with probe-rs (bootloader or application)\n\
          \tsize        Check the built firmware against its flash limits and static RAM baseline\n\
+         \tupdate-golden  Accept the current screens as the reference images\n\
          \thelp        Show this help message\n\
          \n\
          Targets:\n\
@@ -643,6 +676,15 @@ mod tests {
                 })
             ));
         }
+    }
+
+    #[test]
+    fn update_golden_takes_no_arguments() {
+        assert!(matches!(
+            parse(&["update-golden"]),
+            Ok(Command_::UpdateGolden)
+        ));
+        assert!(parse(&["update-golden", "menu"]).is_err());
     }
 
     #[test]
