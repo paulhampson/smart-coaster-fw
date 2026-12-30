@@ -12,6 +12,10 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+pub mod debounced_rotary_encoder;
+pub mod debouncer;
+pub mod display;
+pub mod inputs;
 pub mod messaging;
 pub mod rotary_encoder;
 pub mod screens;

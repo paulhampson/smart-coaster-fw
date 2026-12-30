@@ -12,25 +12,31 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use core::convert::Infallible;
 use embassy_futures::select::{Either, select};
-use embassy_rp::gpio::{Input, Level};
 use embassy_time::{Duration, Timer};
+use embedded_hal::digital::{InputPin, PinState};
+use embedded_hal_async::digital::Wait;
 
-pub struct Debouncer<'a> {
-    input: Input<'a>,
+/// Waits for a pin to settle. The pin must be one that cannot fail, as on a microcontroller.
+pub struct Debouncer<P> {
+    input: P,
     debounce_time: Duration,
 }
 
 #[allow(dead_code)]
-impl<'a> Debouncer<'a> {
-    pub fn new(input: Input<'a>, debounce: Duration) -> Self {
+impl<P> Debouncer<P>
+where
+    P: InputPin<Error = Infallible> + Wait,
+{
+    pub fn new(input: P, debounce: Duration) -> Self {
         Self {
             input,
             debounce_time: debounce,
         }
     }
 
-    pub async fn debounce(&mut self) -> Level {
+    pub async fn debounce(&mut self) -> PinState {
         loop {
             let io_changed = select(
                 self.input.wait_for_any_edge(),
@@ -45,41 +51,42 @@ impl<'a> Debouncer<'a> {
                 }
                 Either::Second(_) => {
                     // timer completed, signal stable
-                    break self.input.get_level();
+                    let Ok(high) = self.input.is_high();
+                    break high.into();
                 }
             }
         }
     }
 
     pub async fn wait_for_first_rising_edge(&mut self) {
-        self.input.wait_for_rising_edge().await;
+        let Ok(()) = self.input.wait_for_rising_edge().await;
     }
 
     pub async fn wait_for_first_falling_edge(&mut self) {
-        self.input.wait_for_falling_edge().await;
+        let Ok(()) = self.input.wait_for_falling_edge().await;
     }
 
-    pub async fn wait_for_change(&mut self) -> Level {
+    pub async fn wait_for_change(&mut self) -> PinState {
         let starting_level = self.debounce().await;
 
         match starting_level {
-            Level::High => {
-                self.wait_for_change_to(Level::Low).await;
-                Level::Low
+            PinState::High => {
+                self.wait_for_change_to(PinState::Low).await;
+                PinState::Low
             }
-            Level::Low => {
-                self.wait_for_change_to(Level::High).await;
-                Level::High
+            PinState::Low => {
+                self.wait_for_change_to(PinState::High).await;
+                PinState::High
             }
         }
     }
 
-    pub async fn wait_for_change_to(&mut self, target_level: Level) {
+    pub async fn wait_for_change_to(&mut self, target_level: PinState) {
         loop {
-            match target_level {
-                Level::High => self.input.wait_for_rising_edge().await,
-                Level::Low => self.input.wait_for_falling_edge().await,
-            }
+            let Ok(()) = match target_level {
+                PinState::High => self.input.wait_for_rising_edge().await,
+                PinState::Low => self.input.wait_for_falling_edge().await,
+            };
 
             if self.debounce().await == target_level {
                 break;
@@ -87,13 +94,13 @@ impl<'a> Debouncer<'a> {
         }
     }
 
-    pub async fn wait_until_stable(&mut self, target_level: Level) {
+    pub async fn wait_until_stable(&mut self, target_level: PinState) {
         match target_level {
-            Level::High => {
-                self.input.wait_for_high().await;
+            PinState::High => {
+                let Ok(()) = self.input.wait_for_high().await;
             }
-            Level::Low => {
-                self.input.wait_for_low().await;
+            PinState::Low => {
+                let Ok(()) = self.input.wait_for_low().await;
             }
         }
         while self.debounce().await != target_level {}

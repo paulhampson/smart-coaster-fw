@@ -12,15 +12,13 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use defmt::{Debug2Format, warn};
-use embassy_rp::pio::Instance;
-use embassy_rp::pio_programs::ws2812::PioWs2812;
+use crate::led::led_control::{LedArrayMode, LedControl, LedOutput};
+use crate::logging::{Debug2Format, warn};
+use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use embassy_time::Instant;
 use micromath::F32Ext;
 use smart_leds::hsv::{Hsv, hsv2rgb};
 use smart_leds::{RGB8, brightness, gamma};
-use smartcoaster_core::led::led_control::{LedArrayMode, LedControl};
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
 
@@ -49,11 +47,12 @@ fn single_colour_wheel(colour: RGB8, wheel_pos: u8) -> RGB8 {
         .into()
 }
 
-pub struct LedController<'a, const LED_COUNT: usize, P: Instance, const S: usize, SA>
+pub struct LedController<const LED_COUNT: usize, OUT, SA>
 where
+    OUT: LedOutput<LED_COUNT>,
     SA: SettingsAccessor,
 {
-    ws2812pio: PioWs2812<'a, P, S, LED_COUNT>,
+    output: OUT,
     led_count: usize,
     led_state: [RGB8; LED_COUNT],
     array_mode: LedArrayMode,
@@ -66,10 +65,9 @@ where
     settings: SA,
 }
 
-impl<'a, const LED_COUNT: usize, P, const S: usize, SA> LedControl
-    for LedController<'a, LED_COUNT, P, S, SA>
+impl<const LED_COUNT: usize, OUT, SA> LedControl for LedController<LED_COUNT, OUT, SA>
 where
-    P: Instance,
+    OUT: LedOutput<LED_COUNT>,
     SA: SettingsAccessor,
 {
     fn set_mode(&mut self, mode: LedArrayMode) {
@@ -150,7 +148,7 @@ where
             final_leds[idx] = led;
         }
 
-        self.ws2812pio.write(&final_leds).await;
+        self.output.write(&final_leds).await;
 
         let degrees_per_sec = self.speed_factor * 360.0;
         let degrees_to_progress =
@@ -163,16 +161,16 @@ where
     }
 }
 
-impl<'a, const LED_COUNT: usize, P, const S: usize, SA> LedController<'a, LED_COUNT, P, S, SA>
+impl<const LED_COUNT: usize, OUT, SA> LedController<LED_COUNT, OUT, SA>
 where
-    P: Instance,
+    OUT: LedOutput<LED_COUNT>,
     SA: SettingsAccessor,
 {
     const LED_SINGLE_ROTATION_STEPS: f32 = 360.0;
 
-    pub async fn new(ws2812pio: PioWs2812<'a, P, S, LED_COUNT>, settings: SA) -> Self {
+    pub async fn new(output: OUT, settings: SA) -> Self {
         let mut s = Self {
-            ws2812pio,
+            output,
             led_count: LED_COUNT,
             led_state: [RGB8::default(); LED_COUNT],
             array_mode: LedArrayMode::Off,
@@ -217,7 +215,7 @@ where
 
         for i in 0..self.led_count {
             self.led_state[i] = rainbow_wheel(
-                (((((i * 256) / (self.led_count - 1)) as f32 * self.repetition_factor).round()
+                ((F32Ext::round(((i * 256) / (self.led_count - 1)) as f32 * self.repetition_factor)
                     as u16
                     + scaled_position as u16)
                     & 255) as u8,
@@ -228,9 +226,9 @@ where
     fn single_colour_wheel(&mut self) {
         let scaled_position = self.animation_position_to_u8();
         for i in 0..self.led_count {
-            let wheel_pos = (((i * 255 / (self.led_count)) as f32 * self.repetition_factor).round()
-                as u32
-                + scaled_position as u32) as u8;
+            let wheel_pos =
+                (F32Ext::round((i * 255 / (self.led_count)) as f32 * self.repetition_factor) as u32
+                    + scaled_position as u32) as u8;
             self.led_state[i] = single_colour_wheel(self.base_colour, wheel_pos);
         }
     }
@@ -243,9 +241,9 @@ where
         } * 2.0;
 
         let current_colour: RGB8 = (
-            (brightness_factor * self.base_colour.r as f32).round() as u8,
-            (brightness_factor * self.base_colour.g as f32).round() as u8,
-            (brightness_factor * self.base_colour.b as f32).round() as u8,
+            F32Ext::round(brightness_factor * self.base_colour.r as f32) as u8,
+            F32Ext::round(brightness_factor * self.base_colour.g as f32) as u8,
+            F32Ext::round(brightness_factor * self.base_colour.b as f32) as u8,
         )
             .into();
 
@@ -264,21 +262,21 @@ where
             0.0..0.3333333 => {
                 self.led_state.fill(RGB8::new(0, 0, 0));
                 let index_as_float = (LED_COUNT - 1) as f32 * normalised_position / 0.3333333;
-                let index = index_as_float.round() as usize;
+                let index = F32Ext::round(index_as_float) as usize;
                 self.led_state[index] = RGB8::new(255, 0, 0);
             }
             0.3333333..0.6666666 => {
                 self.led_state.fill(RGB8::new(0, 0, 0));
                 let index_as_float =
                     (LED_COUNT - 1) as f32 * (normalised_position - 0.3333333) / 0.3333333;
-                let index = index_as_float.round() as usize;
+                let index = F32Ext::round(index_as_float) as usize;
                 self.led_state[index] = RGB8::new(0, 255, 0);
             }
             0.6666666..1.0 => {
                 self.led_state.fill(RGB8::new(0, 0, 0));
                 let index_as_float =
                     (LED_COUNT - 1) as f32 * (normalised_position - 0.666666) / 0.3333333;
-                let index = index_as_float.round() as usize;
+                let index = F32Ext::round(index_as_float) as usize;
                 self.led_state[index] = RGB8::new(0, 0, 255);
             }
             _ => {}

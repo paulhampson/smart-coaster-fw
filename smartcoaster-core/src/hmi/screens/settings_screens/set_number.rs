@@ -12,11 +12,14 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::settings::accessor::FlashSettingsAccessor;
+use crate::application::application_state::ApplicationState;
+use crate::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
+use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use crate::logging::Debug2Format;
+use crate::logging::error;
+use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use core::cmp::{PartialEq, max, min};
 use core::fmt::Write;
-use defmt::Debug2Format;
-use defmt::error;
 use embedded_graphics::Drawable;
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
 use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
@@ -25,10 +28,6 @@ use embedded_graphics::prelude::{DrawTarget, Point};
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use heapless::String;
-use smartcoaster_core::application::application_state::ApplicationState;
-use smartcoaster_core::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
-use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 
 #[derive(PartialEq, Debug)]
 enum Element {
@@ -68,7 +67,10 @@ impl Element {
     }
 }
 
-pub struct SetNumberScreen {
+pub struct SetNumberScreen<'a, SA>
+where
+    SA: SettingsAccessor,
+{
     label: &'static str,
     units: &'static str,
     value: u32,
@@ -78,9 +80,13 @@ pub struct SetNumberScreen {
     num_elements: usize,
     current_element: Element,
     element_active: bool,
+    settings_accessor: &'a SA,
 }
 
-impl SetNumberScreen {
+impl<'a, SA> SetNumberScreen<'a, SA>
+where
+    SA: SettingsAccessor,
+{
     pub fn new(
         label: &'static str,
         units: &'static str,
@@ -88,6 +94,7 @@ impl SetNumberScreen {
         min: u32,
         max: u32,
         setting_id_to_save: SettingsAccessorId,
+        settings_accessor: &'a SA,
     ) -> Self {
         let num_elements = (max.ilog10() + 1) as usize;
         Self {
@@ -100,6 +107,7 @@ impl SetNumberScreen {
             num_elements,
             current_element: Element::NumberEntryPosition(0),
             element_active: false,
+            settings_accessor,
         }
     }
 
@@ -119,7 +127,10 @@ impl SetNumberScreen {
     }
 }
 
-impl UiInputHandler for SetNumberScreen {
+impl<SA> UiInputHandler for SetNumberScreen<'_, SA>
+where
+    SA: SettingsAccessor,
+{
     async fn ui_input_handler(
         &mut self,
         input: UiInput,
@@ -146,8 +157,7 @@ impl UiInputHandler for SetNumberScreen {
             }
             UiInput::ButtonPress => match self.current_element {
                 Element::Save => {
-                    let settings_accessor = FlashSettingsAccessor::new();
-                    settings_accessor
+                    self.settings_accessor
                         .save_setting(self.setting_id_to_save, SettingValue::UInt(self.value))
                         .await
                         .unwrap_or_else(|e| {
@@ -171,7 +181,10 @@ impl UiInputHandler for SetNumberScreen {
     }
 }
 
-impl UiDrawer for SetNumberScreen {
+impl<SA> UiDrawer for SetNumberScreen<'_, SA>
+where
+    SA: SettingsAccessor,
+{
     fn draw<D>(&self, display: &mut D) -> Result<(), D::Error>
     where
         D: DrawTarget<Color = BinaryColor>,

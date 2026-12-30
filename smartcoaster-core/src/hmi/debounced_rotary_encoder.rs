@@ -13,19 +13,24 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::hmi::debouncer::Debouncer;
+use crate::hmi::rotary_encoder::{Direction, RotaryEncoder};
+use core::convert::Infallible;
 use embassy_futures::join::join;
 use embassy_futures::select::{Either, select};
-use embassy_rp::gpio::{Input, Level};
 use embassy_time::Duration;
-use smartcoaster_core::hmi::rotary_encoder::{Direction, RotaryEncoder};
+use embedded_hal::digital::{InputPin, PinState};
+use embedded_hal_async::digital::Wait;
 
-pub struct DebouncedRotaryEncoder<'a> {
-    debounced_dt: Debouncer<'a>,
-    debounced_clk: Debouncer<'a>,
+pub struct DebouncedRotaryEncoder<P> {
+    debounced_dt: Debouncer<P>,
+    debounced_clk: Debouncer<P>,
 }
 
-impl<'a> DebouncedRotaryEncoder<'a> {
-    pub fn new(pin_dt: Input<'a>, pin_clk: Input<'a>, debounce_duration: Duration) -> Self {
+impl<P> DebouncedRotaryEncoder<P>
+where
+    P: InputPin<Error = Infallible> + Wait,
+{
+    pub fn new(pin_dt: P, pin_clk: P, debounce_duration: Duration) -> Self {
         Self {
             debounced_dt: Debouncer::new(pin_dt, debounce_duration),
             debounced_clk: Debouncer::new(pin_clk, debounce_duration),
@@ -33,10 +38,13 @@ impl<'a> DebouncedRotaryEncoder<'a> {
     }
 }
 
-impl RotaryEncoder for DebouncedRotaryEncoder<'_> {
+impl<P> RotaryEncoder for DebouncedRotaryEncoder<P>
+where
+    P: InputPin<Error = Infallible> + Wait,
+{
     async fn state_change(&mut self) -> Direction {
-        let mut clk_level: Level;
-        let mut dt_level: Level;
+        let mut clk_level: PinState;
+        let mut dt_level: PinState;
 
         // ensure we aren't in the middle of a transition
         loop {
@@ -48,7 +56,7 @@ impl RotaryEncoder for DebouncedRotaryEncoder<'_> {
         }
 
         match clk_level {
-            Level::Low => {
+            PinState::Low => {
                 let io_changes = select(
                     self.debounced_dt.wait_for_first_rising_edge(),
                     self.debounced_clk.wait_for_first_rising_edge(),
@@ -65,7 +73,7 @@ impl RotaryEncoder for DebouncedRotaryEncoder<'_> {
                     }
                 }
             }
-            Level::High => {
+            PinState::High => {
                 let io_changes = select(
                     self.debounced_dt.wait_for_first_falling_edge(),
                     self.debounced_clk.wait_for_first_falling_edge(),
@@ -87,14 +95,17 @@ impl RotaryEncoder for DebouncedRotaryEncoder<'_> {
 }
 
 #[allow(dead_code)]
-pub struct RawRotaryEncoder<'a> {
-    dt: Input<'a>,
-    clk: Input<'a>,
+pub struct RawRotaryEncoder<P> {
+    dt: P,
+    clk: P,
 }
 
 #[allow(dead_code)]
-impl<'a> RawRotaryEncoder<'a> {
-    fn new(pin_dt: Input<'a>, pin_clk: Input<'a>) -> Self {
+impl<P> RawRotaryEncoder<P>
+where
+    P: InputPin<Error = Infallible> + Wait,
+{
+    fn new(pin_dt: P, pin_clk: P) -> Self {
         Self {
             dt: pin_dt,
             clk: pin_clk,
@@ -103,12 +114,12 @@ impl<'a> RawRotaryEncoder<'a> {
 
     fn get_current_state(&mut self) -> u8 {
         let mut s = 0u8;
-        let dt_level = self.dt.get_level();
-        let clk_level = self.clk.get_level();
-        if dt_level == Level::High {
+        let Ok(dt_high) = self.dt.is_high();
+        let Ok(clk_high) = self.clk.is_high();
+        if dt_high {
             s |= 0b01;
         }
-        if clk_level == Level::High {
+        if clk_high {
             s |= 0b10;
         }
         s
@@ -116,7 +127,10 @@ impl<'a> RawRotaryEncoder<'a> {
 }
 
 #[allow(dead_code)]
-impl<'a> RotaryEncoder for RawRotaryEncoder<'a> {
+impl<P> RotaryEncoder for RawRotaryEncoder<P>
+where
+    P: InputPin<Error = Infallible> + Wait,
+{
     async fn state_change(&mut self) -> Direction {
         let mut s = self.get_current_state();
         s |= s << 2;
@@ -125,23 +139,23 @@ impl<'a> RotaryEncoder for RawRotaryEncoder<'a> {
 
         match io_changes {
             Either::First(_) => {
-                let dt_level = self.dt.get_level();
-                if dt_level == Level::High {
+                let Ok(dt_high) = self.dt.is_high();
+                if dt_high {
                     s |= 0b0100;
-                    self.clk.wait_for_high().await;
+                    let Ok(()) = self.clk.wait_for_high().await;
                 } else {
                     s &= 0b1011;
-                    self.clk.wait_for_low().await;
+                    let Ok(()) = self.clk.wait_for_low().await;
                 }
             }
             Either::Second(_) => {
-                let clk_level = self.clk.get_level();
-                if clk_level == Level::High {
+                let Ok(clk_high) = self.clk.is_high();
+                if clk_high {
                     s |= 0b1000;
-                    self.dt.wait_for_high().await;
+                    let Ok(()) = self.dt.wait_for_high().await;
                 } else {
                     s &= 0b0111;
-                    self.dt.wait_for_low().await;
+                    let Ok(()) = self.dt.wait_for_low().await;
                 }
             }
         }

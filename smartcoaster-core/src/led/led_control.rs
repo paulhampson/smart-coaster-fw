@@ -35,6 +35,11 @@ pub enum LedArrayMode {
     Test {},
 }
 
+/// A chain of LEDs that shows one colour for each LED
+pub trait LedOutput<const LED_COUNT: usize> {
+    async fn write(&mut self, colours: &[RGB8; LED_COUNT]);
+}
+
 pub trait LedControl {
     fn set_mode(&mut self, mode: LedArrayMode);
     fn set_speed_factor(&mut self, speed: f32);

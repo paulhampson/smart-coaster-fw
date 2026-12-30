@@ -12,34 +12,27 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::settings::accessor::FlashSettingsAccessor;
-use chrono::{Datelike, Months, TimeDelta, Timelike};
+use crate::application::application_state::ApplicationState;
+use crate::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
+use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use crate::logging::{Debug2Format, error, trace};
+use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use chrono::{NaiveTime, TimeDelta, Timelike};
 use core::cmp::PartialEq;
 use core::fmt::Write;
-use defmt::{Debug2Format, error, trace};
-use ds323x::NaiveDateTime;
 use embedded_graphics::Drawable;
-use embedded_graphics::geometry::Point;
 use embedded_graphics::mono_font::MonoTextStyleBuilder;
 use embedded_graphics::mono_font::ascii::{FONT_6X13_BOLD, FONT_8X13};
 use embedded_graphics::pixelcolor::BinaryColor;
-use embedded_graphics::prelude::DrawTarget;
+use embedded_graphics::prelude::{DrawTarget, Point};
 use embedded_graphics::text::renderer::TextRenderer;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use heapless::String;
-use smartcoaster_core::application::application_state::ApplicationState;
-use smartcoaster_core::hmi::messaging::{UiActionChannelPublisher, UiRequestMessage};
-use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
-use smartcoaster_core::rtc;
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 
 #[derive(PartialEq, Debug)]
 enum Element {
     Hour,
     Minute,
-    Year,
-    Month,
-    Day,
     Save,
     Cancel,
 }
@@ -47,22 +40,16 @@ enum Element {
 impl Element {
     pub fn next_element(&self) -> Self {
         match self {
-            Element::Day => Element::Month,
-            Element::Month => Element::Year,
-            Element::Year => Element::Hour,
             Element::Hour => Element::Minute,
             Element::Minute => Element::Save,
             Element::Save => Element::Cancel,
-            Element::Cancel => Element::Day,
+            Element::Cancel => Element::Hour,
         }
     }
 
     pub fn previous_element(&self) -> Self {
         match self {
-            Element::Day => Element::Cancel,
-            Element::Month => Element::Day,
-            Element::Year => Element::Month,
-            Element::Hour => Element::Year,
+            Element::Hour => Element::Cancel,
             Element::Minute => Element::Hour,
             Element::Cancel => Element::Save,
             Element::Save => Element::Minute,
@@ -70,51 +57,45 @@ impl Element {
     }
 }
 
-pub struct SetDateTimeScreen {
+pub struct SetTimeScreen<'a, SA>
+where
+    SA: SettingsAccessor,
+{
     label: &'static str,
-    value: NaiveDateTime,
-    setting_id_to_save: Option<SettingsAccessorId>,
+    value: NaiveTime,
+    setting_id_to_save: SettingsAccessorId,
     current_element: Element,
     element_active: bool,
+    settings_accessor: &'a SA,
 }
 
-impl SetDateTimeScreen {
+impl<'a, SA> SetTimeScreen<'a, SA>
+where
+    SA: SettingsAccessor,
+{
     pub fn new(
         label: &'static str,
-        value: NaiveDateTime,
-        setting_id_to_save: Option<SettingsAccessorId>,
+        value: NaiveTime,
+        setting_id_to_save: SettingsAccessorId,
+        settings_accessor: &'a SA,
     ) -> Self {
         Self {
             label,
             value,
             setting_id_to_save,
-            current_element: Element::Day,
+            current_element: Element::Hour,
             element_active: false,
+            settings_accessor,
         }
     }
 
     fn increase_value(&mut self) {
         match self.current_element {
             Element::Hour => {
-                self.value = self.value + TimeDelta::hours(1);
+                (self.value, _) = self.value.overflowing_add_signed(TimeDelta::hours(1));
             }
             Element::Minute => {
-                self.value = self.value + TimeDelta::minutes(1);
-            }
-            Element::Year => {
-                self.value = self
-                    .value
-                    .checked_add_months(Months::new(12))
-                    .unwrap_or(self.value);
-            }
-            Element::Month => {
-                self.value = self
-                    .value
-                    .checked_add_months(Months::new(1))
-                    .unwrap_or(self.value);
-            }
-            Element::Day => {
-                self.value = self.value + TimeDelta::days(1);
+                (self.value, _) = self.value.overflowing_add_signed(TimeDelta::minutes(1));
             }
             _ => {}
         }
@@ -123,32 +104,20 @@ impl SetDateTimeScreen {
     fn decrease_value(&mut self) {
         match self.current_element {
             Element::Hour => {
-                self.value = self.value - TimeDelta::hours(1);
+                (self.value, _) = self.value.overflowing_sub_signed(TimeDelta::hours(1));
             }
             Element::Minute => {
-                self.value = self.value - TimeDelta::minutes(1);
-            }
-            Element::Year => {
-                self.value = self
-                    .value
-                    .checked_sub_months(Months::new(12))
-                    .unwrap_or(self.value);
-            }
-            Element::Month => {
-                self.value = self
-                    .value
-                    .checked_sub_months(Months::new(1))
-                    .unwrap_or(self.value);
-            }
-            Element::Day => {
-                self.value = self.value - TimeDelta::days(1);
+                (self.value, _) = self.value.overflowing_sub_signed(TimeDelta::minutes(1));
             }
             _ => {}
         }
     }
 }
 
-impl UiInputHandler for SetDateTimeScreen {
+impl<SA> UiInputHandler for SetTimeScreen<'_, SA>
+where
+    SA: SettingsAccessor,
+{
     async fn ui_input_handler(
         &mut self,
         input: UiInput,
@@ -171,19 +140,12 @@ impl UiInputHandler for SetDateTimeScreen {
             }
             UiInput::ButtonPress => match self.current_element {
                 Element::Save => {
-                    if let Some(setting_id) = self.setting_id_to_save {
-                        let settings_accessor = FlashSettingsAccessor::new();
-                        settings_accessor
-                            .save_setting(setting_id, SettingValue::DateTime(self.value))
-                            .await
-                            .unwrap_or_else(|e| {
-                                error!("Failed to save setting value - {}", Debug2Format(&e))
-                            });
-                    } else {
-                        rtc::accessor::set_date_time(self.value);
-                        trace!("Set system date and time");
-                    }
-
+                    self.settings_accessor
+                        .save_setting(self.setting_id_to_save, SettingValue::Time(self.value))
+                        .await
+                        .unwrap_or_else(|e| {
+                            error!("Failed to save setting value - {}", Debug2Format(&e))
+                        });
                     ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
                         ApplicationState::Settings,
                     ));
@@ -194,6 +156,7 @@ impl UiInputHandler for SetDateTimeScreen {
                     ));
                 }
                 _ => {
+                    trace!("Toggling element active: {}", self.element_active);
                     self.element_active = !self.element_active;
                 }
             },
@@ -202,7 +165,10 @@ impl UiInputHandler for SetDateTimeScreen {
     }
 }
 
-impl UiDrawer for SetDateTimeScreen {
+impl<SA> UiDrawer for SetTimeScreen<'_, SA>
+where
+    SA: SettingsAccessor,
+{
     fn draw<D>(&self, display: &mut D) -> Result<(), D::Error>
     where
         D: DrawTarget<Color = BinaryColor>,
@@ -235,6 +201,7 @@ impl UiDrawer for SetDateTimeScreen {
 
         let mut string_buffer = String::<32>::new();
 
+        // label
         let mut next_point = Point::new((display.bounding_box().size.width / 2) as i32, 0);
         string_buffer.clear();
         writeln!(&mut string_buffer, "{}", self.label).unwrap();
@@ -246,95 +213,14 @@ impl UiDrawer for SetDateTimeScreen {
         )
         .draw(display)?;
 
-        // Date in format DD-MMM-YYYY
-        let date_character_count = 11;
-        let date_text_width = date_character_count * text_style.font.character_size.width as i32;
-        let date_x_offset = display.bounding_box().center().x - (date_text_width / 2);
-        next_point.x = date_x_offset;
-        next_point.y = (display.bounding_box().center().y) - text_style.line_height() as i32;
+        // HH:MM
+        let setting_character_count = 5;
+        let setting_text_width =
+            setting_character_count * text_style.font.character_size.width as i32;
+        let x_offset = display.bounding_box().center().x - (setting_text_width / 2);
 
-        string_buffer.clear();
-        write!(&mut string_buffer, "{:02}", self.value.day()).unwrap();
-
-        let style_to_use = if let Element::Day = self.current_element {
-            if self.element_active {
-                active_element_style
-            } else {
-                hover_element_style
-            }
-        } else {
-            text_style
-        };
-        Text::with_baseline(
-            string_buffer.as_str(),
-            next_point,
-            style_to_use,
-            Baseline::Top,
-        )
-        .draw(display)?;
-
-        next_point.x += text_style.font.character_size.width as i32 * 2;
-        Text::with_baseline("-", next_point, text_style, Baseline::Top).draw(display)?;
-
-        let month_list = [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ];
-        next_point.x += text_style.font.character_size.width as i32;
-        string_buffer.clear();
-        write!(
-            &mut string_buffer,
-            "{}",
-            month_list[self.value.month0() as usize]
-        )
-        .unwrap();
-
-        let style_to_use = if let Element::Month = self.current_element {
-            if self.element_active {
-                active_element_style
-            } else {
-                hover_element_style
-            }
-        } else {
-            text_style
-        };
-        Text::with_baseline(
-            string_buffer.as_str(),
-            next_point,
-            style_to_use,
-            Baseline::Top,
-        )
-        .draw(display)?;
-
-        next_point.x += text_style.font.character_size.width as i32 * 3;
-        Text::with_baseline("-", next_point, text_style, Baseline::Top).draw(display)?;
-
-        next_point.x += text_style.font.character_size.width as i32;
-        string_buffer.clear();
-        write!(&mut string_buffer, "{:04}", self.value.year()).unwrap();
-
-        let style_to_use = if let Element::Year = self.current_element {
-            if self.element_active {
-                active_element_style
-            } else {
-                hover_element_style
-            }
-        } else {
-            text_style
-        };
-        Text::with_baseline(
-            string_buffer.as_str(),
-            next_point,
-            style_to_use,
-            Baseline::Top,
-        )
-        .draw(display)?;
-
-        // Time in format HH:MM
-        let time_character_count = 5;
-        let time_text_width = time_character_count * text_style.font.character_size.width as i32;
-        let time_x_offset = display.bounding_box().center().x - (time_text_width / 2);
-        next_point.x = time_x_offset;
-        next_point.y = display.bounding_box().center().y; //+ text_style.line_height() as i32 / 2;
+        next_point.x = x_offset;
+        next_point.y = (display.bounding_box().center().y) - text_style.line_height() as i32 / 2;
 
         string_buffer.clear();
         write!(&mut string_buffer, "{:02}", self.value.hour()).unwrap();

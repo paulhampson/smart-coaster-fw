@@ -16,8 +16,10 @@ use crate::storage::StoredDataValue;
 use core::fmt::Debug;
 use core::future::Future;
 
+pub mod accessor;
 pub mod messaging;
 pub mod monitor;
+mod settings_store;
 
 #[derive(Debug)]
 #[cfg_attr(target_os = "none", derive(defmt::Format))]

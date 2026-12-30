@@ -12,15 +12,14 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::historical::log_config::Logs;
+use crate::logging::{Debug2Format, warn};
+use crate::rtc::accessor::RtcAccessor;
+use crate::storage::StoredDataValue;
 use crate::storage::historical::manager::{LOG_STORE, MAX_READ_CHUNK_SIZE};
+use crate::storage::historical::messaging::HistoricalLogChannel;
+use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry, SimpleLogEntry};
+use crate::storage::storage_manager::StoredLogConfig;
 use chrono::NaiveDateTime;
-use defmt::{Debug2Format, warn};
-use smartcoaster_core::rtc::accessor::RtcAccessor;
-use smartcoaster_core::storage::StoredDataValue;
-use smartcoaster_core::storage::historical::messaging::HistoricalLogChannel;
-use smartcoaster_core::storage::historical::{LogEncodeDecode, RetrievedLogEntry, SimpleLogEntry};
-use smartcoaster_core::storage::storage_manager::StoredLogConfig;
 
 pub struct RetrievedLogChunk {
     pub entries: [RetrievedLogEntry; MAX_READ_CHUNK_SIZE],
@@ -33,9 +32,9 @@ pub struct HistoricalLogAccessor {
 }
 
 impl HistoricalLogAccessor {
-    pub fn new(log: Logs) -> HistoricalLogAccessor {
+    pub fn new(log_config: StoredLogConfig) -> HistoricalLogAccessor {
         HistoricalLogAccessor {
-            log_config: log.get_config(),
+            log_config,
             rtc_accessor: RtcAccessor::new().unwrap(),
         }
     }

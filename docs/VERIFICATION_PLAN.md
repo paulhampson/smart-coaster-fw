@@ -66,9 +66,9 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL, and parts of UT-WGH, UT-SET and UT-LOG.
-- T1 and T3 (section 2) are done. The code that needs T2 is still in the application crate, and moves to
-  `smartcoaster-core` with it.
+  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL, and parts of UT-WGH, UT-SET, UT-LOG, CT-HMI,
+  CT-RTC, CT-LED, CT-STO, CT-MON and UI-SET (without images).
+- T1 to T3 (section 2) are done. All the application logic is in `smartcoaster-core`.
 - `smartcoaster-core`, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run
   tests on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
@@ -84,15 +84,15 @@ Three decisions shape the plan:
 | T6 | Add the display recorder (section 5). | Capture on both images |
 | T7 | Add the `test-cli` feature, with a USB serial device and command task (section 4). | On-target control |
 
-Hardware types to abstract in T2:
+Hardware types that T2 replaced:
 
-| Today | Used by | Replace with |
+| Before | Used by | Replaced with |
 |---|---|---|
 | `embassy_rp::gpio::Input` | `Debouncer`, rotary encoder | `embedded-hal` `InputPin` and `embedded-hal-async` `Wait`, as the HX711 driver already does |
-| `Ds323x` on `I2C1` | `RtcControl` | A small `Clock` trait: get and set date and time |
-| `embassy_rp::flash::Flash` | Storage manager type aliases | A type parameter. `StorageManagerSequentialStorage` is already generic over `NorFlash` |
-| `PioWs2812` | `LedController` | A `write(&[RGB8])` trait |
-| `sh1106` over I2C | `DisplayManager` | Nothing to do. It is already generic over `DisplayInterface` |
+| `Ds323x` on `I2C1` | `RtcControl` | The `DateTimeAccess` trait of the `ds323x` crate: get and set date and time |
+| `embassy_rp::flash::Flash` | Storage manager type aliases, settings and log stores | A type parameter. `StorageManagerSequentialStorage` was already generic over `NorFlash` |
+| `PioWs2812` | `LedController` | `LedOutput`, a trait with `write(&[RGB8; N])` |
+| `sh1106` over I2C | `DisplayManager` | Nothing. It was already generic over `DisplayInterface` |
 
 `AsyncStrainGaugeInterface`, `WeighingSystem` and `SettingsAccessor` already exist as traits, so weights, calibration and
 settings can be faked without further change.
@@ -102,8 +102,8 @@ settings can be faked without further change.
 - **Virtual clock:** use the `mock-driver` feature of `embassy-time`. A quick trial ran an hour of a repeating
   60-second timer in about 2 ms.
 - **One process per test:** the application's channels and stores are `static`. Run tests with `cargo nextest`, which
-  starts a process for each test, so no state leaks between them. The first unit tests do not use that code, so they run
-  with `cargo test`. `cargo nextest` is added with the first tests that need it.
+  starts a process for each test, so no state leaks between them. Until `cargo nextest` is added, each test program in
+  `tests/` that uses a `static` holds one test, because `cargo test` starts a process for each program.
 - **Flash model:** a RAM-backed `NorFlash` with the real page and sector sizes. It rejects writes to flash that has not
   been erased, and can fail or stop part-way through an operation on demand.
 - **No sleeps:** a test waits for a condition with a time limit, never for a fixed delay.

@@ -12,32 +12,32 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::application::application_state::{ApplicationState, ConfirmationId};
+use crate::application::messaging::{
+    ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
+};
+use crate::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
+use crate::hmi::rotary_encoder::Direction;
+use crate::hmi::screens::monitoring::MonitoringScreen;
+use crate::hmi::screens::settings_menu::SettingMenu;
+use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use crate::hmi::screens::settings_screens::about::{AboutScreen, BuildInfo};
+use crate::hmi::screens::settings_screens::calibration::CalibrationScreens;
+use crate::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
+use crate::hmi::screens::settings_screens::heap_status::HeapStatusScreen;
 use crate::hmi::screens::settings_screens::set_date_time::SetDateTimeScreen;
 use crate::hmi::screens::settings_screens::set_number::SetNumberScreen;
 use crate::hmi::screens::settings_screens::set_time::SetTimeScreen;
+use crate::hmi::screens::settings_screens::test_mode::TestModeScreen;
+use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
+use crate::logging::{Debug2Format, debug, error, trace, warn};
+use crate::rtc::accessor::RtcAccessor;
+use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use chrono::{NaiveDateTime, NaiveTime};
-use defmt::{Debug2Format, debug, error, trace, warn};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Instant, Ticker};
 use sh1106::mode::GraphicsMode;
-use smartcoaster_core::application::application_state::{ApplicationState, ConfirmationId};
-use smartcoaster_core::application::messaging::{
-    ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
-};
-use smartcoaster_core::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
-use smartcoaster_core::hmi::rotary_encoder::Direction;
-use smartcoaster_core::hmi::screens::monitoring::MonitoringScreen;
-use smartcoaster_core::hmi::screens::settings_menu::SettingMenu;
-use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use smartcoaster_core::hmi::screens::settings_screens::about::{AboutScreen, BuildInfo};
-use smartcoaster_core::hmi::screens::settings_screens::calibration::CalibrationScreens;
-use smartcoaster_core::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
-use smartcoaster_core::hmi::screens::settings_screens::heap_status::HeapStatusScreen;
-use smartcoaster_core::hmi::screens::settings_screens::test_mode::TestModeScreen;
-use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
-use smartcoaster_core::rtc::accessor::RtcAccessor;
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_shared_utils::screen_text::draw_message_screen;
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
@@ -61,9 +61,9 @@ where
     monitoring_screen: MonitoringScreen<'a, SA>,
     heap_status_screen: HeapStatusScreen,
     calibration_screens: CalibrationScreens,
-    set_date_time_screen: SetDateTimeScreen,
-    number_setting_screen: SetNumberScreen,
-    time_entry_screen: SetTimeScreen,
+    set_date_time_screen: SetDateTimeScreen<'a, SA>,
+    number_setting_screen: SetNumberScreen<'a, SA>,
+    time_entry_screen: SetTimeScreen<'a, SA>,
     confirmation_screen: ConfirmationScreen,
     about_screen: AboutScreen,
 
@@ -108,7 +108,12 @@ where
             monitoring_screen: MonitoringScreen::new(settings).await,
             heap_status_screen: HeapStatusScreen::new(),
             calibration_screens: CalibrationScreens::new(),
-            set_date_time_screen: SetDateTimeScreen::new("Default", NaiveDateTime::default(), None),
+            set_date_time_screen: SetDateTimeScreen::new(
+                "Default",
+                NaiveDateTime::default(),
+                None,
+                settings,
+            ),
             number_setting_screen: SetNumberScreen::new(
                 // set some default values, these are changed as required
                 "Default",
@@ -117,11 +122,13 @@ where
                 0,
                 1000,
                 SettingsAccessorId::MonitoringTargetDaily,
+                settings,
             ),
             time_entry_screen: SetTimeScreen::new(
                 "Default",
                 NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
                 SettingsAccessorId::MonitoringDailyTargetTime,
+                settings,
             ),
             confirmation_screen: ConfirmationScreen::new(
                 "Default",
@@ -179,6 +186,7 @@ where
             "System Date & Time",
             self.rtc_accessor.get_date_time(),
             None,
+            self.settings,
         )
     }
 
@@ -199,6 +207,7 @@ where
             "Daily Target Time",
             value,
             SettingsAccessorId::MonitoringDailyTargetTime,
+            self.settings,
         )
     }
 
@@ -248,26 +257,27 @@ where
             properties.minimum_value,
             properties.maximum_value,
             accessor_id,
+            self.settings,
         );
     }
 
     pub async fn set_display_state(&mut self, display_state: ApplicationState) {
         debug!("Display state: {:?}", display_state);
 
-        if let ApplicationState::NumberEntry(setting_id) = display_state {
-            if setting_id == SettingsAccessorId::MonitoringTargetDaily {
-                self.setup_monitoring_target_value_selection().await
-            }
+        if let ApplicationState::NumberEntry(setting_id) = display_state
+            && setting_id == SettingsAccessorId::MonitoringTargetDaily
+        {
+            self.setup_monitoring_target_value_selection().await
         }
-        if let ApplicationState::TimeEntry(setting_id) = display_state {
-            if setting_id == SettingsAccessorId::MonitoringDailyTargetTime {
-                self.setup_monitoring_target_time_selection().await
-            }
+        if let ApplicationState::TimeEntry(setting_id) = display_state
+            && setting_id == SettingsAccessorId::MonitoringDailyTargetTime
+        {
+            self.setup_monitoring_target_time_selection().await
         }
-        if let ApplicationState::ConfirmationScreen(confirmation_id) = display_state {
-            if confirmation_id == ConfirmationId::ClearHistoricalConsumptionLog {
-                self.setup_consumption_log_reset_confirmation().await;
-            }
+        if let ApplicationState::ConfirmationScreen(confirmation_id) = display_state
+            && confirmation_id == ConfirmationId::ClearHistoricalConsumptionLog
+        {
+            self.setup_consumption_log_reset_confirmation().await;
         }
 
         if let ApplicationState::SetSystemDateTime = display_state {

@@ -12,21 +12,18 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::storage_manager::NV_STORAGE;
+use crate::logging::{Debug2Format, debug, error, info, trace};
+use crate::storage::historical::messaging::{
+    HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
+};
+use crate::storage::historical::{DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry};
+use crate::storage::settings::StorageError;
+use crate::storage::storage_manager::{StorageManager, StoredLogConfig};
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use core::fmt::Debug;
-use defmt::{Debug2Format, debug, error, info, trace};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use heapless::spsc::Queue;
-use smartcoaster_core::storage::historical::messaging::{
-    HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
-};
-use smartcoaster_core::storage::historical::{
-    DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
-};
-use smartcoaster_core::storage::settings::StorageError;
-use smartcoaster_core::storage::storage_manager::{StorageManager, StoredLogConfig};
 
 pub static LOG_STORE: LogManagerMutex = Mutex::new(HistoricalLogManager::new());
 
@@ -147,35 +144,47 @@ impl HistoricalLogManager {
         Ok(())
     }
 
-    pub async fn process_write_queue(&mut self) -> Result<(), StorageError> {
+    pub async fn process_write_queue(
+        &mut self,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+    ) -> Result<(), StorageError> {
         while let Some(queue_entry) = self.log_write_queue.dequeue() {
             trace!("Processing log write queue request");
             if queue_entry.clear {
                 info!("Clearing log data");
-                let mut storage = NV_STORAGE.lock().await;
+                let mut storage = nv_storage.lock().await;
                 storage.clear_log_data(&queue_entry.config).await?;
             } else {
-                self.write_entry(queue_entry.config, queue_entry.data, queue_entry.entry_size)
-                    .await
-                    .map_err(|e| {
-                        error!(
-                            "Error while processing log queue entry {:?}",
-                            Debug2Format(&e)
-                        );
-                        StorageError::SaveError
-                    })?;
+                self.write_entry(
+                    queue_entry.config,
+                    queue_entry.data,
+                    queue_entry.entry_size,
+                    nv_storage,
+                )
+                .await
+                .map_err(|e| {
+                    error!(
+                        "Error while processing log queue entry {:?}",
+                        Debug2Format(&e)
+                    );
+                    StorageError::SaveError
+                })?;
             }
         }
         Ok(())
     }
 
-    pub async fn process_read_queue(&mut self) -> Result<(), StorageError> {
+    pub async fn process_read_queue(
+        &mut self,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+    ) -> Result<(), StorageError> {
         while let Some(queue_entry) = self.log_read_queue.dequeue() {
             trace!("Processing log read queue request");
             let _ = Self::get_entries_after_timestamp_to_channel(
                 &queue_entry.config,
                 queue_entry.start_timestamp,
                 queue_entry.log_channel.publisher().unwrap(),
+                nv_storage,
             )
             .await?;
         }
@@ -187,9 +196,10 @@ impl HistoricalLogManager {
         config: StoredLogConfig,
         data: [u8; DATA_BUFFER_SIZE],
         data_size: usize,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
     ) -> Result<(), StorageError> {
         debug!("Writing log entry - {} bytes", data_size);
-        let mut storage = NV_STORAGE.lock().await;
+        let mut storage = nv_storage.lock().await;
         storage
             .write_log_data(&config, &data[0..data_size])
             .await
@@ -209,13 +219,14 @@ impl HistoricalLogManager {
         config: &StoredLogConfig,
         target_timestamp: NaiveDateTime,
         publisher: HistoricalLogChannelPublisher<'_>,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
     ) -> Result<usize, StorageError> {
         trace!(
             "Getting log entries after {:?}",
             Debug2Format(&target_timestamp)
         );
         let mut temp_buffer = [[0u8; DATA_BUFFER_SIZE]; MAX_READ_CHUNK_SIZE];
-        let mut storage = NV_STORAGE.lock().await;
+        let mut storage = nv_storage.lock().await;
         trace!("Got storage lock");
 
         // find starting point - this is a naive straight iteration. Could be improved by doing a
@@ -270,8 +281,8 @@ impl HistoricalLogManager {
                 break 'transfer_entries;
             }
 
-            for chunk_idx in 0..retrieved_count {
-                let entry = RetrievedLogEntry::from_buffer(&temp_buffer[chunk_idx]);
+            for record in &temp_buffer[..retrieved_count] {
+                let entry = RetrievedLogEntry::from_buffer(record);
                 if entry.is_err() {
                     error!(
                         "Error parsing record: {}",
@@ -298,13 +309,19 @@ impl HistoricalLogManager {
     }
 }
 
-pub async fn process_log_queues() {
+pub async fn process_log_queues(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
     let mut log_store = LOG_STORE.lock().await;
-    log_store.process_write_queue().await.unwrap_or_else(|e| {
-        error!("Error processing write log queue: {}", e);
-    });
+    log_store
+        .process_write_queue(nv_storage)
+        .await
+        .unwrap_or_else(|e| {
+            error!("Error processing write log queue: {}", e);
+        });
 
-    log_store.process_read_queue().await.unwrap_or_else(|e| {
-        error!("Error processing read log queue: {}", e);
-    });
+    log_store
+        .process_read_queue(nv_storage)
+        .await
+        .unwrap_or_else(|e| {
+            error!("Error processing read log queue: {}", e);
+        });
 }

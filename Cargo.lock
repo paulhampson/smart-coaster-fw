@@ -2472,7 +2472,6 @@ version = "0.3.1"
 dependencies = [
  "assign-resources 0.4.0",
  "built",
- "chrono",
  "cortex-m",
  "cortex-m-rt",
  "defmt 1.0.1",
@@ -2482,23 +2481,17 @@ dependencies = [
  "embassy-boot-rp",
  "embassy-embedded-hal",
  "embassy-executor",
- "embassy-futures",
  "embassy-rp",
  "embassy-sync",
  "embassy-time",
  "embedded-alloc",
- "embedded-graphics",
  "embedded-storage",
- "heapless 0.8.0",
- "micromath",
  "panic-probe",
  "portable-atomic",
  "sh1106",
  "smart-leds",
  "smartcoaster-core",
- "smartcoaster-shared-utils",
  "static_cell",
- "strum",
 ]
 
 [[package]]
@@ -2554,10 +2547,12 @@ dependencies = [
  "log",
  "micromath",
  "sequential-storage",
+ "sh1106",
  "simple-embedded-graphics-menu",
  "smart-leds",
  "smartcoaster-shared-utils",
  "smartcoaster-test-macros",
+ "strum",
 ]
 
 [[package]]
