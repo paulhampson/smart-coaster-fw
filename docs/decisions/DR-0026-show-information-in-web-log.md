@@ -14,7 +14,7 @@ After an upload, the web page should tell the user to wait while the coaster ins
 a message for this, "Please wait for device to load firmware and boot", but it never appears.
 
 Each log message has a level: `success`, `error`, `info` or `debug`. The `log()` function in `index.html` drops every `info`
-and `debug` message. The message above is `info`, and so are seven others that say what the page is doing.
+and `debug` message. The message above is `info`, and so are eight others. Most of them say what the page is doing.
 
 Showing every `info` message would cause a new problem. `Sent ... bytes` is `info` too, and is logged for every message to
 the coaster. An image of 500 KB is sent in 2,000 chunks, so the log would get at least 2,000 of these lines.
