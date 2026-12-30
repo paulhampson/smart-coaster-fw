@@ -25,6 +25,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0014](DR-0014-weighing-storage-led-input-clock-component-tests.md) | Test the weighing, storage, LED, input and clock tasks | Approved |
 | [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) | Run the whole application in a simulated coaster, and test days of use | Approved |
 | [DR-0016](DR-0016-requirement-coverage-check.md) | Check in CI that every requirement has a test | Approved |
+| [DR-0017](DR-0017-report-rejected-firmware.md) | Report a rejected firmware image as a failure in the host tools | Approved |
 | [DR-0018](DR-0018-shorten-heap-status-text.md) | Shorten the heap status text so that it fits the display | Approved |
 | [DR-0021](DR-0021-ui-designs-and-ui-specification.md) | Show UI designs in decision records, and make the UI specification a grounding document | Approved |
 
