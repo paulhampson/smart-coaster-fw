@@ -32,21 +32,13 @@ pub(crate) fn parse_log_level() -> LevelFilter {
         .unwrap_or(LevelFilter::Info)
 }
 
+/// The last argument that is not the program path, an option or an option's value.
 pub(crate) fn extract_firmware_file_path(args: &[String]) -> IoResult<String> {
-    // Find the last argument that doesn't start with '--'
-    args.iter()
-        .rfind(|arg| !arg.starts_with("--"))
-        .and_then(|arg| {
-            // Make sure it's not a value for another flag
-            let prev_idx = args.iter().position(|a| a == arg)?;
-            if prev_idx > 0 {
-                let prev = &args[prev_idx - 1];
-                if prev == "--log-level" || prev == "--port" {
-                    return Some(arg.clone());
-                }
-            }
-            Some(arg.clone())
+    args.windows(2)
+        .rfind(|pair| {
+            !matches!(pair[0].as_str(), "--port" | "--log-level") && !pair[1].starts_with("--")
         })
+        .map(|pair| pair[1].clone())
         .ok_or_else(|| IoError::new(ErrorKind::InvalidInput, "No firmware file path provided"))
 }
 
@@ -71,12 +63,48 @@ pub(crate) fn read_binary_file(path: &str) -> IoResult<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use super::choose_port;
+    use super::{choose_port, extract_firmware_file_path};
     use smartcoaster_test_macros::req;
     use std::io::ErrorKind;
 
     fn args(args: &[&str]) -> Vec<String> {
         args.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    #[req("HOST-01")]
+    fn finds_the_firmware_file_wherever_the_options_are() {
+        for given in [
+            &["tool", "file"][..],
+            &["tool", "--port", "A", "--log-level", "info", "file"],
+            &["tool", "file", "--port", "A", "--log-level", "info"],
+            &["tool", "--port", "A", "file", "--log-level", "info"],
+            &["tool", "other", "file"],
+            // The same text as an option's value
+            &["tool", "--port", "file", "file"],
+        ] {
+            let file = extract_firmware_file_path(&args(given));
+            assert_eq!(file.unwrap(), "file", "{given:?}");
+        }
+    }
+
+    #[test]
+    #[req("HOST-01")]
+    fn needs_a_firmware_file() {
+        for given in [
+            &[][..],
+            &["tool"],
+            &["tool", "--port", "A"],
+            &["tool", "--log-level", "info"],
+            &["tool", "--port", "A", "--log-level", "info"],
+            &["tool", "--port"],
+            &["tool", "--log-level", "--port", "A"],
+            &["tool", "--log-level", "file"],
+        ] {
+            let error = extract_firmware_file_path(&args(given)).expect_err(&format!("{given:?}"));
+            assert_eq!(error.kind(), ErrorKind::InvalidInput);
+            assert_eq!(error.to_string(), "No firmware file path provided");
+        }
     }
 
     #[test]

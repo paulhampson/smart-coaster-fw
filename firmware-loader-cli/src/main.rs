@@ -31,7 +31,6 @@ fn main() -> IoResult<()> {
 
     let args: Vec<String> = std::env::args().collect();
 
-    // Extract firmware file path (first positional arg after --log-level if present)
     let firmware_file_path = util::extract_firmware_file_path(&args)?;
 
     println!("Available serial ports:");
