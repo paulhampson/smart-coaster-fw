@@ -132,7 +132,6 @@ flowchart TD
     app --> appcore
     appcore --> utils
     appcore --> menu
-    app --> utils
     bl --> utils
     bl --> msgs
     core --> msgs

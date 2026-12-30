@@ -12,26 +12,22 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use defmt::{Debug2Format, debug, error, trace};
-use ds323x::ic;
-use ds323x::interface::I2cInterface;
-use ds323x::{DateTimeAccess, Ds323x, NaiveDateTime};
-use embassy_rp::i2c::{Async, I2c};
-use embassy_rp::peripherals::I2C1;
+use crate::logging::{Debug2Format, debug, error, trace};
+use crate::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE};
+use core::fmt::Debug;
+use ds323x::{DateTimeAccess, NaiveDateTime};
 use embassy_time::{Duration, Ticker};
-use smartcoaster_core::rtc::signal::{RTC_SET_TIME, RTC_TIME_UPDATE};
 
-pub type SystemRtc = Ds323x<I2cInterface<I2c<'static, I2C1, Async>>, ic::DS3231>;
-
-pub struct RtcControl {
-    rtc: SystemRtc,
+pub struct RtcControl<RTC> {
+    rtc: RTC,
     latest_dt: NaiveDateTime,
 }
 
-impl RtcControl {
-    pub fn new(mut rtc: SystemRtc) -> Self {
-        rtc.use_int_sqw_output_as_interrupt()
-            .unwrap_or_else(|e| error!("unable to set RTC interrupt signal: {}", Debug2Format(&e)));
+impl<RTC> RtcControl<RTC>
+where
+    RTC: DateTimeAccess<Error: Debug>,
+{
+    pub fn new(mut rtc: RTC) -> Self {
         let latest_dt = rtc.datetime().unwrap_or_default();
         Self { rtc, latest_dt }
     }

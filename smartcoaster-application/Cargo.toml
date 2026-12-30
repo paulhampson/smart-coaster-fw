@@ -26,24 +26,17 @@ embassy-rp = { version = "0.8.0", features = ["defmt", "unstable-pac", "time-dri
 embassy-boot-rp = { version = "0.8.0", features = [] }
 embassy-sync = { version = "0.7.2" }
 embassy-time = { version = "0.5.0", features = ["defmt", "defmt-timestamp-uptime"] }
-embassy-futures = "0.1.1"
 embassy-embedded-hal = "0.5.0"
 
-embedded-graphics = "0.8.1"
 sh1106 = "0.5.0"
-heapless = "0.8.0"
 smart-leds = "0.4.0"
 portable-atomic = { version = "1.11.0", features = ["critical-section"] }
 static_cell = "2.1.0"
-micromath = { version = "2.1.0", features = ["statistics", "vector"] }
 embedded-alloc = "0.6.0"
-strum = { version = "0.27", default-features = false, features = ["derive"] }
 ds323x = "0.6.0"
-chrono = { version = "0.4.41", default-features = false, features = ["serde"] }
 embassy-boot = "0.6.1"
 
 smartcoaster-core = { path = "../smartcoaster-core" }
-smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
 
 
 [build-dependencies]
@@ -54,12 +47,3 @@ default = ["pcb_rev1"]
 pcb_rev1 = []
 flat_board = []
 multicore = []
-
-# Findings that were here when the lint check was added. Do not add to this list (OI-0006).
-[lints.clippy]
-assign_op_pattern = "allow"
-clone_on_copy = "allow"
-collapsible_if = "allow"
-needless_range_loop = "allow"
-new_without_default = "allow"
-unnecessary_unwrap = "allow"

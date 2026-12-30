@@ -12,28 +12,36 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::logging::{error, trace};
+use crate::storage::settings::messaging::{SettingData, SettingsMessage};
 use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
-use crate::storage::storage_manager::wait_for_storage_initialisation;
-use defmt::{error, trace};
+use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
+use crate::storage::storage_manager::{StorageManager, wait_for_storage_initialisation};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Timer};
-use smartcoaster_core::storage::settings::messaging::{SettingData, SettingsMessage};
-use smartcoaster_core::storage::settings::{
-    SettingError, SettingValue, SettingsAccessor, SettingsAccessorId,
-};
 
-pub struct FlashSettingsAccessor {}
+pub struct FlashSettingsAccessor<S: 'static> {
+    nv_storage: &'static Mutex<CriticalSectionRawMutex, S>,
+}
 
-impl FlashSettingsAccessor {
-    pub fn new() -> Self {
-        Self {}
+impl<S> FlashSettingsAccessor<S>
+where
+    S: StorageManager + Send,
+{
+    pub fn new(nv_storage: &'static Mutex<CriticalSectionRawMutex, S>) -> Self {
+        Self { nv_storage }
     }
 }
 
-impl SettingsAccessor for FlashSettingsAccessor {
+impl<S> SettingsAccessor for FlashSettingsAccessor<S>
+where
+    S: StorageManager + Send,
+{
     type Error = SettingError;
 
     async fn get_setting(&self, setting: SettingsAccessorId) -> Option<SettingValue> {
-        wait_for_settings_initialisation().await;
+        wait_for_settings_initialisation(self.nv_storage).await;
         let settings = SETTINGS_STORE.lock().await;
         match setting {
             SettingsAccessorId::SystemLedBrightness => settings.get_setting(
@@ -123,14 +131,16 @@ impl SettingsAccessor for FlashSettingsAccessor {
     }
 }
 
-pub async fn initialise_settings() {
-    wait_for_storage_initialisation().await;
+pub async fn initialise_settings(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
+    wait_for_storage_initialisation(nv_storage).await;
     let mut settings = SETTINGS_STORE.lock().await;
-    settings.initialise().await;
+    settings.initialise(nv_storage).await;
 }
 
-pub async fn wait_for_settings_initialisation() {
-    wait_for_storage_initialisation().await;
+pub async fn wait_for_settings_initialisation(
+    nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+) {
+    wait_for_storage_initialisation(nv_storage).await;
     loop {
         {
             let settings = SETTINGS_STORE.lock().await;
@@ -143,10 +153,10 @@ pub async fn wait_for_settings_initialisation() {
     }
 }
 
-pub async fn process_save_queue() {
+pub async fn process_save_queue(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
     let mut settings = SETTINGS_STORE.lock().await;
     let _ = settings
-        .process_queued_saves()
+        .process_queued_saves(nv_storage)
         .await
         .map_err(|e| error!("Unable to process queued settings_menu saves - {:?}", e));
 }

@@ -13,18 +13,20 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::hmi::debouncer::Debouncer;
-use defmt::{Debug2Format, trace};
+use crate::hmi::messaging::HmiChannelPublisher;
+use crate::hmi::messaging::HmiMessage;
+use crate::hmi::rotary_encoder::RotaryEncoder;
+use crate::logging::{Debug2Format, trace};
+use core::convert::Infallible;
 use embassy_futures::select::{Either, select};
-use embassy_rp::gpio::Level;
-use smartcoaster_core::hmi::messaging::HmiChannelPublisher;
-use smartcoaster_core::hmi::messaging::HmiMessage;
-use smartcoaster_core::hmi::rotary_encoder::RotaryEncoder;
+use embedded_hal::digital::{InputPin, PinState};
+use embedded_hal_async::digital::Wait;
 
-const PRESSED_LEVEL: Level = Level::Low;
+const PRESSED_LEVEL: PinState = PinState::Low;
 
 pub async fn hmi_input_handler(
     hmi_event_channel: HmiChannelPublisher<'_>,
-    mut debounced_btn: Debouncer<'_>,
+    mut debounced_btn: Debouncer<impl InputPin<Error = Infallible> + Wait>,
     rotary_encoder: &mut impl RotaryEncoder,
 ) {
     let mut next_btn_level = PRESSED_LEVEL; // assumes we start unpressed
@@ -47,8 +49,8 @@ pub async fn hmi_input_handler(
                     next_btn_level == PRESSED_LEVEL,
                 ));
                 match next_btn_level {
-                    Level::High => next_btn_level = Level::Low,
-                    Level::Low => next_btn_level = Level::High,
+                    PinState::High => next_btn_level = PinState::Low,
+                    PinState::Low => next_btn_level = PinState::High,
                 }
             }
         }

@@ -25,11 +25,8 @@ compile_error!("Check if https://github.com/embassy-rs/embassy/issues/1634 has b
 #[cfg(not(any(feature = "pcb_rev1")))]
 compile_error!("no board configured - use feature \"pcb_rev1\"");
 
-mod drink_monitor;
-mod hmi;
-mod led;
-mod rtc;
 pub mod storage;
+mod ws2812_output;
 
 use core::cell::RefCell;
 use core::ops::Range;
@@ -38,10 +35,12 @@ use embassy_time::{Duration, Timer};
 #[allow(unused_imports)]
 use {defmt_rtt as _, panic_probe as _};
 
-use crate::hmi::inputs::hmi_input_handler;
-use crate::hmi::rotary_encoder::DebouncedRotaryEncoder;
 use assign_resources::assign_resources;
-use defmt::info;
+use defmt::{Debug2Format, error, info};
+use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
+use smartcoaster_core::hmi::debouncer::Debouncer;
+use smartcoaster_core::hmi::display::DisplayManager;
+use smartcoaster_core::hmi::inputs::hmi_input_handler;
 use smartcoaster_core::hmi::messaging::{
     HmiChannel, HmiChannelPublisher, HmiChannelSubscriber, UiActionChannel,
     UiActionChannelPublisher, UiActionChannelSubscriber,
@@ -59,11 +58,9 @@ use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::watchdog::Watchdog;
 use embassy_rp::{bind_interrupts, flash, interrupt, peripherals, pio};
 use embassy_sync::pubsub::PubSubChannel;
-use hmi::debouncer::Debouncer;
 use sh1106::{Builder, prelude::*};
 
-use crate::hmi::display::DisplayManager;
-use crate::led::led_control::LedController;
+use crate::ws2812_output::Ws2812Output;
 use smartcoaster_core::application::application_manager::ApplicationManager;
 use smartcoaster_core::application::led_manager::LedManager;
 use smartcoaster_core::application::messaging::{
@@ -78,9 +75,8 @@ use smartcoaster_core::weight::messaging::{
 use smartcoaster_core::weight::weight::WeightScale;
 use static_cell::StaticCell;
 
-use crate::drink_monitor::drink_monitoring::DrinkMonitoring;
-use crate::rtc::{RtcControl, SystemRtc};
-use crate::storage::storage_manager::BlockingFlash;
+use crate::storage::log_config::Logs;
+use crate::storage::storage_manager::{BlockingFlash, NV_STORAGE};
 use core::ptr::addr_of_mut;
 use cortex_m_rt::entry;
 use ds323x::Ds323x;
@@ -89,10 +85,17 @@ use embassy_rp::interrupt::{InterruptExt, Priority};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex};
 use embedded_alloc::LlffHeap as Heap;
+use smartcoaster_core::drink_monitor::drink_monitoring::DrinkMonitoring;
 use smartcoaster_core::drink_monitor::messaging::{
     DrinkMonitorChannel, DrinkMonitorChannelPublisher, DrinkMonitorChannelSubscriber,
 };
-use storage::settings::accessor::FlashSettingsAccessor;
+use smartcoaster_core::led::led_controller::LedController;
+use smartcoaster_core::rtc::control::RtcControl;
+use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
+use smartcoaster_core::storage::historical::manager::process_log_queues;
+use smartcoaster_core::storage::settings::accessor::{
+    FlashSettingsAccessor, initialise_settings, process_save_queue,
+};
 
 #[global_allocator]
 static HEAP: Heap = Heap::empty();
@@ -333,7 +336,9 @@ async fn rtc_task(rtc_resources: RtcResources) {
         Config::default(),
     );
 
-    let rtc: SystemRtc = Ds323x::new_ds3231(i2c);
+    let mut rtc = Ds323x::new_ds3231(i2c);
+    rtc.use_int_sqw_output_as_interrupt()
+        .unwrap_or_else(|e| error!("unable to set RTC interrupt signal: {}", Debug2Format(&e)));
     let mut rtc_control = RtcControl::new(rtc);
     rtc_control.run().await;
 }
@@ -371,12 +376,12 @@ async fn storage_task(storage_resources: StorageResources) {
     )
     .await;
 
-    storage::settings::accessor::initialise_settings().await;
+    initialise_settings(&NV_STORAGE).await;
 
     loop {
         Timer::after(Duration::from_millis(200)).await;
-        storage::settings::accessor::process_save_queue().await;
-        storage::historical::manager::process_log_queues().await;
+        process_save_queue(&NV_STORAGE).await;
+        process_log_queues(&NV_STORAGE).await;
     }
 }
 
@@ -415,7 +420,7 @@ async fn display_task(
         Config::default(),
     );
 
-    let settings = FlashSettingsAccessor::new();
+    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
     let display: GraphicsMode<_> = Builder::new().connect_i2c(i2c).into();
     let mut display_manager = DisplayManager::new(
         display,
@@ -447,8 +452,8 @@ async fn led_task(
         led_pio_resources.data_pin,
         &program,
     );
-    let settings = FlashSettingsAccessor::new();
-    let led_control = LedController::new(pio_ws2812, settings).await;
+    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let led_control = LedController::new(Ws2812Output(pio_ws2812), settings).await;
 
     let mut led_manager = LedManager::new(
         led_control,
@@ -467,7 +472,7 @@ async fn weighing_task(
     let clk_pin_out = Output::new(strain_gauge_resources.clk_pin, Level::Low);
     let data_pin = Input::new(strain_gauge_resources.data_pin, Pull::Up);
     let strain_gauge = Hx711Async::new(clk_pin_out, data_pin, Hx711Gain::Gain128);
-    let settings = FlashSettingsAccessor::new();
+    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
     let weight_scale = WeightScale::new(strain_gauge, settings).await.unwrap();
 
     let mut weighing_manager =
@@ -501,8 +506,10 @@ async fn drink_monitor_task(
     application_channel_subscriber: ApplicationChannelSubscriber<'static>,
     weight_interface: WeighingSystemOverChannel,
 ) {
-    let settings = FlashSettingsAccessor::new();
-    let mut drink_monitor = DrinkMonitoring::new(drink_monitor_publisher, weight_interface);
+    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let monitoring_log = HistoricalLogAccessor::new(Logs::ConsumptionLog.get_config());
+    let mut drink_monitor =
+        DrinkMonitoring::new(drink_monitor_publisher, weight_interface, monitoring_log);
     drink_monitor
         .run(application_channel_subscriber, settings)
         .await;

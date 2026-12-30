@@ -12,16 +12,15 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::storage::storage_manager::NV_STORAGE;
-use defmt::{Debug2Format, debug, warn};
+use crate::logging::{Debug2Format, debug, warn};
+use crate::storage::settings::messaging::SettingsMessage;
+use crate::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
+use crate::storage::settings::{SettingError, SettingValue};
+use crate::storage::storage_manager::StorageManager;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use heapless::FnvIndexMap;
 use heapless::spsc::Queue;
-use smartcoaster_core::storage::settings::messaging::SettingsMessage;
-use smartcoaster_core::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
-use smartcoaster_core::storage::settings::{SettingError, SettingValue};
-use smartcoaster_core::storage::storage_manager::StorageManager;
 use strum::{EnumCount, EnumIter, IntoEnumIterator};
 
 pub static SETTINGS_STORE: SettingsManagerMutex = Mutex::new(SettingsManager::new());
@@ -55,17 +54,17 @@ impl StoredSettings {
 
     fn value(&self) -> SettingValue {
         match self {
-            StoredSettings::WeighingSystemTareOffset(v) => v.clone(),
-            StoredSettings::WeighingSystemCalibrationGradient(v) => v.clone(),
-            StoredSettings::SystemLedBrightness(v) => v.clone(),
-            StoredSettings::SystemDisplayBrightness(v) => v.clone(),
-            StoredSettings::WeighingSystemBitsToDiscard(v) => v.clone(),
-            StoredSettings::MonitoringTargetType(v) => v.clone(),
-            StoredSettings::MonitoringTargetDaily(v) => v.clone(),
-            StoredSettings::DisplayTimeoutMinutes(v) => v.clone(),
-            StoredSettings::MonitoringDailyTargetTime(v) => v.clone(),
-            StoredSettings::MonitoringTargetHourly(v) => v.clone(),
-            StoredSettings::MonitoringDisplayIndex(v) => v.clone(),
+            StoredSettings::WeighingSystemTareOffset(v) => *v,
+            StoredSettings::WeighingSystemCalibrationGradient(v) => *v,
+            StoredSettings::SystemLedBrightness(v) => *v,
+            StoredSettings::SystemDisplayBrightness(v) => *v,
+            StoredSettings::WeighingSystemBitsToDiscard(v) => *v,
+            StoredSettings::MonitoringTargetType(v) => *v,
+            StoredSettings::MonitoringTargetDaily(v) => *v,
+            StoredSettings::DisplayTimeoutMinutes(v) => *v,
+            StoredSettings::MonitoringDailyTargetTime(v) => *v,
+            StoredSettings::MonitoringTargetHourly(v) => *v,
+            StoredSettings::MonitoringDisplayIndex(v) => *v,
         }
     }
 }
@@ -91,11 +90,14 @@ impl SettingsManager {
         }
     }
 
-    pub async fn initialise(&mut self) {
+    pub async fn initialise(
+        &mut self,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+    ) {
         self.settings_publisher = Some(SETTINGS_CHANNEL.publisher().unwrap());
 
         for setting in StoredSettings::iter() {
-            let value = self.load_setting_from_flash(&setting).await;
+            let value = self.load_setting_from_flash(&setting, nv_storage).await;
             if let Ok(setting_value) = value {
                 let _ = self
                     .settings_cache
@@ -113,14 +115,18 @@ impl SettingsManager {
         self.settings_publisher.is_some() && self.settings_initialised
     }
 
-    async fn save_setting(&mut self, setting: StoredSettings) -> Result<(), SettingError> {
+    async fn save_setting(
+        &mut self,
+        setting: StoredSettings,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+    ) -> Result<(), SettingError> {
         if !self.is_initialized() {
             warn!("Trying to save settings_menu before initialisation");
             return Err(SettingError::NotInitialized);
         }
 
         {
-            let mut storage = NV_STORAGE.lock().await;
+            let mut storage = nv_storage.lock().await;
             storage
                 .save_key_value_pair(setting.discriminant(), setting.value())
                 .await
@@ -138,9 +144,12 @@ impl SettingsManager {
         Ok(())
     }
 
-    pub async fn process_queued_saves(&mut self) -> Result<(), SettingError> {
+    pub async fn process_queued_saves(
+        &mut self,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+    ) -> Result<(), SettingError> {
         while let Some(item) = self.save_queue.dequeue() {
-            self.save_setting(item).await?;
+            self.save_setting(item, nv_storage).await?;
         }
         Ok(())
     }
@@ -148,11 +157,12 @@ impl SettingsManager {
     async fn load_setting_from_flash(
         &mut self,
         setting: &StoredSettings,
+        nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
     ) -> Result<Option<SettingValue>, SettingError> {
         // this can be called before the settings themselves are initialised, the only requirement
         // is that storage is initialised.
 
-        let mut storage = NV_STORAGE.lock().await;
+        let mut storage = nv_storage.lock().await;
         if !storage.is_initialized() {
             warn!("Called load setting prior to storage being initialised.");
             return Err(SettingError::NotInitialized);

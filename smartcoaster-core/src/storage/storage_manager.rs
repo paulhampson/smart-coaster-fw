@@ -17,6 +17,9 @@ use crate::storage::historical::DATA_BUFFER_SIZE;
 use crate::storage::settings::StorageError;
 use core::future::Future;
 use core::ops::Range;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::mutex::Mutex;
+use embassy_time::{Duration, Timer};
 use embedded_storage_async::nor_flash::NorFlash;
 use sequential_storage::cache::NoCache;
 use sequential_storage::map;
@@ -310,5 +313,21 @@ where
 
         trace!("Retrieved {} entries", retrieved_count);
         Ok(retrieved_count)
+    }
+}
+
+pub async fn wait_for_storage_initialisation(
+    nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+) {
+    trace!("Checking storage initialisation");
+    loop {
+        {
+            let storage = nv_storage.lock().await;
+            if storage.is_initialized() {
+                trace!("Storage now available");
+                return;
+            }
+        }
+        Timer::after(Duration::from_millis(200)).await;
     }
 }

@@ -14,17 +14,13 @@
 
 use core::cell::RefCell;
 use core::ops::Range;
-use defmt::trace;
 use embassy_embedded_hal::adapter::BlockingAsync;
 use embassy_embedded_hal::flash::partition::BlockingPartition;
 use embassy_rp::flash;
 use embassy_rp::peripherals::FLASH;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use embassy_time::{Duration, Timer};
-use smartcoaster_core::storage::storage_manager::{
-    StorageManager, StorageManagerSequentialStorage,
-};
+use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 
 pub type BlockingFlash =
     embassy_rp::flash::Flash<'static, FLASH, flash::Blocking, { crate::FLASH_SIZE }>;
@@ -58,18 +54,4 @@ pub async fn initialise_storage(
     nvm_storage
         .initialise(blocking_async_nvm_partition, settings_range_in_partition)
         .await;
-}
-
-pub async fn wait_for_storage_initialisation() {
-    trace!("Checking storage initialisation");
-    loop {
-        {
-            let storage = NV_STORAGE.lock().await;
-            if storage.is_initialized() {
-                trace!("Storage now available");
-                return;
-            }
-        }
-        Timer::after(Duration::from_millis(200)).await;
-    }
 }

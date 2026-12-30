@@ -12,4 +12,20 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-pub mod drink_monitoring;
+use embassy_rp::pio::Instance;
+use embassy_rp::pio_programs::ws2812::PioWs2812;
+use smart_leds::RGB8;
+use smartcoaster_core::led::led_control::LedOutput;
+
+/// The LED ring, driven by a PIO state machine
+pub struct Ws2812Output<'a, P: Instance, const S: usize, const LED_COUNT: usize>(
+    pub PioWs2812<'a, P, S, LED_COUNT>,
+);
+
+impl<P: Instance, const S: usize, const LED_COUNT: usize> LedOutput<LED_COUNT>
+    for Ws2812Output<'_, P, S, LED_COUNT>
+{
+    async fn write(&mut self, colours: &[RGB8; LED_COUNT]) {
+        self.0.write(colours).await;
+    }
+}

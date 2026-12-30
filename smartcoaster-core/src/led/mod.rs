@@ -13,3 +13,4 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 pub mod led_control;
+pub mod led_controller;

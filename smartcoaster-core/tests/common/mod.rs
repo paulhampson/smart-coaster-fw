@@ -19,11 +19,17 @@
 
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
-use embassy_time::{Duration, MockDriver};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_time::{Duration, MockDriver, Timer};
+use embedded_storage_async::nor_flash::{
+    ErrorType, NorFlash, NorFlashError, NorFlashErrorKind, ReadNorFlash,
+};
 use smartcoaster_core::storage::settings::{
     SettingError, SettingValue, SettingsAccessor, SettingsAccessorId,
 };
-use std::sync::Mutex;
+use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
+use std::ops::Range;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
 pub fn run<F: Future>(future: F) -> F::Output {
@@ -37,6 +43,126 @@ pub fn run<F: Future>(future: F) -> F::Output {
         MockDriver::get().advance(Duration::from_micros(1));
     }
     panic!("future did not finish");
+}
+
+/// Like `run`, for tasks that wait for longer. The clock moves on by 1 ms at a time.
+///
+/// Every test shares the clock, so tests that use this take turns.
+pub fn run_slowly<F: Future>(future: F) -> F::Output {
+    static TURN: Mutex<()> = Mutex::new(());
+    const MAX_POLLS: usize = 10 * 60 * 1000;
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut future = pin!(future);
+    let mut context = Context::from_waker(Waker::noop());
+    for _ in 0..MAX_POLLS {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
+            return output;
+        }
+        MockDriver::get().advance(Duration::from_millis(1));
+    }
+    panic!("future did not finish");
+}
+
+pub async fn wait_ms(time: u64) {
+    Timer::after(Duration::from_millis(time)).await;
+}
+
+/// Where the coaster keeps its log and settings, inside the storage partition.
+pub const LOG_RANGE: Range<u32> = 0..0x8000;
+pub const SETTINGS_RANGE: Range<u32> = 0x8000..0xA000;
+
+const SECTOR_SIZE: usize = 4096;
+const ERASED: u8 = 0xFF;
+
+/// Flash kept in memory, with the RP2040's sector size. A clone is another handle to the same flash.
+#[derive(Clone)]
+pub struct RamFlash(Arc<Mutex<Vec<u8>>>);
+
+#[derive(Debug)]
+pub enum RamFlashError {
+    OutOfBounds,
+    NotAligned,
+    NotErased,
+}
+
+impl NorFlashError for RamFlashError {
+    fn kind(&self) -> NorFlashErrorKind {
+        match self {
+            Self::OutOfBounds => NorFlashErrorKind::OutOfBounds,
+            Self::NotAligned => NorFlashErrorKind::NotAligned,
+            Self::NotErased => NorFlashErrorKind::Other,
+        }
+    }
+}
+
+impl RamFlash {
+    pub fn new() -> Self {
+        Self(Arc::new(Mutex::new(vec![
+            ERASED;
+            SETTINGS_RANGE.end as usize
+        ])))
+    }
+}
+
+impl ErrorType for RamFlash {
+    type Error = RamFlashError;
+}
+
+impl ReadNorFlash for RamFlash {
+    const READ_SIZE: usize = 1;
+
+    async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), RamFlashError> {
+        let flash = self.0.lock().unwrap();
+        let start = offset as usize;
+        let source = flash
+            .get(start..start + bytes.len())
+            .ok_or(RamFlashError::OutOfBounds)?;
+        bytes.copy_from_slice(source);
+        Ok(())
+    }
+
+    fn capacity(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+}
+
+impl NorFlash for RamFlash {
+    const WRITE_SIZE: usize = 1;
+    const ERASE_SIZE: usize = SECTOR_SIZE;
+
+    async fn erase(&mut self, from: u32, to: u32) -> Result<(), RamFlashError> {
+        let (from, to) = (from as usize, to as usize);
+        if from % SECTOR_SIZE != 0 || to % SECTOR_SIZE != 0 {
+            return Err(RamFlashError::NotAligned);
+        }
+        let mut flash = self.0.lock().unwrap();
+        let sectors = flash.get_mut(from..to).ok_or(RamFlashError::OutOfBounds)?;
+        sectors.fill(ERASED);
+        Ok(())
+    }
+
+    async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), RamFlashError> {
+        let mut flash = self.0.lock().unwrap();
+        let start = offset as usize;
+        let target = flash
+            .get_mut(start..start + bytes.len())
+            .ok_or(RamFlashError::OutOfBounds)?;
+        if target.iter().any(|byte| *byte != ERASED) {
+            return Err(RamFlashError::NotErased);
+        }
+        target.copy_from_slice(bytes);
+        Ok(())
+    }
+}
+
+pub type Storage = StorageManagerSequentialStorage<RamFlash>;
+pub type SharedStorage = embassy_sync::mutex::Mutex<CriticalSectionRawMutex, Storage>;
+
+/// The storage as the coaster finds it after a restart: only what is in flash is known.
+pub async fn storage_after_restart(flash: &RamFlash) -> Storage {
+    let mut storage = Storage::new();
+    storage.initialise(flash.clone(), SETTINGS_RANGE).await;
+    storage
 }
 
 /// Settings kept in memory. Stands in for the settings in flash.

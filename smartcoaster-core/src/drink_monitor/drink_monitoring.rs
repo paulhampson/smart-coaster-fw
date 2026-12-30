@@ -12,33 +12,29 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::application::application_state::ApplicationState;
+use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
+use crate::drink_monitor::log_data::DrinkMonitorLogData;
+use crate::drink_monitor::messaging::{
+    DrinkMonitorChannelPublisher, DrinkMonitoringUpdate, MonitoringStateSubstates,
+};
+use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use crate::logging::{Debug2Format, debug, error, info, trace, warn};
+use crate::rtc::accessor::RtcAccessor;
+use crate::storage::historical::LogEncodeDecode;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
-use crate::storage::historical::log_config;
-use crate::storage::settings::accessor::FlashSettingsAccessor;
+use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
+use crate::storage::settings::messaging::SettingsMessage;
+use crate::storage::settings::monitor::FlashSettingsMonitor;
+use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime, TimeDelta, Timelike};
 use core::ops::Sub;
-use defmt::{Debug2Format, debug, error, info, trace, warn};
 use embassy_futures::select::{Either4, select4};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, Ticker, Timer};
 use heapless::HistoryBuffer;
 use micromath::F32Ext;
-use smartcoaster_core::application::application_state::ApplicationState;
-use smartcoaster_core::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
-use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
-use smartcoaster_core::drink_monitor::messaging::{
-    DrinkMonitorChannelPublisher, DrinkMonitoringUpdate, MonitoringStateSubstates,
-};
-use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use smartcoaster_core::rtc::accessor::RtcAccessor;
-use smartcoaster_core::storage::historical::LogEncodeDecode;
-use smartcoaster_core::storage::historical::messaging::{
-    HistoricalLogChannel, HistoricalLogMessage,
-};
-use smartcoaster_core::storage::settings::messaging::SettingsMessage;
-use smartcoaster_core::storage::settings::monitor::FlashSettingsMonitor;
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use smartcoaster_core::weight::WeighingSystem;
 
 static LOG_READ_CHANNEL: HistoricalLogChannel = PubSubChannel::new();
 
@@ -65,6 +61,7 @@ where
     pub fn new(
         drink_monitor_publisher: DrinkMonitorChannelPublisher<'static>,
         weighing_system: WS,
+        monitoring_log: HistoricalLogAccessor,
     ) -> Self {
         let mut rtc_accessor =
             RtcAccessor::new().unwrap_or_else(|_| panic!("Failed to get RTC accessor"));
@@ -78,7 +75,7 @@ where
             rtc_accessor,
             total_consumption: 0.0,
             daily_consumption_target_time: Default::default(),
-            monitoring_log: HistoricalLogAccessor::new(log_config::Logs::ConsumptionLog),
+            monitoring_log,
             last_hour_consumption: 0.0,
         }
     }
@@ -181,7 +178,10 @@ where
             consumption_rate,
         ))
         .await;
-        debug!("Consumption rate = {} ml/hr", consumption_rate.round());
+        debug!(
+            "Consumption rate = {} ml/hr",
+            F32Ext::round(consumption_rate)
+        );
         consumption_rate
     }
 
@@ -221,7 +221,7 @@ where
                     debug!(
                         "Calculation complete over {} log entries - last hour consumption rate = {} ml/hr",
                         total_entries,
-                        last_hour_consumption.round()
+                        F32Ext::round(last_hour_consumption)
                     );
                     break 'process_log_data;
                 }
@@ -303,7 +303,7 @@ where
     async fn change_monitoring_mode(
         &mut self,
         mode: MonitoringTargetPeriodOptions,
-        settings: &FlashSettingsAccessor,
+        settings: &impl SettingsAccessor,
     ) {
         self.target_mode = mode;
         self.drink_monitor_publisher
@@ -378,7 +378,7 @@ where
                     self.total_consumption = total_consumption;
                     error!(
                         "Log retrieval error when calculating historical consumption. Assuming {} ml",
-                        total_consumption.round()
+                        F32Ext::round(total_consumption)
                     );
                     break 'process_log_data;
                 }
@@ -387,7 +387,7 @@ where
                     info!(
                         "Looking at {} log entries - consumption since day start = {} ml",
                         total_entries,
-                        self.total_consumption.round()
+                        F32Ext::round(self.total_consumption)
                     );
                     break 'process_log_data;
                 }
@@ -414,7 +414,7 @@ where
     pub async fn run(
         &mut self,
         mut application_channel_subscriber: ApplicationChannelSubscriber<'_>,
-        settings: FlashSettingsAccessor,
+        settings: impl SettingsAccessor,
     ) {
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
         let mut last_stable_weight = self.get_stabilised_weight().await;
