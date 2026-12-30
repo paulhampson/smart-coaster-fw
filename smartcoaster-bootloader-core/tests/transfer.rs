@@ -287,6 +287,22 @@ fn an_image_too_large_for_the_flash_is_not_installed() {
     coaster.assert_starts(OLD, "after an image that is too large");
 }
 
+/// The incoming partition is one sector larger than the application's, so an image can fit one and not the other.
+#[test]
+#[req("BOOT-05")]
+#[should_panic(expected = "issue #46:")]
+fn an_image_too_large_for_the_application_is_not_installed() {
+    let coaster = Coaster::running(OLD);
+
+    let result = transfer(&coaster, &image(ACTIVE_SIZE + 1), perfect_link);
+
+    assert!(
+        !ended_with(&result.sent, InstallingNewFirmware),
+        "issue #46: accepted an image larger than the application area"
+    );
+    coaster.assert_starts(OLD, "after an image larger than the application area");
+}
+
 // Broken connections
 
 #[test]
