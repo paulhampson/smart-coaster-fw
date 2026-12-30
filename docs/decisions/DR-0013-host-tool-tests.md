@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None changed. Tests cover HOST-01 to HOST-05 |
 | **Related** | Verification plan, tests CLI and WEB. Dependency review of [playwright-core](../dependency-review/playwright-core.md). Follows [DR-0011](DR-0011-testable-download-loop.md). Bugs [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10), [#24](https://github.com/paulhampson/smart-coaster-fw/issues/24), [#31](https://github.com/paulhampson/smart-coaster-fw/issues/31), [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50), [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51) and [#52](https://github.com/paulhampson/smart-coaster-fw/issues/52) |
 
@@ -148,7 +148,7 @@ already do, so faults are put into the tools on purpose to check that the tests 
 
 No requirement text or status changes. Applied after approval.
 
-```diff
+````diff
 diff --git a/AGENTS.md b/AGENTS.md
 index e2dfd89..06ab9a0 100644
 --- a/AGENTS.md
@@ -227,4 +227,4 @@ index 3274e0c..c39e7e5 100644
 -| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; rejection gives an error and non-zero exit code; no port found; options |
 +| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; no port found; options |
  | WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
-```
+````

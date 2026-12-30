@@ -67,7 +67,8 @@ Three decisions shape the plan:
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
   ST-6. The `unit and component` job runs all the unit tests (section 3.2), and parts of CT-HMI, CT-RTC, CT-LED, CT-STO
-  and CT-MON. It also compares every screen in section 3.4 with its reference image, and runs XFR.
+  and CT-MON. It also compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs
+  CLI, and the `web` job runs WEB.
 - T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
   is in `smartcoaster-bootloader-core`.
 - Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
@@ -189,12 +190,13 @@ extra command, `sim advance <seconds>`, moves its clock.
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working |
 | SIM-SOAK | 30 simulated days of random but repeatable input; no panic, no stall, no heap growth |
 
-**Firmware update and tools.**
+**Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
+and start-up swap, with its flash in memory. After each transfer, the tests check which firmware it would start.
 
 | ID | Subject | Main cases |
 |---|---|---|
 | XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage |
-| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; rejection gives an error and non-zero exit code; no port found; options |
+| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; no port found; options |
 | WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
 
 ## 4. Test command interface

@@ -129,6 +129,7 @@ flowchart TD
     menu["simple-embedded-graphics-menu<br/>(separate repository)"]
     xtask["xtask<br/>build and flash commands"]
     tm["smartcoaster-test-macros<br/>requirement tags on tests"]
+    sim["smartcoaster-bootloader-sim<br/>simulated coaster in update mode, for tests"]
 
     app --> appcore
     appcore --> utils
@@ -137,6 +138,7 @@ flowchart TD
     bl --> utils
     blcore --> utils
     blcore --> msgs
+    sim --> blcore
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -153,6 +155,8 @@ the pin assignments, the flash layout, and the few lines that connect each RP204
 
 `smartcoaster-bootloader-core` holds the loop that receives new firmware, for the same reason. It works with any byte
 stream and any flash. `smartcoaster-bootloader` gives it the USB connection, the flash partitions and the display.
+`smartcoaster-bootloader-sim` gives it a flash in memory, and a serial port or pipe, so that the host tools can be tested
+without a coaster.
 
 ### 3.2 Application modules
 
@@ -988,16 +992,21 @@ flowchart TD
     subgraph builds["CI jobs, run every time"]
         st["static<br/>format, lint, dependencies"]
         ut["unit and component<br/>unit tests, screen images,<br/>firmware transfers"]
+        sys["system<br/>command-line tool tests"]
         fw["build<br/>bootloader, application, size check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
+        web["web<br/>tests of the built web page"]
+        wasm --> web
     end
 
     st -- "v tag only" --> rel["release<br/>draft GitHub release"]
     ut -- "v tag only" --> rel
+    sys -- "v tag only" --> rel
+    web -- "v tag only" --> rel
     fw -- "v tag only" --> rel
     cli -- "v tag only" --> rel
-    wasm -- "web tag only" --> pages["page-release<br/>pages-live branch"]
+    web -- "web tag only" --> pages["page-release<br/>pages-live branch"]
 ```
 
 The web page includes a copy of the firmware from the latest published release at the time it is built. After
@@ -1023,8 +1032,9 @@ The application records its version, git commit and tag at build time with the `
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
   It also compares every screen, including those of the bootloader, with a reference image, and runs whole firmware
-  transfers between the bootloader's download loop and the host session. The application and bootloader crates have no
-  automated tests of their own yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
+  transfers between the bootloader's download loop and the host session. The command-line tool, and the web page in a
+  browser, are run against a simulated coaster in update mode. The application and bootloader crates have no automated
+  tests of their own yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 
 ## 11. How to extend the firmware
 

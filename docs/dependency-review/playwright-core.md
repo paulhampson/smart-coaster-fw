@@ -6,8 +6,8 @@
 | **Kind** | Development dependency (tests only), and a browser that CI installs |
 | **Used by** | `web-interface-tests`, in the `web` job |
 | **Date reviewed** | 2026-12-30 |
-| **Result** | Proposed: adopt |
-| **Approved by** | |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Decision record** | [DR-0013](../decisions/DR-0013-host-tool-tests.md) |
 
 ## Why it is needed
