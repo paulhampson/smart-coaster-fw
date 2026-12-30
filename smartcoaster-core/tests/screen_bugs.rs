@@ -25,8 +25,8 @@ use embassy_sync::pubsub::PubSubChannel;
 use embassy_time::{Duration, MockDriver};
 use embedded_graphics::draw_target::DrawTarget;
 use embedded_graphics::geometry::{OriginDimensions, Point, Size};
-use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_8X13};
+use embedded_graphics::mono_font::{MonoFont, MonoTextStyle};
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use embedded_graphics::{Drawable, Pixel};
@@ -63,6 +63,31 @@ fn drawn(draw: impl FnOnce(&mut GraphicsMode<Recorder<NoPanel>>)) -> Vec<u8> {
 
 fn rows(pixels: &[u8], rows: Range<usize>) -> &[u8] {
     &pixels[rows.start * WIDTH..rows.end * WIDTH]
+}
+
+/// Whether some rows show only this text, centred. The middle of the display is between two columns, so a text may be
+/// centred on either.
+fn is_centred(
+    actual: &[u8],
+    shown: Range<usize>,
+    text: &str,
+    top: i32,
+    font: &MonoFont<'_>,
+) -> bool {
+    let middle = WIDTH as i32 / 2;
+    [middle - 1, middle].into_iter().any(|x| {
+        let style = TextStyleBuilder::new()
+            .alignment(Alignment::Center)
+            .baseline(Baseline::Top)
+            .build();
+        let expected = drawn(|display| {
+            let font = MonoTextStyle::new(font, BinaryColor::On);
+            Text::with_text_style(text, Point::new(x, top), font, style)
+                .draw(display)
+                .unwrap();
+        });
+        rows(actual, shown.clone()) == rows(&expected, shown.clone())
+    })
 }
 
 /// Counts what is drawn outside the display, and so is not seen.
@@ -161,21 +186,9 @@ fn application_messages_are_centred() {
 #[req("SET-10")]
 #[should_panic(expected = "issue #32:")]
 fn the_confirmation_question_is_centred() {
-    const FIRST_LINE_MIDDLE: i32 = 12;
+    const TOP: i32 = 7;
     const ABOVE_BUTTONS: Range<usize> = 0..50;
-    let expected = drawn(|display| {
-        Text::with_text_style(
-            "Are you sure you\nwish to clear the\nhistorical\nconsumption data?",
-            Point::new(WIDTH as i32 / 2, FIRST_LINE_MIDDLE),
-            MonoTextStyle::new(&FONT_6X10, BinaryColor::On),
-            TextStyleBuilder::new()
-                .alignment(Alignment::Center)
-                .baseline(Baseline::Middle)
-                .build(),
-        )
-        .draw(display)
-        .unwrap();
-    });
+    let question = "Are you sure you\nwish to clear the\nhistorical\nconsumption data?";
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         let clear = ConfirmationId::ClearHistoricalConsumptionLog;
         screens
@@ -183,7 +196,7 @@ fn the_confirmation_question_is_centred() {
             .await;
         let actual = pixels(&screens.frame().await);
         assert!(
-            rows(&actual, ABOVE_BUTTONS) == rows(&expected, ABOVE_BUTTONS),
+            is_centred(&actual, ABOVE_BUTTONS, question, TOP, &FONT_6X10),
             "issue #32: the question is not centred"
         );
     });
@@ -258,19 +271,6 @@ fn the_largest_total_fits_monitoring_layout_1() {
 #[should_panic(expected = "issue #39:")]
 fn the_target_is_centred() {
     const TOP: usize = 26;
-    let expected = drawn(|display| {
-        Text::with_text_style(
-            "02000 ml/day",
-            Point::new(WIDTH as i32 / 2, TOP as i32),
-            MonoTextStyle::new(&FONT_8X13, BinaryColor::On),
-            TextStyleBuilder::new()
-                .alignment(Alignment::Center)
-                .baseline(Baseline::Top)
-                .build(),
-        )
-        .draw(display)
-        .unwrap();
-    });
     let daily = SettingsAccessorId::MonitoringTargetDaily;
     let settings = MemorySettings::with(&[(daily, SettingValue::UInt(2000))]);
     with_screens(&settings, BUILD_INFO, async |screens| {
@@ -280,7 +280,7 @@ fn the_target_is_centred() {
         let actual = pixels(&screens.frame().await);
         let number = TOP..TOP + 13;
         assert!(
-            rows(&actual, number.clone()) == rows(&expected, number),
+            is_centred(&actual, number, "02000 ml/day", TOP as i32, &FONT_8X13),
             "issue #39: the number is not centred"
         );
     });
