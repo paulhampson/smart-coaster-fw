@@ -39,11 +39,11 @@ Update the library to `dc0448f`, and call `Menu::reset` when the settings are op
 **How it will look.** These are real screens. "Today" is from the reference images, and "Proposed" was drawn by a trial of
 the change. The first picture shows where the highlight is on opening the settings, and after *Back*:
 
-![Today and proposed: opening the settings, and Back](images/DR-0019-open-and-back.png)
+![Today and proposed: opening the settings, and Back](../images/decisions/DR-0019-open-and-back.png)
 
 The second shows every screen that is drawn differently. Each label names the page and its highlighted item:
 
-![Today and proposed: the end of each page](images/DR-0019-page-ends.png)
+![Today and proposed: the end of each page](../images/decisions/DR-0019-page-ends.png)
 
 The headings, text, fonts and order of the items do not change.
 
