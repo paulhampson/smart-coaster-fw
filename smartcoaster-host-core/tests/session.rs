@@ -468,17 +468,14 @@ fn ends_when_the_coaster_accepts_the_image() {
     );
 }
 
-/// `SessionEnded` does not count as reporting it, because the command-line tool takes that as success.
 #[test]
 #[req("HOST-04")]
-#[should_panic(expected = "issue #10:")]
 fn a_rejected_image_is_an_error() {
     let (session, _) = request_chunk(transferring(image(10)), 0);
     let rejected = goodbye(GoodbyeReason::DownloadHashMismatch);
-    let error = error_of(Loader::session_handler(session, &rejected));
-    assert!(
-        error.is_some_and(|error| error != SessionHandlerError::SessionEnded),
-        "issue #10: the coaster rejected the image, and the session gave {error:?}"
+    assert_eq!(
+        error_of(Loader::session_handler(session, &rejected)),
+        Some(SessionHandlerError::ImageRejected)
     );
 }
 

@@ -59,6 +59,7 @@ pub enum WasmSessionError {
     IncorrectDeviceMode,
     SessionEnded,
     ChunkRequestOutOfBounds,
+    ImageRejected,
 }
 
 #[wasm_bindgen]
@@ -95,7 +96,7 @@ impl WasmFirmwareLoader {
                 Err(e) => {
                     log::error!("Session handler error: {:?}", e);
 
-                    // Convert error to string message for JavaScript
+                    // The page shows the message of a JavaScript `Error`
                     let error_msg = match e {
                         SessionHandlerError::FramingError(fe) => {
                             format!("Framing error: {:?}", fe)
@@ -113,13 +114,18 @@ impl WasmFirmwareLoader {
                         SessionHandlerError::ChunkRequestOutOfBounds => {
                             "Chunk request out of bounds".to_string()
                         }
+                        SessionHandlerError::ImageRejected => {
+                            "The coaster rejected the firmware because it arrived damaged. \
+                             It keeps its old firmware."
+                                .to_string()
+                        }
                     };
 
-                    Err(JsValue::from_str(&error_msg))
+                    Err(JsError::new(&error_msg).into())
                 }
             }
         } else {
-            Err(JsValue::from_str("Session not initialized"))
+            Err(JsError::new("Session not initialized").into())
         }
     }
 

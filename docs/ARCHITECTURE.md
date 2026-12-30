@@ -972,10 +972,13 @@ stateDiagram-v2
         WaitingHelloResp --> WaitingReadyToDownloadResp: HelloResp, send ReadyToDownload
         WaitingReadyToDownloadResp --> ChunkTransfer: ReadyToDownloadResponse
         ChunkTransfer --> ChunkTransfer: ChunkReq, send ChunkResp
-        ChunkTransfer --> Done: Goodbye
+        ChunkTransfer --> Done: Goodbye(InstallingNewFirmware)
         Done --> [*]
     }
 ```
+
+Any other `Goodbye` means that the bootloader rejected the image. The host session then gives an error, as it does for an
+unexpected message, and both tools report that the update failed.
 
 ```mermaid
 stateDiagram-v2

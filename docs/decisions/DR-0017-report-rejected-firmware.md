@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | HOST-04 stays Partial, with a different reason |
 | **Related** | Fixes [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10). Not fixed here: [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50), [#52](https://github.com/paulhampson/smart-coaster-fw/issues/52). Tests from [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0013](DR-0013-host-tool-tests.md) |
 

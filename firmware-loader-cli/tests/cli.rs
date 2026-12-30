@@ -197,15 +197,16 @@ fn says_that_the_transfer_completed() {
 
 #[test]
 #[req("HOST-04")]
-#[should_panic(expected = "issue #10:")]
 fn reports_a_rejected_image() {
     let update = update("rejected", &image(1000), Behaviour::RejectsImage, &[]);
 
     assert_eq!(update.outcome, Outcome::Finished);
     assert!(update.flash.starts_with(OLD));
+    assert_eq!(update.tool.status.code(), Some(1));
+    let stderr = update.tool.stderr;
     assert!(
-        !update.tool.status.success(),
-        "issue #10: a rejected image is reported as a success"
+        stderr.contains("The coaster rejected the firmware because it arrived damaged. It keeps its old firmware."),
+        "{stderr}"
     );
 }
 
