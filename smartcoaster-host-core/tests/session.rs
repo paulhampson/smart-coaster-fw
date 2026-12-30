@@ -53,7 +53,10 @@ fn bootloader(message: BootloaderMessages) -> Vec<u8> {
 }
 
 fn hello_resp(mode: SystemMode) -> Vec<u8> {
-    let version = VersionNumber::new(0, 4, 0);
+    hello_resp_with(mode, VersionNumber::new(0, 4, 0))
+}
+
+fn hello_resp_with(mode: SystemMode, version: VersionNumber) -> Vec<u8> {
     general(
         GeneralMessagesBuilder::new()
             .hello_resp()
@@ -226,6 +229,40 @@ fn announces_the_size_and_hash_of_the_image() {
 
         assert_eq!(message.image_size_bytes, size);
         assert_eq!(message.hash, AsconHash256Bytes::from_bytes(hash), "{size}");
+    }
+}
+
+#[test]
+#[req("BOOT-07")]
+fn sends_the_version_in_the_image() {
+    let mut with_version = image(1000);
+    with_version[192..216].copy_from_slice(b"SmartCoaster ver\xEA\x07\x01\x00\x0C\x00\x00\x00");
+
+    for (image, version) in [
+        (with_version, VersionNumber::new(2026, 1, 12)),
+        (image(1000), VersionNumber::new(0, 0, 0)),
+        (image(1), VersionNumber::new(0, 0, 0)),
+    ] {
+        let session = waiting_for_hello_resp(image);
+        let mut session =
+            Loader::session_handler(session, &hello_resp(SystemMode::Bootloader)).unwrap();
+        assert_eq!(sent_ready_to_download(&mut session).version, version);
+    }
+}
+
+/// Released bootloaders send 0.0.0.
+#[test]
+#[req("BOOT-07")]
+fn accepts_every_bootloader_version() {
+    for version in [
+        VersionNumber::new(0, 0, 0),
+        VersionNumber::new(0, 4, 0),
+        VersionNumber::new(u16::MAX, u16::MAX, u16::MAX),
+    ] {
+        let session = waiting_for_hello_resp(image(10));
+        let response = hello_resp_with(SystemMode::Bootloader, version);
+        let mut session = Loader::session_handler(session, &response).unwrap();
+        assert_eq!(sent_ready_to_download(&mut session).image_size_bytes, 10);
     }
 }
 

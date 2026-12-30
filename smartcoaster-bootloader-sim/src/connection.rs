@@ -20,10 +20,13 @@ use core::future::pending;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 use smartcoaster_bootloader_core::firmware_download::firmware_download;
-use smartcoaster_messages::custom_data_types::AsconHash256Bytes;
+use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::{BootloaderMessages, decode_framed_message, frame_message};
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Result, Write};
+
+/// What released bootloaders send as their version.
+const RELEASED_VERSION: VersionNumber = VersionNumber::new(0, 0, 0);
 
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
@@ -42,6 +45,7 @@ impl Coaster {
                 &mut sender,
                 &mut receiver,
                 updater,
+                RELEASED_VERSION,
                 |_| {}
             ));
             // Reads and writes block, so the loop stops only when it returns or the connection has closed

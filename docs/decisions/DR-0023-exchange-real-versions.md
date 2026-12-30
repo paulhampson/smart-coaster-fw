@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | BOOT-07: clearer text, and from Partial to Implemented |
 | **Related** | Fixes [#26](https://github.com/paulhampson/smart-coaster-fw/issues/26). [OI-0011](../OPEN_ITEMS.md), [OI-0016](../OPEN_ITEMS.md) |
 

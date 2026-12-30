@@ -20,7 +20,8 @@ use embassy_boot::BlockingFirmwareUpdater;
 use embedded_io_async::{Read, Write};
 use embedded_storage::nor_flash::NorFlash;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
-use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
+use smartcoaster_messages::custom_data_types::AsconHash256Bytes;
+pub use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
@@ -36,11 +37,12 @@ enum FirmwareDownloaderState {
 
 /// Receives new firmware into the DFU partition, and marks it for installation if its hash is right.
 ///
-/// `show_status` is given what the display should show. Panics if it cannot send or cannot use the flash.
+/// `version` is the bootloader's own, for the host. `show_status` is given what the display should show. Panics if it cannot send or cannot use the flash.
 pub async fn firmware_download<W: Write, R: Read, DFU: NorFlash, STATE: NorFlash>(
     sender: &mut W,
     receiver: &mut R,
     updater: &mut BlockingFirmwareUpdater<'_, DFU, STATE>,
+    version: VersionNumber,
     show_status: impl Fn(BootloaderStatusMessage),
 ) {
     let mut state = FirmwareDownloaderState::WaitingForHello;
@@ -63,7 +65,7 @@ pub async fn firmware_download<W: Write, R: Read, DFU: NorFlash, STATE: NorFlash
                             let hello_resp = GeneralMessagesBuilder::new()
                                 .hello_resp()
                                 .mode(Bootloader)
-                                .version(VersionNumber::new(0, 0, 0))
+                                .version(version)
                                 .build();
 
                             send_cbor_message(sender, &hello_resp)

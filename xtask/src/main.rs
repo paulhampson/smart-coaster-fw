@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 mod coverage;
+mod image_version;
 mod size;
 
 /// The test programs of `smartcoaster-core` that compare screens with reference images
@@ -219,7 +220,7 @@ fn build(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::Application => {
             println!("Building application...");
             run_cargo_build("smartcoaster-application", "thumbv6m-none-eabi")?;
-            generate_bin("smartcoaster-application")?;
+            generate_application_bin()?;
             println!("✓ Application built successfully");
         }
         BuildTarget::FirmwareLoaderCli => {
@@ -239,7 +240,7 @@ fn build(target: &BuildTarget) -> Result<(), String> {
             println!("✓ Bootloader built successfully");
             println!("Building application...");
             run_cargo_build("smartcoaster-application", "thumbv6m-none-eabi")?;
-            generate_bin("smartcoaster-application")?;
+            generate_application_bin()?;
             println!("✓ Application built successfully");
         }
     }
@@ -440,9 +441,19 @@ fn run_cargo_run(package: &str, target: &str, extra_args: &[String]) -> Result<(
     Ok(())
 }
 
+fn generate_application_bin() -> Result<(), String> {
+    let package = "smartcoaster-application";
+    generate_bin(package)?;
+    image_version::check(&bin_path(package))
+}
+
+fn bin_path(package: &str) -> PathBuf {
+    PathBuf::from(format!("target/thumbv6m-none-eabi/release/{package}.bin"))
+}
+
 fn generate_bin(package: &str) -> Result<(), String> {
     let elf_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}", package));
-    let bin_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}.bin", package));
+    let bin_path = bin_path(package);
 
     if !elf_path.exists() {
         return Err(format!("ELF binary not found at {}", elf_path.display()));

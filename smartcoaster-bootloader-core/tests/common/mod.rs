@@ -24,6 +24,7 @@ use embedded_io_async::{Read, Write};
 use smartcoaster_bootloader_core::firmware_download::firmware_download;
 pub use smartcoaster_bootloader_sim::{ACTIVE_SIZE, Coaster, DFU_SIZE};
 use smartcoaster_host_core::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
+use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_shared_utils::bootloader_screens::BootloaderStatusMessage;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -102,8 +103,19 @@ impl Write for Sender<'_> {
     }
 }
 
-/// Holds one session. `link` is given each message, and returns the messages that arrive in its place.
+/// Holds one session, with a bootloader that gives its version as 0.0.0, as released ones do. `link` is given each
+/// message, and returns the messages that arrive in its place.
 pub fn transfer(
+    coaster: &Coaster,
+    image: &[u8],
+    link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
+) -> Transfer {
+    transfer_from(VersionNumber::new(0, 0, 0), coaster, image, link)
+}
+
+/// As `transfer`, with a bootloader of the given version.
+pub fn transfer_from(
+    bootloader_version: VersionNumber,
     coaster: &Coaster,
     image: &[u8],
     mut link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
@@ -123,6 +135,7 @@ pub fn transfer(
             &mut sender,
             &mut receiver,
             updater,
+            bootloader_version,
             |status| shown.borrow_mut().push(status),
         ));
         let mut context = Context::from_waker(Waker::noop());
