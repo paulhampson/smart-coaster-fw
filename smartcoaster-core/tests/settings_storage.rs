@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! CT-STO, in part: settings on a fake flash. NVM-01.
+//! CT-STO, in part: settings on a fake flash. NVM-01, WGH-04, DSP-08.
 //!
 //! One test only, because the settings are shared through a `static`.
 
