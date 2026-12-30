@@ -35,6 +35,7 @@ use smartcoaster_core::storage::settings::{
 };
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
@@ -72,6 +73,23 @@ pub fn run_in_steps<F: Future>(step: Duration, future: F) -> F::Output {
         MockDriver::get().advance(step);
     }
     panic!("future did not finish");
+}
+
+/// Runs the code, and gives `None` if it panics with a message that contains `known`. Any other panic carries on, so
+/// that a test for a known bug cannot pass because of a different fault.
+pub fn catch_known_panic<R>(known: &str, run: impl FnOnce() -> R) -> Option<R> {
+    let payload = match catch_unwind(AssertUnwindSafe(run)) {
+        Ok(result) => return Some(result),
+        Err(payload) => payload,
+    };
+    let message = match payload.downcast_ref::<String>() {
+        Some(message) => Some(message.as_str()),
+        None => payload.downcast_ref::<&str>().copied(),
+    };
+    if !message.is_some_and(|message| message.contains(known)) {
+        resume_unwind(payload);
+    }
+    None
 }
 
 pub async fn wait_ms(time: u64) {

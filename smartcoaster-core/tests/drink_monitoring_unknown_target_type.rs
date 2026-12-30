@@ -20,13 +20,12 @@ mod common;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common::drink_monitor::{STORAGE, Scale, Sent, assert_last, run_monitor};
-use common::{MemorySettings, RamFlash, SETTINGS_RANGE, run_slowly, wait_ms};
+use common::{MemorySettings, RamFlash, SETTINGS_RANGE, catch_known_panic, run_slowly, wait_ms};
 use smartcoaster_core::drink_monitor::messaging::DrinkMonitoringUpdate as Update;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_test_macros::req;
 use std::cell::Cell;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
 fn time(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
     let date = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
@@ -58,8 +57,9 @@ fn unknown_target_type_is_daily() {
             run_monitor(&scale, &settings, &sent, wait_ms(5000)).await;
         })
     };
+    let result = catch_known_panic("Invalid monitoring target period", run);
     assert!(
-        catch_unwind(AssertUnwindSafe(run)).is_ok(),
+        result.is_some(),
         "issue #42: an unknown target type caused a panic"
     );
     assert_last(&sent.take(), Update::TargetConsumption(2000.0));

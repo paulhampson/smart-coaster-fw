@@ -16,7 +16,7 @@
 
 mod common;
 
-use common::{MemorySettings, run};
+use common::{MemorySettings, catch_known_panic, run};
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_core::weight::WeighingSystem;
 use smartcoaster_core::weight::interface::AsyncStrainGaugeInterface;
@@ -24,7 +24,6 @@ use smartcoaster_core::weight::weight::{Error, WeightScale};
 use smartcoaster_test_macros::req;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 const TARE: SettingsAccessorId = SettingsAccessorId::WeighingSystemTareOffset;
@@ -244,14 +243,14 @@ fn readings_without_noise_discard_no_bits() {
     gauge.add([1000; 20]);
     // The bug is a subtraction that goes below zero. That is a panic here, and a wrong value in the released firmware
     let measure = || run(scale.stabilize_measurements()).unwrap();
-    let result = catch_unwind(AssertUnwindSafe(measure));
+    let result = catch_known_panic("attempt to subtract with overflow", measure);
 
     assert_eq!(gauge.remaining(), 0);
-    assert_eq!(
-        (result.is_ok(), settings.value(BITS)),
-        (true, Some(SettingValue::SmallUInt(0))),
-        "issue #41: wrong number of bits to discard"
+    assert!(
+        result.is_some(),
+        "issue #41: the number of bits to discard went below zero"
     );
+    assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(0)));
 }
 
 #[test]

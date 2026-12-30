@@ -16,7 +16,10 @@
 //!
 //! The format has been the same since release v0.3.0.
 
+mod common;
+
 use chrono::{NaiveDate, NaiveTime};
+use common::catch_known_panic;
 use proptest::prelude::*;
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
@@ -183,19 +186,18 @@ fn target_mode_damaged_into_a_number_is_an_error() {
     let results = NUMBER_TYPES.map(|value| {
         let mut damaged = RECORD;
         damaged[TARGET_MODE] = value;
-        catch_unwind(|| {
+        catch_known_panic("out of range for slice of length 1", || {
             matches!(
                 DrinkMonitorLogData::from_bytes(&damaged),
                 Err(LogEncodeDecodeError::DecodeFailed)
             )
         })
-        .ok()
     });
-    assert_eq!(
-        results,
-        [Some(true); 2],
+    assert_ne!(
+        results, [None; 2],
         "issue #33: a cut-short number caused a panic"
     );
+    assert_eq!(results, [Some(true); 2]);
 }
 
 proptest! {
