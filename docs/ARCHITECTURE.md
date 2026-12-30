@@ -485,7 +485,7 @@ data:
 | 35-39 | Consumption since the last entry (float) |
 
 Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp and the last
-field. With at least one entry a minute, the log holds roughly 10-11 hours (*calculated*).
+field. A full log holds 596 to 680 entries, which is 9.9 to 11.3 hours at one entry a minute.
 
 ## 7. Application behaviour
 
@@ -642,6 +642,13 @@ sequenceDiagram
     Note over AM: "Calibration complete" for 2 s, then Settings
 ```
 
+- The HX711 driver waits for a conversion with no time limit, so if the scale stops answering, neither a reading nor an
+  error is sent ([#57](https://github.com/paulhampson/smart-coaster-fw/issues/57)).
+  The driver reports only pin errors, and the pins of the RP2040 cannot fail, so the coaster cannot report a scale error
+  today.
+- Replies wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first, and
+  takes an old error among them as the answer to a new request
+  ([#60](https://github.com/paulhampson/smart-coaster-fw/issues/60)).
 - Replies do not say which request they answer. This is safe only while one task at a time makes requests.
 - `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
   this as a scale error (section 7.5).
@@ -1039,7 +1046,8 @@ The application records its version, git commit and tag at build time with the `
   module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-  It runs the drink monitor and the application manager as whole tasks with a virtual clock. It also compares every
+  It runs each task of the application by itself with a virtual clock, and stops the storage part-way
+  through every flash write and erase. It also compares every
   screen, including those of the bootloader, with a reference image, and runs whole firmware transfers between the
   bootloader's download loop and the host session. The command-line tool, and the web page in a browser, are run against
   a simulated coaster in update mode. The application and bootloader crates have no automated tests of their own yet.

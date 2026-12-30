@@ -16,32 +16,20 @@
 
 mod common;
 
+use common::leds::{Frame, LED_COUNT, Ring};
 use common::{MemorySettings, run_slowly, wait_ms};
 use smart_leds::RGB8;
-use smartcoaster_core::led::led_control::{LedArrayMode, LedControl, LedOutput};
+use smartcoaster_core::led::led_control::{LedArrayMode, LedControl};
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_test_macros::req;
-use std::cell::RefCell;
 
-const LED_COUNT: usize = 12;
 const FULL_BRIGHTNESS: u8 = 255;
 
 const BLACK: RGB8 = RGB8::new(0, 0, 0);
 const RED: RGB8 = RGB8::new(255, 0, 0);
 const GREEN: RGB8 = RGB8::new(0, 255, 0);
 const BLUE: RGB8 = RGB8::new(0, 0, 255);
-
-type Frame = [RGB8; LED_COUNT];
-
-#[derive(Default)]
-struct Ring(RefCell<Vec<Frame>>);
-
-impl LedOutput<LED_COUNT> for &Ring {
-    async fn write(&mut self, colours: &Frame) {
-        self.0.borrow_mut().push(*colours);
-    }
-}
 
 fn brightness(value: u8) -> MemorySettings {
     MemorySettings::with(&[(

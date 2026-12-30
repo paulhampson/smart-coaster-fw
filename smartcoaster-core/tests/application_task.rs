@@ -21,7 +21,7 @@ mod common;
 
 use chrono::NaiveDate;
 use common::drink_monitor::{self, Sent, clean_start, run_monitor, substates};
-use common::{MemorySettings, RamFlash, run_in_steps, run_slowly, wait_ms};
+use common::{MemorySettings, RamFlash, leak, run_in_steps, run_slowly, wait_ms};
 use core::alloc::{GlobalAlloc, Layout};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::PubSubChannel;
@@ -150,10 +150,6 @@ impl Application<'_> {
             seen
         }
     }
-}
-
-fn leak<T>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
 }
 
 /// 4 KB, with some in use

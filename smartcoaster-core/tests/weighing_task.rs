@@ -1,0 +1,276 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! CT-WGH: the weighing task with the real scale and driver, and a fake HX711 chip. WGH-01, WGH-03, WGH-05.
+//!
+//! Each test has its own channels.
+
+mod common;
+
+use common::hx711::{Chip, Fault};
+use common::{MemorySettings, leak, run_in_steps, wait_ms};
+use embassy_futures::select::select;
+use embassy_sync::pubsub::{PubSubChannel, WaitResult};
+use embassy_time::{Duration, with_timeout};
+use smartcoaster_core::application::weighing_manager::WeighingManager;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
+use smartcoaster_core::weight::WeighingSystem;
+use smartcoaster_core::weight::interface::hx711async::{Hx711Async, Hx711Gain};
+use smartcoaster_core::weight::messaging::{
+    WeighingError, WeighingSystemOverChannel, WeightChannel, WeightChannelSubscriber,
+    WeightEvents as Event, WeightRequest as Request, WeightRequestChannel,
+};
+use smartcoaster_core::weight::weight::WeightScale;
+use smartcoaster_test_macros::req;
+use std::rc::Rc;
+
+/// Counts with nothing on the coaster, and with 500 g
+const EMPTY: i32 = 8_000;
+const WITH_500_G: i32 = 108_000;
+
+/// Enough for the scale to keep all but the 3 lowest bits
+const NOISE: i32 = 12;
+
+/// Readings are taken every 250 ms. After this much longer, one has ended and the next has not begun, so a fault does not
+/// start or end part-way through one.
+const BETWEEN_READINGS_MS: u64 = 100;
+
+/// The first regular reading is 250 ms after the start
+const BEFORE_FIRST_READING: Duration = Duration::from_millis(200);
+
+fn calibrated() -> MemorySettings {
+    MemorySettings::with(&[
+        (
+            SettingsAccessorId::WeighingSystemTareOffset,
+            SettingValue::Float(1000.0),
+        ),
+        (
+            SettingsAccessorId::WeighingSystemCalibrationGradient,
+            SettingValue::Float(0.04),
+        ),
+        (
+            SettingsAccessorId::WeighingSystemBitsToDiscard,
+            SettingValue::SmallUInt(3),
+        ),
+    ])
+}
+
+/// Runs the weighing task until the script ends. The script gets what other tasks use to ask for a weight, and
+/// everything the task sends.
+fn with_scale(
+    chip: &Rc<Chip>,
+    settings: &MemorySettings,
+    script: impl AsyncFnOnce(WeighingSystemOverChannel, WeightChannelSubscriber<'static>),
+) {
+    let requests: &WeightRequestChannel = leak(PubSubChannel::new());
+    let events: &WeightChannel = leak(PubSubChannel::new());
+    let user =
+        WeighingSystemOverChannel::new(events.subscriber().unwrap(), requests.publisher().unwrap());
+    let (clock, data) = chip.lines();
+    let driver = Hx711Async::new(clock, data, Hx711Gain::Gain128);
+    // Short enough to clock out a reading in 1 ms
+    run_in_steps(Duration::from_micros(20), async {
+        let scale = WeightScale::new(driver, settings).await.unwrap();
+        let mut task = WeighingManager::new(
+            requests.subscriber().unwrap(),
+            events.publisher().unwrap(),
+            scale,
+        );
+        let script = script(user, events.subscriber().unwrap());
+        select(task.run(), script).await;
+    });
+}
+
+/// What has been sent since the last time this was called. No more than 10 are kept, so call it at least every 2 s.
+fn sent(events: &mut WeightChannelSubscriber) -> Vec<Event> {
+    let next = || match events.try_next_message()? {
+        WaitResult::Message(event) => Some(event),
+        WaitResult::Lagged(count) => panic!("{count} events were lost"),
+    };
+    core::iter::from_fn(next).collect()
+}
+
+#[track_caller]
+fn assert_weights(events: &[Event], expected: f32) {
+    assert!(!events.is_empty());
+    for event in events {
+        let Event::WeightUpdate(weight) = event else {
+            panic!("{event:?}")
+        };
+        assert!((weight - expected).abs() < 0.2, "{weight} g");
+    }
+}
+
+#[test]
+#[req("WGH-01")]
+fn weight_is_sent_at_least_four_times_a_second() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        wait_ms(500).await;
+        sent(&mut events);
+        for _ in 0..5 {
+            wait_ms(1000).await;
+            let sent = sent(&mut events);
+            assert!((4..=5).contains(&sent.len()), "{sent:?}");
+            assert_weights(&sent, 500.0);
+        }
+    });
+}
+
+#[test]
+#[req("WGH-01", "WGH-03")]
+fn scale_is_calibrated_on_request() {
+    let chip = Chip::new(EMPTY, NOISE);
+    let settings = MemorySettings::default();
+    with_scale(&chip, &settings, async |mut user, mut events| {
+        user.stabilize_measurements().await.unwrap();
+        user.tare().await.unwrap();
+        chip.load.set(WITH_500_G);
+        user.calibrate(500.0).await.unwrap();
+
+        // Each reply names its request, in order. There may be weights between them
+        let mut replies = sent(&mut events);
+        replies.retain(|event| !matches!(event, Event::WeightUpdate(_)));
+        assert_eq!(
+            replies,
+            [
+                Request::Stabilisation,
+                Request::Tare,
+                Request::CalibrationAtMass(500.0)
+            ]
+            .map(Event::RequestCompleted)
+        );
+
+        for (counts, grams) in [
+            (WITH_500_G, 500.0),
+            ((EMPTY + WITH_500_G) / 2, 250.0),
+            (EMPTY, 0.0),
+        ] {
+            chip.load.set(counts);
+            wait_ms(500).await;
+            sent(&mut events);
+            wait_ms(1000).await;
+            assert_weights(&sent(&mut events), grams);
+        }
+    });
+    assert_eq!(
+        settings.value(SettingsAccessorId::WeighingSystemBitsToDiscard),
+        Some(SettingValue::SmallUInt(3))
+    );
+}
+
+#[test]
+#[req("WGH-01")]
+fn weight_can_be_asked_for() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |mut user, _| {
+        // Before the first regular reading, which could be taken for the reply
+        let weight = user.get_instantaneous_weight_grams();
+        let weight = with_timeout(BEFORE_FIRST_READING, weight);
+        let weight = weight.await.expect("no answer").unwrap();
+        assert!((weight - 500.0).abs() < 0.2, "{weight} g");
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn failure_of_each_request_is_reported() {
+    for (request, error) in [
+        (Request::Stabilisation, WeighingError::StabilisationFailed),
+        (Request::Tare, WeighingError::TareFailed),
+        (
+            Request::CalibrationAtMass(500.0),
+            WeighingError::CalibrationFailed,
+        ),
+        (Request::Weight, WeighingError::MeasurementFailed),
+    ] {
+        let chip = Chip::new(EMPTY, NOISE);
+        chip.fault.set(Some(Fault::PinError));
+        with_scale(&chip, &calibrated(), async |mut user, _| {
+            let result = async {
+                match request {
+                    Request::Stabilisation => user.stabilize_measurements().await,
+                    Request::Tare => user.tare().await,
+                    Request::CalibrationAtMass(mass) => user.calibrate(mass).await,
+                    Request::Weight => user.get_instantaneous_weight_grams().await.map(|_| ()),
+                }
+            };
+            // Before the first regular reading, which fails too, and could be taken for the reply
+            let result = with_timeout(BEFORE_FIRST_READING, result).await;
+            let result = result.unwrap_or_else(|_| panic!("no reply to {request:?}"));
+            assert_eq!(result, Err(error));
+        });
+    }
+}
+
+#[test]
+#[req("WGH-05")]
+fn weighing_carries_on_after_errors() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        wait_ms(BETWEEN_READINGS_MS).await;
+        for _ in 0..2 {
+            wait_ms(500).await;
+            sent(&mut events);
+            wait_ms(1000).await;
+            assert_weights(&sent(&mut events), 500.0);
+
+            chip.fault.set(Some(Fault::PinError));
+            wait_ms(1000).await;
+            let error = Event::RequestFailed(WeighingError::MeasurementFailed);
+            let sent = sent(&mut events);
+            assert!((4..=5).contains(&sent.len()), "{sent:?}");
+            assert!(sent.iter().all(|event| *event == error), "{sent:?}");
+            chip.fault.set(None);
+        }
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #57:")]
+#[req("WGH-05")]
+fn scale_that_stops_answering_is_an_error() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        wait_ms(1000 + BETWEEN_READINGS_MS).await;
+        assert_weights(&sent(&mut events), 500.0);
+
+        chip.fault.set(Some(Fault::Silent));
+        let mut failed = false;
+        for _ in 0..5 {
+            wait_ms(1000).await;
+            let error = Event::RequestFailed(WeighingError::MeasurementFailed);
+            failed |= sent(&mut events).contains(&error);
+        }
+        assert!(failed, "issue #57: no error in 5 s");
+    });
+}
+
+#[test]
+#[should_panic(expected = "issue #60:")]
+#[req("WGH-05")]
+fn old_error_does_not_fail_a_new_request() {
+    let chip = Chip::new(EMPTY, NOISE);
+    with_scale(&chip, &calibrated(), async |mut user, mut events| {
+        chip.fault.set(Some(Fault::PinError));
+        wait_ms(1000 + BETWEEN_READINGS_MS).await;
+        chip.fault.set(None);
+        sent(&mut events);
+        wait_ms(1000).await;
+        assert_weights(&sent(&mut events), 0.0);
+
+        let result = user.tare().await;
+        assert_eq!(result, Ok(()), "issue #60: failed because of an old error");
+    });
+}
