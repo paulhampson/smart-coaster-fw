@@ -150,7 +150,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 
 | ID | Component | Main cases |
 |---|---|---|
-| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
@@ -193,7 +193,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | ID | Scenario |
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
-| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings open |
+| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open |
 | SIM-CAL | Calibrate through the screens, then check a known mass |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |

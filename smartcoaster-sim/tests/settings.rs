@@ -330,3 +330,25 @@ fn a_drink_with_the_settings_open_is_shown_afterwards() {
     let screen = screen_after_a_drink("set-drink-settings", true);
     assert!(screen == expected, "the drink is not on the screen");
 }
+
+#[test]
+#[req("MON-09")]
+fn a_drink_in_test_mode_is_counted() {
+    let mut coaster = calibrated_coaster("set-drink-test-mode");
+    load(&mut coaster, 500.0);
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Device & System", "Test Mode");
+    assert_eq!(coaster.state(), "TestScreen");
+    coaster.advance(60.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 350.0);
+    coaster.send("btn hold 2100");
+    menu.leave(&mut coaster);
+    coaster.advance(1.0);
+    assert_near(
+        "the total",
+        number(&coaster.value("status", "total")),
+        150.0,
+        1.0,
+    );
+}

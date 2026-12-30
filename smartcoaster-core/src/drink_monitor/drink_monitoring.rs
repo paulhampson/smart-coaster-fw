@@ -115,18 +115,21 @@ where
         }
     }
 
-    async fn wait_for_weight_activity(&mut self) -> f32 {
+    /// Waits for a reading that differs from the one before.
+    ///
+    /// Any message to the drink monitor cancels this, and it is then called again. The caller keeps the last reading, so
+    /// that a change in between is not missed.
+    async fn wait_for_weight_activity(&mut self, last_reading: &mut f32) {
         const MINIMUM_DELTA_FOR_ACTIVITY: f32 = 10.0;
-        let mut last_weight = self.get_weight_reading_managed_error().await;
         let mut weight_reading_tick = Ticker::every(Duration::from_hz(5));
         loop {
-            weight_reading_tick.next().await;
-            let current_weight = self.get_weight_reading_managed_error().await;
-            let weight_delta = current_weight - last_weight;
-            last_weight = current_weight;
+            let reading = self.get_weight_reading_managed_error().await;
+            let weight_delta = reading - *last_reading;
+            *last_reading = reading;
             if weight_delta.abs() > MINIMUM_DELTA_FOR_ACTIVITY {
-                return weight_delta;
+                return;
             }
+            weight_reading_tick.next().await;
         }
     }
 
@@ -414,6 +417,7 @@ where
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
         let mut last_stable_weight = self.get_stabilised_weight().await;
         let mut vessel_placed_weight = last_stable_weight;
+        let mut last_reading = last_stable_weight;
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
         let mut settings_monitor = FlashSettingsMonitor::new();
 
@@ -442,7 +446,7 @@ where
 
         loop {
             let weight_update_or_consumption_tick_or_app_data = select4(
-                self.wait_for_weight_activity(),
+                self.wait_for_weight_activity(&mut last_reading),
                 consumption_update_ticker.next(),
                 application_channel_subscriber.next_message(),
                 settings_monitor.listen_for_changes_ignore_lag(),
@@ -491,6 +495,7 @@ where
                         trace!("New removed weight {}", new_stable_weight);
                     }
                     last_stable_weight = new_stable_weight;
+                    last_reading = new_stable_weight;
                 }
                 Either4::Second(_) => {
                     // Periodic update

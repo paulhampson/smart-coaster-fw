@@ -5,7 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
-| **Follow-up** | [Follow-up 1](#follow-up-1-notice-a-vessel-while-messages-keep-arriving): Proposed, 2026-12-30 |
+| **Follow-up** | [Follow-up 1](#follow-up-1-notice-a-vessel-while-messages-keep-arriving): Approved, 2026-12-30 |
 | **Requirements** | MON-09, from Partial to Implemented. DSP-10, whose status does not change |
 | **Related** | Issue [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). Closes open item OI-0013. Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) and [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) |
 
@@ -174,9 +174,9 @@ that the firmware can be installed. HT-13 will test MON-09 on a coaster.
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | MON-02, from Partial to Implemented. MON-09 |
 | **Related** | Issue [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53) |
 

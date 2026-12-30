@@ -688,6 +688,9 @@ stateDiagram-v2
 
 A weight is stable when four readings in a row are within 5 g.
 
+Between messages the drink monitor compares each reading with the one before. It keeps the last reading when a message
+arrives, so a change at that moment is not missed.
+
 The error message asks the user to restart the coaster. What the drink monitor does until then depends on when the scale
 failed:
 

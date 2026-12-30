@@ -25,7 +25,7 @@ use common::drink_monitor::{
     run_monitor_with_reader, substates,
 };
 use common::{MemorySettings, RamFlash, run_slowly, storage_after_restart, wait_ms};
-use smartcoaster_core::application::messaging::ApplicationMessage;
+use smartcoaster_core::application::messaging::{ApplicationData, ApplicationMessage};
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::drink_monitor::messaging::{
     DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
@@ -268,7 +268,6 @@ fn a_drink_just_after_midnight_is_in_the_new_total() {
 }
 
 #[test]
-#[should_panic(expected = "issue #53:")]
 #[req("MON-02")]
 fn a_vessel_lifted_as_a_message_arrives_is_noticed() {
     let (scale, sent) = (scale(500.0), Sent::default());
@@ -288,7 +287,33 @@ fn a_vessel_lifted_as_a_message_arrives_is_noticed() {
             put(&scale, 500.0).await;
             sent.take();
         }
-        assert_eq!(noticed, LIFTS, "issue #53: a change was missed");
+        assert_eq!(noticed, LIFTS, "a change was missed");
+    });
+}
+
+/// Test mode sends each weight that it shows, every 250 ms, to all the other tasks.
+#[test]
+#[req("MON-02", "MON-09")]
+fn a_drink_is_counted_while_messages_keep_arriving() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        let application = APPLICATION.publisher().unwrap();
+        for step in 0..60 {
+            match step {
+                20 => scale.0.set(Ok(0.0)),
+                40 => scale.0.set(Ok(350.0)),
+                _ => {}
+            }
+            let weight = ApplicationData::Weight(scale.0.get().unwrap());
+            application.publish_immediate(ApplicationMessage::ApplicationDataUpdate(weight));
+            wait_ms(250).await;
+        }
+        let updates = sent.take();
+        assert_eq!(
+            substates(&updates),
+            [Substate::VesselRemoved, Substate::VesselPlaced]
+        );
+        assert_last(&updates, Update::TotalConsumed(150.0));
     });
 }
 
