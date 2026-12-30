@@ -14,9 +14,10 @@
 
 //! The drink monitor with a fake scale and flash, ready to run a script against.
 //!
-//! It uses `static`s, so each test program that needs it holds one test.
+//! It uses `static`s. A test program with more than one test must begin each with `clean_start`.
 
-use super::{LOG_RANGE, MemorySettings, SharedStorage, Storage, wait_ms};
+use super::{LOG_RANGE, MemorySettings, RamFlash, SETTINGS_RANGE, SharedStorage, Storage, wait_ms};
+use chrono::NaiveDateTime;
 use embassy_futures::join::join;
 use embassy_futures::select::select3;
 use embassy_sync::pubsub::PubSubChannel;
@@ -25,6 +26,7 @@ use smartcoaster_core::drink_monitor::drink_monitoring::DrinkMonitoring;
 use smartcoaster_core::drink_monitor::messaging::{
     DrinkMonitorChannel, DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
 };
+use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
 use smartcoaster_core::storage::historical::manager::process_log_queues;
 use smartcoaster_core::storage::storage_manager::StoredLogConfig;
@@ -99,11 +101,42 @@ pub fn assert_last(updates: &[Update], expected: Update) {
     assert_eq!(last, Some(&expected), "in {updates:?}");
 }
 
+/// Starts as after a power cycle: only what is in `flash` is kept. Drops anything a previous test left behind.
+///
+/// Call it inside `run_slowly` or `run_in_steps`, so that no other test is running. The channels need nothing, because
+/// they drop a message once nothing is subscribed that has yet to read it.
+pub async fn clean_start(flash: &RamFlash, now: NaiveDateTime) {
+    let discarded = RamFlash::new();
+    STORAGE
+        .lock()
+        .await
+        .initialise(discarded, SETTINGS_RANGE)
+        .await;
+    process_log_queues(&STORAGE).await;
+    STORAGE
+        .lock()
+        .await
+        .initialise(flash.clone(), SETTINGS_RANGE)
+        .await;
+    RTC_TIME_UPDATE.sender().send(now);
+}
+
 /// Runs the drink monitor, with the storage task, until the script ends. The storage must be initialised first.
 pub async fn run_monitor(
     scale: &Scale,
     settings: &MemorySettings,
     sent: &Sent,
+    script: impl Future<Output = ()>,
+) {
+    run_monitor_with_reader(scale, settings, sent, 0, script).await;
+}
+
+/// Like `run_monitor`, but the updates are read one at a time, with a pause after each.
+pub async fn run_monitor_with_reader(
+    scale: &Scale,
+    settings: &MemorySettings,
+    sent: &Sent,
+    pause_ms: u64,
     script: impl Future<Output = ()>,
 ) {
     let log = HistoricalLogAccessor::new(log_config());
@@ -120,6 +153,9 @@ pub async fn run_monitor(
         loop {
             let update = subscriber.next_message_pure().await;
             sent.0.borrow_mut().push(update);
+            if pause_ms > 0 {
+                wait_ms(pause_ms).await;
+            }
         }
     };
     select3(script, run, join(storage_task, receiver)).await;

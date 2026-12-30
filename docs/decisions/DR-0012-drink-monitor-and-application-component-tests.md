@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | MON-02 and WGH-02 become Partial, because of two faults found. MON-05 stays Partial, with one more fault noted |
-| **Related** | Verification plan, tests CT-MON and CT-APP. Follows [DR-0007](DR-0007-unit-tests-in-ci.md), [DR-0008](DR-0008-hardware-traits.md) and [DR-0009](DR-0009-drink-calculations.md). Issues [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7), [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) and [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14) |
+| **Related** | Verification plan, tests CT-MON and CT-APP. Follows [DR-0007](DR-0007-unit-tests-in-ci.md), [DR-0008](DR-0008-hardware-traits.md) and [DR-0009](DR-0009-drink-calculations.md). Issues [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7), [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) and [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14), and three new ones: [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53), [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54), [#55](https://github.com/paulhampson/smart-coaster-fw/issues/55) |
 
 ## Context
 
@@ -68,14 +68,14 @@ it try again, so it repeats the error about 4 times a second. If the scale recov
 document says that it always stops, so it needs a correction.
 
 **5. New faults.** Three were found while preparing this. Each was reproduced on a computer, not on a coaster. They are not
-fixed here. **Approving this record includes creating a GitHub issue for each, and adding a comment to #14 with the
+fixed here. **Approving this record included creating a GitHub issue for each, and adding a comment to #14 with the
 correction above.** Each gets a marked test.
 
 | | Fault | What the user sees |
 |---|---|---|
-| A | A weight change is missed if any message reaches the drink monitor before its next reading, up to about 250 ms later. The message makes it start comparing again from the new weight | Lifting the vessel while turning the encoder is not noticed. Putting it back 150 g lighter then shows "removed", and the drink is not counted until the next time it is placed. A refill before that loses it |
-| B | A drink placed after midnight, but before the next 60 s update, is added to the old day's total, which is then set to 0 | The first drink of the day is left out of the total. A restart brings it back, because it is in the history |
-| C | A button press while calibration shows "Please wait" is kept, and used as the answer to "Put 500g on device" | Calibration measures with no mass on the coaster and reports that it is complete. Weights are then wrong ([#40](https://github.com/paulhampson/smart-coaster-fw/issues/40)) |
+| [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53) | A weight change is missed if any message reaches the drink monitor before its next reading, up to about 250 ms later. The message makes it start comparing again from the new weight | Lifting the vessel while turning the encoder is not noticed. Putting it back 150 g lighter then shows "removed", and the drink is not counted until the next time it is placed. A refill before that loses it |
+| [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54) | A drink placed after midnight, but before the next 60 s update, is added to the old day's total, which is then set to 0 | The first drink of the day is left out of the total. A restart brings it back, because it is in the history |
+| [#55](https://github.com/paulhampson/smart-coaster-fw/issues/55) | A button press while calibration shows "Please wait" is kept, and used as the answer to "Put 500g on device" | Calibration measures with no mass on the coaster and reports that it is complete. Weights are then wrong ([#40](https://github.com/paulhampson/smart-coaster-fw/issues/40)) |
 
 ## Why this option
 
@@ -87,7 +87,7 @@ correction above.** Each gets a marked test.
 
 | Alternative | Benefits | Why it was not adopted |
 |---|---|---|
-| Do nothing | No work | #7 and #14 could return unnoticed after a fix, and faults A to C stay unknown |
+| Do nothing | No work | #7 and #14 could return unnoticed after a fix, and the new faults stay unknown |
 | Add `cargo nextest`, as the plan says | Each test gets its own process, so nothing can leak | One more tool for CI and every developer to install. Plain `cargo test` would then give false failures. It can still be added later |
 | Keep to one test in each program | Nothing can leak, no change to the plan | About 25 more programs, each linked separately, or long tests in which one failure hides the rest |
 | Give each task its own stores instead of `static`s | No shared state at all | Changes the firmware. Not needed for these tests |
@@ -102,7 +102,7 @@ correction above.** Each gets a marked test.
 ## Benefits
 
 - Every application state and transition is covered.
-- Fixes for #7, #12, #14 and faults A to C can be checked without a coaster.
+- Fixes for #7, #12, #14 and the three new faults can be checked without a coaster.
 
 ## Risks
 
@@ -128,24 +128,24 @@ Also checked: all other tests, format, lint, `cargo deny`, both firmware builds 
 
 ## Changes to grounding documents
 
-Applied after approval. `#MISS`, `#DAY` and `#CAL` stand for the new issues A, B and C. SET-05 loses CT-APP, because the
-menu decides which item is first, and UI-MENU already checks it.
+Applied after approval, with the numbers of the new issues. SET-05 loses CT-APP, because the menu decides which item is
+first, and UI-MENU already checks it.
 
-```diff
+````diff
 diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
 --- a/docs/ARCHITECTURE.md
 +++ b/docs/ARCHITECTURE.md
-@@ -636,3 +636,3 @@ sequenceDiagram
+@@ -642,3 +642,3 @@ sequenceDiagram
  - `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
 -  this as a scale error and stops.
 +  this as a scale error (section 7.5).
  
-@@ -653,3 +653,3 @@ stateDiagram-v2
+@@ -659,3 +659,3 @@ stateDiagram-v2
      VesselRemoved --> Error: scale error
 -    Error --> [*]: restart needed
 +    Error --> [*]: restart needed, see below
  ```
-@@ -658,2 +658,10 @@ A weight is stable when four readings in a row are within 5 g.
+@@ -664,2 +664,10 @@ A weight is stable when four readings in a row are within 5 g.
  
 +The error message asks the user to restart the coaster. What the drink monitor does until then depends on when the scale
 +failed:
@@ -156,28 +156,30 @@ diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
 +  again. If the scale works, monitoring carries on, but the screen shows the error until the vessel is next moved.
 +
  ```mermaid
-@@ -1017,3 +1025,4 @@ The application records its version, git commit and tag at build time with the `
-   on a computer.
--- **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-+- **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers,
-+  and component tests that run the drink monitor and the application manager with a virtual clock.
-   It also compares every screen, including those of the bootloader, with a reference image. The application and
+@@ -1024,4 +1032,5 @@ The application records its version, git commit and tag at build time with the `
+ - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
+-  It also compares every screen, including those of the bootloader, with a reference image, and runs whole firmware
+-  transfers between the bootloader's download loop and the host session. The application and bootloader crates have no
++  It runs the drink monitor and the application manager as whole tasks with a virtual clock. It also compares every
++  screen, including those of the bootloader, with a reference image, and runs whole firmware transfers between the
++  bootloader's download loop and the host session. The application and bootloader crates have no
+   automated tests of their own yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 diff --git a/docs/REQUIREMENTS.md b/docs/REQUIREMENTS.md
 --- a/docs/REQUIREMENTS.md
 +++ b/docs/REQUIREMENTS.md
 @@ -22,3 +22,3 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  | WGH-01 | The device shall measure the weight on the coaster in grams at least 4 times per second. | Implemented | `CORE/application/weighing_manager.rs` |
 -| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
-+| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Partial | `CORE/application/application_manager.rs`. A button press during "Please wait" is taken as "the mass is in place". See #CAL. |
++| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Partial | `CORE/application/application_manager.rs`. A button press during "Please wait" is taken as "the mass is in place". See [#55](https://github.com/paulhampson/smart-coaster-fw/issues/55). |
  | WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Partial | `CORE/weight/weight.rs`. Readings with almost no noise give a wrong number of bits. See [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41). |
 @@ -35,6 +35,6 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
  | MON-01 | After power-up the device shall wait for a weight change of more than 10 g before showing monitoring data. | Implemented | `CORE/drink_monitor/drink_monitoring.rs` |
 -| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
-+| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Partial | `drink_monitoring.rs`. A change that happens at the same moment as a button press, a turn or another message can be missed. See #MISS. |
++| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Partial | `drink_monitoring.rs`. A change that happens at the same moment as a button press, a turn or another message can be missed. See [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53). |
  | MON-03 | When a vessel is placed, the device shall count the weight lost since the last placement as consumption, at 1 g = 1 ml. | Implemented | `drink_monitoring.rs` |
  | MON-04 | A weight gain between placements shall be treated as a refill and not change consumption. | Implemented | `drink_monitoring.rs` |
 -| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). |
-+| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). A drink in the first minute after midnight can be left out of the new total. See #DAY. |
++| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). A drink in the first minute after midnight can be left out of the new total. See [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54). |
  | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 diff --git a/docs/VERIFICATION_PLAN.md b/docs/VERIFICATION_PLAN.md
 --- a/docs/VERIFICATION_PLAN.md
@@ -185,11 +187,11 @@ diff --git a/docs/VERIFICATION_PLAN.md b/docs/VERIFICATION_PLAN.md
 @@ -68,4 +68,4 @@ Three decisions shape the plan:
  - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
 -  ST-6. The `unit and component` job runs all the unit tests (section 3.2), and parts of CT-HMI, CT-RTC, CT-LED, CT-STO
--  and CT-MON. It also compares every screen in section 3.4 with its reference image.
+-  and CT-MON. It also compares every screen in section 3.4 with its reference image, and runs XFR.
 +  ST-6. The `unit and component` job runs all the unit tests (section 3.2), CT-MON and CT-APP, and parts of CT-HMI, CT-RTC,
-+  CT-LED and CT-STO. It also compares every screen in section 3.4 with its reference image.
- - T1 to T4 and T6 (section 2) are done. All the application logic is in `smartcoaster-core`.
-@@ -103,5 +103,5 @@ settings can be faked without further change.
++  CT-LED and CT-STO. It also compares every screen in section 3.4 with its reference image, and runs XFR.
+ - T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
+@@ -104,5 +104,5 @@ settings can be faked without further change.
    60-second timer in about 2 ms.
 -- **One process per test:** the application's channels and stores are `static`. Run tests with `cargo nextest`, which
 -  starts a process for each test, so no state leaks between them. Until `cargo nextest` is added, each test program in
@@ -198,14 +200,14 @@ diff --git a/docs/VERIFICATION_PLAN.md b/docs/VERIFICATION_PLAN.md
 +  them holds one test, because `cargo test` starts a process for each program. It may hold more if every test in it first
 +  empties the stores and channels it uses, and the tests take turns.
  - **Flash model:** a RAM-backed `NorFlash` with the real page and sector sizes. It rejects writes to flash that has not
-@@ -546,3 +546,3 @@ the pull request that builds it.
+@@ -547,3 +547,3 @@ the pull request that builds it.
  | WGH-04 | CT-STO, SIM-CAL | HT-03 |
 -| WGH-05 | CT-WGH, CT-APP, SIM-ERR | HT-16 |
 +| WGH-05 | CT-WGH, CT-MON, CT-APP, SIM-ERR | HT-16 |
  
-@@ -596,3 +596,3 @@ the pull request that builds it.
+@@ -597,3 +597,3 @@ the pull request that builds it.
  | SET-04 | UI-MENU, SIM-SET | HT-09 |
 -| SET-05 | UI-MENU, CT-APP | HT-09 |
 +| SET-05 | UI-MENU | HT-09 |
  | SET-06 | UT-SET, SIM-SET | HT-10 |
-```
+````

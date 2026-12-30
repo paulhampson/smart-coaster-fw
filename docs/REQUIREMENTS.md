@@ -20,7 +20,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
 | WGH-01 | The device shall measure the weight on the coaster in grams at least 4 times per second. | Implemented | `CORE/application/weighing_manager.rs` |
-| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
+| WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Partial | `CORE/application/application_manager.rs`. A button press during "Please wait" is taken as "the mass is in place". See [#55](https://github.com/paulhampson/smart-coaster-fw/issues/55). |
 | WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Partial | `CORE/weight/weight.rs`. Readings with almost no noise give a wrong number of bits. See [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41). |
 | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
 | WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | Calibrating with no mass on the coaster is reported as done. See [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40). |
@@ -33,10 +33,10 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
 | MON-01 | After power-up the device shall wait for a weight change of more than 10 g before showing monitoring data. | Implemented | `CORE/drink_monitor/drink_monitoring.rs` |
-| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
+| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Partial | `drink_monitoring.rs`. A change that happens at the same moment as a button press, a turn or another message can be missed. See [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53). |
 | MON-03 | When a vessel is placed, the device shall count the weight lost since the last placement as consumption, at 1 g = 1 ml. | Implemented | `drink_monitoring.rs` |
 | MON-04 | A weight gain between placements shall be treated as a refill and not change consumption. | Implemented | `drink_monitoring.rs` |
-| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). |
+| MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). A drink in the first minute after midnight can be left out of the new total. See [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54). |
 | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
 | MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |

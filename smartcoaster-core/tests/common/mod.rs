@@ -36,6 +36,7 @@ use smartcoaster_core::storage::settings::{
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
@@ -105,13 +106,17 @@ const ERASED: u8 = 0xFF;
 
 /// Flash kept in memory, with the RP2040's sector size. A clone is another handle to the same flash.
 #[derive(Clone)]
-pub struct RamFlash(Arc<Mutex<Vec<u8>>>);
+pub struct RamFlash {
+    memory: Arc<Mutex<Vec<u8>>>,
+    writes_fail: Arc<AtomicBool>,
+}
 
 #[derive(Debug)]
 pub enum RamFlashError {
     OutOfBounds,
     NotAligned,
     NotErased,
+    Failed,
 }
 
 impl NorFlashError for RamFlashError {
@@ -119,17 +124,29 @@ impl NorFlashError for RamFlashError {
         match self {
             Self::OutOfBounds => NorFlashErrorKind::OutOfBounds,
             Self::NotAligned => NorFlashErrorKind::NotAligned,
-            Self::NotErased => NorFlashErrorKind::Other,
+            Self::NotErased | Self::Failed => NorFlashErrorKind::Other,
         }
     }
 }
 
 impl RamFlash {
     pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(vec![
-            ERASED;
-            SETTINGS_RANGE.end as usize
-        ])))
+        Self {
+            memory: Arc::new(Mutex::new(vec![ERASED; SETTINGS_RANGE.end as usize])),
+            writes_fail: Arc::default(),
+        }
+    }
+
+    /// Makes every write and erase fail and change nothing, or makes them work again.
+    pub fn set_writes_fail(&self, fail: bool) {
+        self.writes_fail.store(fail, Ordering::Relaxed);
+    }
+
+    fn check_writable(&self) -> Result<(), RamFlashError> {
+        if self.writes_fail.load(Ordering::Relaxed) {
+            return Err(RamFlashError::Failed);
+        }
+        Ok(())
     }
 }
 
@@ -141,7 +158,7 @@ impl ReadNorFlash for RamFlash {
     const READ_SIZE: usize = 1;
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), RamFlashError> {
-        let flash = self.0.lock().unwrap();
+        let flash = self.memory.lock().unwrap();
         let start = offset as usize;
         let source = flash
             .get(start..start + bytes.len())
@@ -151,7 +168,7 @@ impl ReadNorFlash for RamFlash {
     }
 
     fn capacity(&self) -> usize {
-        self.0.lock().unwrap().len()
+        self.memory.lock().unwrap().len()
     }
 }
 
@@ -160,18 +177,20 @@ impl NorFlash for RamFlash {
     const ERASE_SIZE: usize = SECTOR_SIZE;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), RamFlashError> {
+        self.check_writable()?;
         let (from, to) = (from as usize, to as usize);
         if from % SECTOR_SIZE != 0 || to % SECTOR_SIZE != 0 {
             return Err(RamFlashError::NotAligned);
         }
-        let mut flash = self.0.lock().unwrap();
+        let mut flash = self.memory.lock().unwrap();
         let sectors = flash.get_mut(from..to).ok_or(RamFlashError::OutOfBounds)?;
         sectors.fill(ERASED);
         Ok(())
     }
 
     async fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), RamFlashError> {
-        let mut flash = self.0.lock().unwrap();
+        self.check_writable()?;
+        let mut flash = self.memory.lock().unwrap();
         let start = offset as usize;
         let target = flash
             .get_mut(start..start + bytes.len())
