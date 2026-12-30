@@ -17,6 +17,8 @@
     reason = "each test program uses a different part of this module"
 )]
 
+pub mod display;
+pub mod drink_monitor;
 pub mod golden;
 pub mod png;
 pub mod screens;
@@ -53,6 +55,11 @@ pub fn run<F: Future>(future: F) -> F::Output {
 ///
 /// Every test shares the clock, so tests that use this take turns.
 pub fn run_slowly<F: Future>(future: F) -> F::Output {
+    run_in_steps(Duration::from_millis(1), future)
+}
+
+/// Like `run_slowly`, with a longer or shorter time between polls.
+pub fn run_in_steps<F: Future>(step: Duration, future: F) -> F::Output {
     static TURN: Mutex<()> = Mutex::new(());
     const MAX_POLLS: usize = 10 * 60 * 1000;
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
@@ -62,7 +69,7 @@ pub fn run_slowly<F: Future>(future: F) -> F::Output {
         if let Poll::Ready(output) = future.as_mut().poll(&mut context) {
             return output;
         }
-        MockDriver::get().advance(Duration::from_millis(1));
+        MockDriver::get().advance(step);
     }
     panic!("future did not finish");
 }

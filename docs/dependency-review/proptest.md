@@ -4,7 +4,7 @@
 |---|---|
 | **Name and version** | `proptest` 1.12.0, with default features off and only `std` on |
 | **Kind** | Development dependency (tests only) |
-| **Used by** | Tests of `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` |
+| **Used by** | Tests of `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils` and `smartcoaster-core` |
 | **Date reviewed** | 2026-12-29 |
 | **Result** | Adopt |
 | **Approved by** | Paul Hampson, 2026-12-29 |

@@ -14,6 +14,10 @@
 
 use crate::application::application_state::ApplicationState;
 use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
+use crate::drink_monitor::calculations::{
+    day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
+    total_for_today,
+};
 use crate::drink_monitor::log_data::DrinkMonitorLogData;
 use crate::drink_monitor::messaging::{
     DrinkMonitorChannelPublisher, DrinkMonitoringUpdate, MonitoringStateSubstates,
@@ -28,8 +32,7 @@ use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use crate::weight::WeighingSystem;
-use chrono::{NaiveDateTime, NaiveTime, TimeDelta, Timelike};
-use core::ops::Sub;
+use chrono::{NaiveDateTime, NaiveTime};
 use embassy_futures::select::{Either4, select4};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, Ticker, Timer};
@@ -162,18 +165,15 @@ where
     async fn update_day_average_consumption_rate(&mut self) -> f32 {
         // daily reset logic
         let current_date_time = self.rtc_accessor.get_date_time();
-        let current_date = NaiveDateTime::from(current_date_time.date());
-        if self.monitoring_start_time != current_date {
-            self.monitoring_start_time = current_date;
-            self.total_consumption = 0.0;
-        }
+        self.total_consumption = total_for_today(
+            self.total_consumption,
+            self.monitoring_start_time,
+            current_date_time,
+        );
+        self.monitoring_start_time = start_of_day(current_date_time);
 
         // calculate the rate and notify the system
-        let elapsed_time_in_hours = f32::max(
-            current_date_time.num_seconds_from_midnight() as f32 / 3600.0,
-            1.0, // this avoids getting meaningless consumption rate numbers when we are less than 1 hour from the start point
-        );
-        let consumption_rate = self.total_consumption / elapsed_time_in_hours;
+        let consumption_rate = day_average_rate(self.total_consumption, current_date_time.time());
         self.send_monitoring_update(DrinkMonitoringUpdate::DayAverageHourlyConsumptionRate(
             consumption_rate,
         ))
@@ -189,7 +189,7 @@ where
         trace!("Updating hourly consumption rate");
 
         let current_date_time = self.rtc_accessor.get_date_time();
-        let time_stamp_one_hour_ago = current_date_time.sub(TimeDelta::hours(1));
+        let time_stamp_one_hour_ago = last_hour_start(current_date_time);
 
         debug!(
             "Retrieving logs for hourly consumption rate calculation since {}",
@@ -247,19 +247,15 @@ where
         match self.target_mode {
             MonitoringTargetPeriodOptions::Daily => {
                 let current_time = self.rtc_accessor.get_date_time().time();
-                let time_left = self.daily_consumption_target_time - current_time;
-                let mut hours_left = time_left.num_minutes() as f32 / 60.0;
-                if hours_left <= 1.0 {
-                    hours_left = 1.0;
-                }
+                let hours_left = hours_left(current_time, self.daily_consumption_target_time);
                 self.send_monitoring_update(DrinkMonitoringUpdate::LastHour(hours_left == 1.0))
                     .await;
 
-                self.hourly_consumption_target =
-                    (self.daily_consumption_target as f32 - self.total_consumption) / hours_left;
-                if self.hourly_consumption_target < 0.0 {
-                    self.hourly_consumption_target = 0.0;
-                }
+                self.hourly_consumption_target = required_rate(
+                    self.daily_consumption_target,
+                    self.total_consumption,
+                    hours_left,
+                );
                 debug!(
                     "Hourly target (calculated from daily) is now {} (daily_target = {}, consumed = {}, hours left = {})",
                     self.hourly_consumption_target,
@@ -357,8 +353,7 @@ where
     }
 
     async fn initialise_total_consumption(&mut self) {
-        let current_date = self.rtc_accessor.get_date_time().date();
-        let day_start = NaiveDateTime::from(current_date);
+        let day_start = start_of_day(self.rtc_accessor.get_date_time());
 
         debug!("Retrieving logs for today's consumption");
         let mut total_consumption = 0.0;
@@ -461,7 +456,7 @@ where
                     if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselPlaced)
                             .await;
-                        let consumption = f32::max(0.0, vessel_placed_weight - new_stable_weight);
+                        let consumption = drink_volume(vessel_placed_weight, new_stable_weight);
                         self.total_consumption += consumption;
 
                         // this is not strictly accurate, but only for up to a minute and makes things more responsive,

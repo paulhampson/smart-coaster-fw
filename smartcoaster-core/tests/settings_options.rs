@@ -126,3 +126,40 @@ fn target_limits() {
     );
     assert_eq!(limits(SettingsAccessorId::SystemLedBrightness), None);
 }
+
+// Values that no option writes, such as from another firmware version, still show an option
+
+#[test]
+#[req("SET-06")]
+fn other_display_brightness_values_have_an_option() {
+    for (value, option) in [(90, 0), (91, 1), (150, 1), (151, 2), (254, 2)] {
+        let index = DisplayBrightnessOptions::from(value).to_option_index();
+        assert_eq!(index, option, "{value}");
+    }
+}
+
+#[test]
+#[req("SET-08")]
+fn other_led_brightness_values_have_an_option() {
+    for (value, option) in [
+        (40, 0),
+        (41, 1),
+        (90, 1),
+        (91, 2),
+        (150, 2),
+        (151, 3),
+        (254, 3),
+    ] {
+        let index = LedBrightnessOptions::from(value).to_option_index();
+        assert_eq!(index, option, "{value}");
+    }
+}
+
+#[test]
+#[req("SET-07")]
+fn other_timeouts_are_shown_as_the_longest() {
+    for minutes in [0, 1, 6, 59, 61, 255] {
+        let index = DisplayTimeoutOptions::minutes_to_option_index(minutes);
+        assert_eq!(index, 4, "{minutes}");
+    }
+}
