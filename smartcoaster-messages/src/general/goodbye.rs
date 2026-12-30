@@ -25,5 +25,5 @@ pub enum GoodbyeReason {
 #[derive(Debug, PartialEq, Encode, Decode, CborLen)]
 pub struct Goodbye {
     #[n(0)]
-    pub(crate) reason: GoodbyeReason,
+    pub reason: GoodbyeReason,
 }

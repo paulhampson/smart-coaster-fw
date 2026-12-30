@@ -116,17 +116,18 @@ knownBug(51, 'HOST-03: progress reaches the total', async (t) => {
     assert.deepEqual((await shownProgress(t)).at(-1), [12, 12], 'issue #51: progress stops too early');
 });
 
-knownBug(10, 'HOST-04: reports a rejected image', async (t) => {
+check('HOST-04: reports a rejected image', async (t) => {
     const {page, flashAfterRestart} = await openPage(t, {rejectsImage: true});
     await chooseFile(page, image(700));
     await connect(page);
     assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
 
     // The page either reports an error or says that all is well
-    await page.locator('#log .error').or(page.getByText('Firmware transfer completed')).first().waitFor();
-    assert.equal(
-        await page.getByText('Firmware transfer completed').count(), 0,
-        'issue #10: a rejected image is reported as a success');
+    await page.getByText('Upload failed:').or(page.getByText('Firmware transfer completed')).first().waitFor();
+    assert.equal(await page.getByText('Firmware transfer completed').count(), 0, 'reported as a success');
+    await waitForLog(
+        page, 'Upload failed: The coaster rejected the firmware because it arrived damaged. It keeps its old firmware.');
+    await page.getByText('Status: Upload Failed').waitFor();
 });
 
 check('HOST-04: reports a coaster that is unplugged', async (t) => {

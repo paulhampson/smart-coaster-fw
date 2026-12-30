@@ -22,6 +22,7 @@ use smartcoaster_messages::BootloaderMessages;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
+use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
 use std::io::BufRead;
 
@@ -35,6 +36,8 @@ pub enum SessionHandlerError {
     IncorrectDeviceMode,
     SessionEnded,
     ChunkRequestOutOfBounds,
+    /// The coaster received the whole image, but its hash was wrong. The coaster keeps its old firmware.
+    ImageRejected,
 }
 
 impl From<FrameError> for SessionHandlerError {
@@ -270,10 +273,17 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                         );
                         session.download_progress.current_chunk = chunk_req.chunk_number;
                     }
-                    BootloaderMessages::Goodbye(_) => {
-                        log::trace!("Received Goodbye message, exiting chunk loop");
-                        session.tx_valid_bytes_size = 0;
-                        session.session_state = HostSessionState::Done;
+                    BootloaderMessages::Goodbye(goodbye) => {
+                        log::trace!("Received Goodbye message: {:?}", goodbye);
+                        match goodbye.reason {
+                            GoodbyeReason::InstallingNewFirmware => {
+                                session.tx_valid_bytes_size = 0;
+                                session.session_state = HostSessionState::Done;
+                            }
+                            GoodbyeReason::DownloadHashMismatch => {
+                                return Err(SessionHandlerError::ImageRejected);
+                            }
+                        }
                     }
                     _ => {
                         log::trace!("Unexpected message: {:?}", message);

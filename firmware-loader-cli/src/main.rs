@@ -156,6 +156,12 @@ fn main() -> IoResult<()> {
                         );
                         break;
                     }
+                    Err(smartcoaster_host_core::SessionHandlerError::ImageRejected) => {
+                        return Err(IoError::other(
+                            "The coaster rejected the firmware because it arrived damaged. \
+                             It keeps its old firmware.",
+                        ));
+                    }
                     Err(e) => {
                         log::error!("Session handler error: {:?}", e);
                         return Err(IoError::new(

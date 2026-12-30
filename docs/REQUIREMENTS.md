@@ -169,7 +169,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | HOST-01 | A command-line tool for Linux, Windows and macOS shall send a firmware file to the device and show progress. | Partial | Works when a file is given. If the file path is left out, the tool uses its own program file as the firmware. |
 | HOST-02 | The command-line tool shall let the user choose the serial port and log level. | Implemented | `firmware-loader-cli/src` |
 | HOST-03 | A web page shall update the device through Web Serial, using the latest release or a local file. | Implemented | `web-interface/index.html` |
-| HOST-04 | The host tools shall report whether the device accepted the firmware. | Partial | A rejected image is treated as a success. See [#10](https://github.com/paulhampson/smart-coaster-fw/issues/10). |
+| HOST-04 | The host tools shall report whether the device accepted the firmware. | Partial | A rejected image is reported. The command-line tool says nothing when the image is accepted. See [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50). |
 | HOST-05 | The web page shall show its own version and the latest firmware version. | Implemented | `index.html`, `rust.yml` |
 
 ## 11. System, diagnostics and build (SYS)
