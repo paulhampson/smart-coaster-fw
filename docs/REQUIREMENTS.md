@@ -190,7 +190,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-06 | A `v*` tag shall create a draft release, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
 | SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. The library handles such menus, but has no builder. |
 | SYS-08 | Consumption calculations shall have automated tests, run in CI. | Implemented | `CORE/drink_monitor/calculations.rs`, tested in `smartcoaster-core/tests/drink_calculations.rs` |
-| SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
+| SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Implemented | `CORE/test_cli`, `APP/test_cli`. [Verification plan](VERIFICATION_PLAN.md), section 4 |
 | SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Implemented | `CORE/hmi/display_recorder.rs`. [Verification plan](VERIFICATION_PLAN.md), section 5 |
 | SYS-11 | Release builds shall not include the test command interface. | Implemented | Checked in CI by `cargo xtask test-code`. [Verification plan](VERIFICATION_PLAN.md), ST-4 |
 | SYS-12 | A firmware release shall be published only if CI accepts a report showing that the on-target tests passed on the files being released. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 8 |
