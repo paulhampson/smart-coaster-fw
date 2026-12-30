@@ -17,7 +17,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0006](DR-0006-smartcoaster-core-crate.md) | Move hardware-independent application code to smartcoaster-core | Approved |
 | [DR-0007](DR-0007-unit-tests-in-ci.md) | Run unit tests in CI and mark known bugs as expected failures | Approved |
 | [DR-0008](DR-0008-hardware-traits.md) | Replace hardware types with traits in the application logic | Approved |
-| [DR-0010](DR-0010-display-recorder-and-golden-images.md) | Record what the display is sent, and compare every screen with a reference image | Proposed |
+| [DR-0010](DR-0010-display-recorder-and-golden-images.md) | Record what the display is sent, and compare every screen with a reference image | Approved |
 
 ## Status
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Waiting for the developer* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None changed. Tests cover WGH-02, TGT-02, DSP-01, DSP-03 to DSP-07, DSP-09, SET-03 to SET-05, SET-09, SET-10, SET-12, TIM-02, BOOT-02, SYS-02 and SYS-03 |
 | **Related** | Verification plan, change T6 and tests UI-MON, UI-MENU, UI-SET and UI-BOOT. Follows [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0008](DR-0008-hardware-traits.md). Bugs [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13), [#19](https://github.com/paulhampson/smart-coaster-fw/issues/19), [#32](https://github.com/paulhampson/smart-coaster-fw/issues/32), [#37](https://github.com/paulhampson/smart-coaster-fw/issues/37), [#38](https://github.com/paulhampson/smart-coaster-fw/issues/38), [#39](https://github.com/paulhampson/smart-coaster-fw/issues/39) |
 
