@@ -121,7 +121,7 @@ fn hourly_target() {
 }
 
 #[test]
-#[req("SET-04", "SET-08", "NVM-01")]
+#[req("SET-04", "NVM-01")]
 fn led_brightness() {
     let mut coaster = calibrated_coaster("set-leds");
     let mut peaks = Vec::new();
@@ -247,7 +247,6 @@ fn turn_after_target_type_changes(test: &str, changes: usize) {
 }
 
 #[test]
-#[req("SET-01")]
 fn input_works_after_a_target_type_change() {
     turn_after_target_type_changes("set-type-once", 1);
 }
@@ -256,7 +255,6 @@ fn input_works_after_a_target_type_change() {
 /// Once its channel is full, input is lost.
 #[test]
 #[should_panic(expected = "issue #7:")]
-#[req("SET-01")]
 fn input_works_after_three_target_type_changes() {
     turn_after_target_type_changes("set-type-often", 3);
 }

@@ -254,10 +254,10 @@ impl Coaster {
 fn connect(folder: &Path) -> Commands {
     let started = Instant::now();
     loop {
-        if let Ok(mut commands) = Commands::open(&folder.join("port")) {
-            if commands.send("version").is_ok() {
-                return commands;
-            }
+        if let Ok(mut commands) = Commands::open(&folder.join("port"))
+            && commands.send("version").is_ok()
+        {
+            return commands;
         }
         if started.elapsed() > TIME_LIMIT {
             let log = fs::read_to_string(folder.join("log")).unwrap_or_default();
