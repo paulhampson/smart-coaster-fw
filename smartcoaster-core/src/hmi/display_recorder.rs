@@ -166,10 +166,11 @@ impl<DI: DisplayInterface> DisplayInterface for Recorder<DI> {
     }
 
     fn send_data(&mut self, data: &[u8]) -> Result<(), Self::Error> {
-        self.display.send_data(data)?;
+        // Before sending, because the display can take part of a page and then fail
         if self.page == 0 && self.column <= FIRST_COLUMN {
             self.mirror.start_frame();
         }
+        self.display.send_data(data)?;
         let row = &self.mirror.pixels[self.page * WIDTH..][..WIDTH];
         for byte in data {
             // The columns to the left and right of the panel are not seen

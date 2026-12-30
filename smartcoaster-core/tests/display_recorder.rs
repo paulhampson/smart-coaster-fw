@@ -160,27 +160,29 @@ fn a_frame_is_given_out_only_when_complete() {
     display.flush().unwrap();
     assert_eq!(mirror.read().unwrap().number, 4);
 
-    // Before the first page of each frame, the one before is still complete
-    let each_frame = [true, false, false, false, false, false, false, false];
-    assert_eq!(*link.readable.borrow(), each_frame.repeat(2));
+    // The first page already replaces part of the frame before
+    assert_eq!(*link.readable.borrow(), [false; 2 * PAGES]);
 }
 
 #[test]
 fn a_frame_cut_short_is_never_given_out() {
-    let mirror = new_mirror();
-    let link = Link::default();
-    let mut display = Recorder::graphics_mode(link.clone(), mirror);
-    draw(&mut display, 1);
-    display.flush().unwrap();
+    // The display may have taken part of the page that fails, so this includes the first page
+    for complete_pages in 0..PAGES {
+        let mirror = new_mirror();
+        let link = Link::default();
+        let mut display = Recorder::graphics_mode(link.clone(), mirror);
+        draw(&mut display, 1);
+        display.flush().unwrap();
 
-    link.breaks_after.set(Some(3));
-    draw(&mut display, 2);
-    assert_eq!(display.flush(), Err(Broken));
-    assert!(mirror.read().is_none());
+        link.breaks_after.set(Some(complete_pages));
+        draw(&mut display, 2);
+        assert_eq!(display.flush(), Err(Broken));
+        assert!(mirror.read().is_none(), "after {complete_pages} pages");
 
-    link.breaks_after.set(None);
-    display.flush().unwrap();
-    assert_shows(mirror, 2);
+        link.breaks_after.set(None);
+        display.flush().unwrap();
+        assert_shows(mirror, 2);
+    }
 }
 
 #[test]
