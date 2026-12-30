@@ -24,6 +24,12 @@ Leave out the word `Heap` on both lines. Font, positions and the rest of the scr
 | `Heap Used: 1532 bytes` | `Used: 1532 bytes` | 17 characters, 102 pixels |
 | `Heap Free: 14852 bytes` | `Free: 14852 bytes` | 17 characters, 102 pixels |
 
+Both pictures come from the screen code, run on a computer.
+
+| Screen now | Screen after |
+|---|---|
+| ![Heap status now, with the last letter cut off](../images/decisions/DR-0018-before.png) | ![Heap status after, with all the text visible](../images/decisions/DR-0018-after.png) |
+
 ## Why this option
 
 It is the fix that the issue suggests. It keeps the unit in full, and leaves room for 4 more characters.
