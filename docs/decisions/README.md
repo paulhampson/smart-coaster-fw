@@ -30,6 +30,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0019](DR-0019-update-menu-library.md) | Update the menu library, and open the settings at the first item | Approved |
 | [DR-0020](DR-0020-encoder-input-override.md) | Turn the encoder by overriding the chip's input, not by pulling its lines low | Approved |
 | [DR-0021](DR-0021-ui-designs-and-ui-specification.md) | Show UI designs in decision records, and make the UI specification a grounding document | Approved |
+| [DR-0022](DR-0022-retry-saving-the-monitoring-layout.md) | Keep the chosen monitoring layout and save it when there is room | Proposed |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
 
 ## Status
