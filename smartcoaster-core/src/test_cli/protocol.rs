@@ -87,6 +87,12 @@ pub struct RequestReader {
 }
 
 impl RequestReader {
+    /// Forgets a request that is not complete.
+    pub fn clear(&mut self) {
+        self.line.clear();
+        self.complete = false;
+    }
+
     /// Takes the next byte. Gives the request if this was the last byte of one.
     pub fn push(&mut self, byte: u8) -> Option<&str> {
         if core::mem::take(&mut self.complete) {

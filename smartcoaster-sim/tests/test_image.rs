@@ -36,12 +36,13 @@ use smartcoaster_core::storage::storage_manager::{
     StorageManagerSequentialStorage, StoredLogConfig,
 };
 use smartcoaster_core::test_cli::{
-    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, LedMirror, Line,
-    MAX_REQUEST, Memory, Observer, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
-    WeightControl, parse_reply,
+    Channels, Closed, CommandInterface, Connection, Drive, Hardware, LastRequest, LedMirror, Line,
+    MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketPort, RecordedLeds, Reply,
+    RequestReader, StackUse, TaskWatch, WeightControl, parse_reply,
 };
 use smartcoaster_core::weight::messaging::{WeightChannel, WeightRequestChannel};
 use smartcoaster_test_macros::req;
+use std::collections::VecDeque;
 use std::sync::MutexGuard;
 
 /// Flash that is never reached, because the storage is never set up.
@@ -406,4 +407,168 @@ fn a_watched_task_shows_when_it_last_ran() {
     assert_eq!(watch.last_run(), started + Duration::from_millis(300));
     MockDriver::get().advance(Duration::from_millis(50));
     assert_eq!(watch.last_run().elapsed(), Duration::from_millis(50));
+}
+
+/// What the computer does with the port, in this order.
+enum Computer {
+    Sends(&'static str),
+    /// Opens or closes the port
+    Opens,
+}
+
+/// A port with room for one packet that the computer has not collected yet, as USB has.
+#[derive(Default)]
+struct FakePort {
+    computer: VecDeque<Computer>,
+    /// The computer reads this many packets, and then none until `reads` is set again
+    reads: usize,
+    waiting: Option<Vec<u8>>,
+    read: String,
+}
+
+impl FakePort {
+    fn collect(&mut self) {
+        if self.reads > 0
+            && let Some(packet) = self.waiting.take()
+        {
+            self.reads -= 1;
+            self.read.push_str(std::str::from_utf8(&packet).unwrap());
+        }
+    }
+}
+
+impl PacketPort for &mut FakePort {
+    async fn write(&mut self, packet: &[u8]) -> Result<(), Closed> {
+        assert!(packet.len() <= PACKET_SIZE);
+        self.collect();
+        while self.waiting.is_some() {
+            Timer::after(Duration::from_millis(1)).await;
+        }
+        self.waiting = Some(packet.into());
+        self.collect();
+        Ok(())
+    }
+
+    fn incoming(
+        &mut self,
+        packet: &mut [u8; PACKET_SIZE],
+    ) -> (
+        impl Future<Output = ()>,
+        impl Future<Output = Result<usize, Closed>>,
+    ) {
+        let opens = self
+            .computer
+            .pop_front_if(|next| matches!(next, Computer::Opens));
+        let computer = &mut self.computer;
+        let opened = async move {
+            if opens.is_none() {
+                std::future::pending::<()>().await;
+            }
+        };
+        let received = async move {
+            match computer.pop_front() {
+                Some(Computer::Sends(text)) => {
+                    packet[..text.len()].copy_from_slice(text.as_bytes());
+                    Ok(text.len())
+                }
+                _ => Err(Closed),
+            }
+        };
+        (opened, received)
+    }
+}
+
+/// Carries out requests as the test image does, until the computer does nothing more.
+#[track_caller]
+fn serve(connection: &mut PacketConnection<&mut FakePort>, commands: &mut Commands) {
+    run(async {
+        let mut requests = RequestReader::default();
+        let mut packet = [0; PACKET_SIZE];
+        while let Ok(length) = connection.receive(&mut packet, &mut requests).await {
+            for byte in &packet[..length] {
+                if let Some(request) = requests.push(*byte) {
+                    commands.0.handle(request, connection).await;
+                }
+            }
+        }
+    });
+}
+
+#[test]
+#[req("SYS-09")]
+fn an_unfinished_request_does_not_reach_the_next_program() {
+    use Computer::{Opens, Sends};
+    let _turn = take_turn();
+    // From a program that looks for modems, and from one that was stopped
+    for unfinished in ["AT\r", "5 sta"] {
+        let mut port = FakePort {
+            computer: [
+                Opens,
+                Sends(unfinished),
+                Opens,
+                Opens,
+                Sends("6 m"),
+                Sends("em\n"),
+            ]
+            .into(),
+            reads: usize::MAX,
+            ..Default::default()
+        };
+        let mut connection = PacketConnection::new(&mut port);
+        serve(&mut connection, &mut Commands::new([false, false]));
+        let replies: Vec<_> = port.read.lines().map(parse_reply).collect();
+        assert_eq!(replies.len(), 3, "{unfinished:?}: {:?}", port.read);
+        assert_eq!(replies[2], Some((6, Reply::Done)));
+    }
+}
+
+#[test]
+#[req("SYS-09")]
+fn a_reply_that_was_cut_off_does_not_damage_the_next() {
+    let _turn = take_turn();
+    let mut port = FakePort {
+        computer: [Computer::Sends("7 display dump\n")].into(),
+        // The middle of the first line, which takes three packets
+        reads: 1,
+        ..Default::default()
+    };
+    let mut connection = PacketConnection::new(&mut port);
+    let mut commands = Commands::new([false, false]);
+    let started = Instant::now();
+    serve(&mut connection, &mut commands);
+    // The coaster waits once, not for each packet
+    assert!(started.elapsed() < Duration::from_millis(600));
+
+    connection.port().reads = usize::MAX;
+    connection
+        .port()
+        .computer
+        .push_back(Computer::Sends("8 mem\n"));
+    serve(&mut connection, &mut commands);
+    let lines: Vec<_> = port.read.lines().map(parse_reply).collect();
+    let [cut, .., done] = lines.as_slice() else {
+        panic!("{:?}", port.read)
+    };
+    assert_eq!(lines.len(), 4, "{:?}", port.read);
+    assert_eq!(*cut, None);
+    assert_eq!(
+        lines[1],
+        Some((8, Reply::Data("heap-used=1 heap-peak=2 heap-size=3")))
+    );
+    assert_eq!(*done, Some((8, Reply::Done)));
+}
+
+#[test]
+#[req("SYS-09")]
+fn a_whole_reply_has_no_empty_lines() {
+    let _turn = take_turn();
+    let mut port = FakePort {
+        computer: [Computer::Sends("7 display dump\n8 mem\n")].into(),
+        reads: usize::MAX,
+        ..Default::default()
+    };
+    let mut connection = PacketConnection::new(&mut port);
+    serve(&mut connection, &mut Commands::new([false, false]));
+    assert!(port.read.lines().all(|line| parse_reply(line).is_some()));
+    assert_eq!(port.read.lines().count(), 20);
 }

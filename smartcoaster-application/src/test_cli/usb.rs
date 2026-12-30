@@ -18,10 +18,9 @@ use embassy_executor::Spawner;
 use embassy_rp::peripherals::USB;
 use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_rp::{Peri, bind_interrupts, pac};
-use embassy_time::{Duration, with_timeout};
-use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
+use embassy_usb::class::cdc_acm::{CdcAcmClass, ControlChanged, Receiver, Sender, State};
 use embassy_usb::{Builder, Config, UsbDevice};
-use smartcoaster_core::test_cli::Connection;
+use smartcoaster_core::test_cli::{Closed, PACKET_SIZE, PacketPort};
 use static_cell::StaticCell;
 
 bind_interrupts!(struct UsbIrqs {
@@ -30,20 +29,15 @@ bind_interrupts!(struct UsbIrqs {
 
 type UsbDriver = Driver<'static, USB>;
 
-pub const PACKET_SIZE: usize = 64;
-
 // The same as in the bootloader. The product name tells them apart
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x4004;
 const PRODUCT: &str = "SmartCoaster Test";
 
-/// How long to wait for the computer to collect a packet. After that, nobody is reading.
-const SEND_LIMIT: Duration = Duration::from_millis(500);
-
 pub struct Port {
-    serial: CdcAcmClass<'static, UsbDriver>,
-    /// The computer stopped reading during this reply
-    abandoned: bool,
+    sender: Sender<'static, UsbDriver>,
+    receiver: Receiver<'static, UsbDriver>,
+    control: ControlChanged<'static>,
 }
 
 impl Port {
@@ -70,39 +64,36 @@ impl Port {
         let state = STATE.init(State::new());
         let serial = CdcAcmClass::new(&mut builder, state, PACKET_SIZE as u16);
         spawner.must_spawn(usb_task(builder.build()));
+        let (sender, receiver, control) = serial.split_with_control();
         Self {
-            serial,
-            abandoned: false,
+            sender,
+            receiver,
+            control,
         }
     }
 
     pub async fn wait_connection(&mut self) {
-        self.serial.wait_connection().await;
-    }
-
-    /// The number of bytes that came from the computer, or nothing if the connection has closed.
-    pub async fn read(&mut self, packet: &mut [u8; PACKET_SIZE]) -> Option<usize> {
-        self.abandoned = false;
-        self.serial.read_packet(packet).await.ok()
-    }
-
-    async fn send_packet(&mut self, packet: &[u8]) {
-        if !self.abandoned {
-            let sent = with_timeout(SEND_LIMIT, self.serial.write_packet(packet)).await;
-            self.abandoned = !matches!(sent, Ok(Ok(())));
-        }
+        self.receiver.wait_connection().await;
     }
 }
 
-impl Connection for Port {
-    async fn send(&mut self, bytes: &[u8]) {
-        for packet in bytes.chunks(PACKET_SIZE) {
-            self.send_packet(packet).await;
-        }
-        // Without a short packet at the end, the computer waits for more
-        if bytes.len().is_multiple_of(PACKET_SIZE) {
-            self.send_packet(&[]).await;
-        }
+impl PacketPort for Port {
+    async fn write(&mut self, packet: &[u8]) -> Result<(), Closed> {
+        self.sender.write_packet(packet).await.map_err(|_| Closed)
+    }
+
+    fn incoming(
+        &mut self,
+        packet: &mut [u8; PACKET_SIZE],
+    ) -> (
+        impl Future<Output = ()>,
+        impl Future<Output = Result<usize, Closed>>,
+    ) {
+        let received = self.receiver.read_packet(packet);
+        // The computer sets the control lines when a program opens or closes the port. The bus resets them
+        (self.control.control_changed(), async {
+            received.await.map_err(|_| Closed)
+        })
     }
 }
 
