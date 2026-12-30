@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved. The section "What users will see" was added later, and is proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | HOST-04 stays Partial, with a different reason |
@@ -49,7 +49,7 @@ Both tools say: "The coaster rejected the firmware because it arrived damaged. I
 
 ### What users will see
 
-*Added on 2026-12-30, after approval. Proposed: waiting for the developer. The decision above has not changed.*
+*Added on 2026-12-30, after approval, and approved by Paul Hampson. The decision above has not changed.*
 
 **Web page,** after a simulated coaster rejected the image. Today the status is "Complete" and the log says "Firmware
 transfer completed".
