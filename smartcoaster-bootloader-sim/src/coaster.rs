@@ -125,6 +125,13 @@ impl Coaster {
     /// Turns the coaster on without holding the button. The bootloader swaps in an accepted image, and the application
     /// confirms that it started. Returns what is in the application's flash.
     pub fn start(&self) -> Vec<u8> {
+        let running = self.start_without_confirming();
+        self.with_updater(|updater| updater.mark_booted().unwrap());
+        running
+    }
+
+    /// As `start`, but the application stops before it confirms that it started.
+    pub fn start_without_confirming(&self) -> Vec<u8> {
         let mut boot_loader = BootLoader::new(BootLoaderConfig {
             active: self.active.clone(),
             dfu: self.dfu.clone(),
@@ -132,7 +139,6 @@ impl Coaster {
         });
         let mut buffer = AlignedBuffer([0; SECTOR_SIZE]);
         boot_loader.prepare_boot(buffer.as_mut()).unwrap();
-        self.with_updater(|updater| updater.mark_booted().unwrap());
         self.active.0.borrow().clone()
     }
 

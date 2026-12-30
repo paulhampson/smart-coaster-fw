@@ -65,8 +65,10 @@ jobs:
         run: cargo clippy --package smartcoaster-application --target thumbv6m-none-eabi -- -D warnings
       - name: Lint bootloader
         run: cargo clippy --package smartcoaster-bootloader --target thumbv6m-none-eabi -- -D warnings
-      - name: Test the size check
+      - name: Test the size and requirement coverage checks
         run: cargo test --package xtask
+      - name: Check that every requirement has a test
+        run: cargo xtask coverage
 
   unit:
     name: unit and component

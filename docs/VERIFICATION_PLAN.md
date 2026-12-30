@@ -66,8 +66,8 @@ Three decisions shape the plan:
 
 ### Starting point
 
-- CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs all the unit tests (section 3.2) and component tests (section 3.3). It also
+- CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4.
+  The `unit and component` job runs all the unit tests (section 3.2) and component tests (section 3.3). It also
   compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs SIM and CLI, and the
   `web` job runs WEB.
 - T1 to T6 (section 2) are done. Of T7, the commands themselves are done, and run in the simulated coaster. The USB
@@ -123,7 +123,7 @@ settings can be faked without further change.
 | ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated |
 | ST-4 | The release image contains no test command code | A `test_cli` symbol is found |
 | ST-5 | `cargo deny` | A dependency has a known vulnerability, an incompatible licence, or comes from an unapproved source. Unsound, unmaintained and yanked dependencies are reported but do not fail |
-| ST-6 | Requirement coverage (section 9) | An Implemented or Partial requirement has no test |
+| ST-6 | Requirement coverage: `cargo xtask coverage` | An Implemented or Partial requirement has no test, or the tables in section 9 are wrong |
 
 For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static RAM for the application, including its
 16 KB heap, and 56 KB of flash for the bootloader. There is ample room for the test interface.
@@ -204,7 +204,7 @@ and start-up swap, with its flash in memory. After each transfer, the tests chec
 
 | ID | Subject | Main cases |
 |---|---|---|
-| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage |
+| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin |
 | CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; no port found; options |
 | WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
 
@@ -545,8 +545,22 @@ person chooses the tag to test. The `publish` workflow only reads the report as 
 
 Tests carry the IDs of the requirements they check, for example `#[req("MON-05")]`. A small attribute macro in
 `smartcoaster-test-macros` checks the form of the ID and leaves the test unchanged. The on-target program also lists the
-IDs with `--list`. ST-6 collects them from the source and compares them with REQUIREMENTS.md. A test of a shared helper
-that no requirement describes, such as UT-UTIL, has no ID.
+IDs with `--list`. The web page tests have the IDs at the start of their names. A test of a shared helper that no
+requirement describes, such as UT-UTIL, has no ID.
+
+ST-6 collects the IDs from the source, and compares them with the tables below and with REQUIREMENTS.md. It fails if:
+
+- an Implemented or Partial requirement has no row, or another requirement has one
+- a row names an off-device suite in which no test has that ID. The first comment of a test file starts with the name of
+  its suite. For a static check, such as ST-2, it only checks that section 3.1 lists it
+- every test with that ID is an expected failure (section 8.3) or is ignored
+- a test has an ID that is not in REQUIREMENTS.md
+
+**Requirements that only a coaster can show.** These have `-` under "Off device", and the last column says what will show
+them. ST-6 does not fail for them, but lists them as "not checked yet" on every run. It does fail if a test has the ID of
+such a requirement, because the row is then out of date, or if both columns are `-`. A new `-` is a change to this plan,
+so the developer must approve it. When the on-target tests exist, ST-6 will also need a test for each on-target ID
+(OI-0014).
 
 The tables cover every requirement that is Implemented or Partial. A Planned requirement gains a row, and its tests, in
 the pull request that builds it.
@@ -584,7 +598,7 @@ the pull request that builds it.
 | TGT-03 | UT-SET, SIM-SET | HT-10 |
 | TGT-04 | UT-CALC | HT-05 |
 | TGT-05 | CT-MON | HT-05 |
-| TGT-06 | UT-CALC, CT-MON | HT-05 |
+| TGT-06 | CT-MON | HT-05 |
 
 **Display**
 
@@ -646,12 +660,12 @@ the pull request that builds it.
 
 | Requirement | Off device | On target |
 |---|---|---|
-| BOOT-01 | - | RT-03 |
+| BOOT-01 | XFR | RT-03 |
 | BOOT-02 | UI-BOOT | RT-03 |
 | BOOT-03 | XFR | RT-04, RT-09 |
 | BOOT-04 | UT-MSG, UT-HOST, XFR | RT-04 |
 | BOOT-05 | UT-HOST, XFR | RT-05 |
-| BOOT-06 | - | RT-08 |
+| BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, XFR | RT-04 |
 
 **Host tools**

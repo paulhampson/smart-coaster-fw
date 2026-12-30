@@ -117,7 +117,7 @@ flowchart TD
     end
     subgraph shared["Shared: runs on both"]
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
-        blcore["smartcoaster-bootloader-core<br/>firmware download loop"]
+        blcore["smartcoaster-bootloader-core<br/>button check, firmware download loop"]
         msgs["smartcoaster-messages<br/>update protocol"]
         utils["smartcoaster-shared-utils<br/>message and bootloader screens"]
     end
@@ -155,8 +155,9 @@ message format if they are built from the same version.
 builds for the coaster and for a computer, so that it can be tested in CI. `smartcoaster-application` holds `main.rs`,
 the pin assignments, the flash layout, and the few lines that connect each RP2040 driver to its trait.
 
-`smartcoaster-bootloader-core` holds the loop that receives new firmware, for the same reason. It works with any byte
-stream and any flash. `smartcoaster-bootloader` gives it the USB connection, the flash partitions and the display.
+`smartcoaster-bootloader-core` holds the button check at power-on and the loop that receives new firmware, for the same
+reason. They work with any input pin, byte stream and flash. `smartcoaster-bootloader` gives them the button, the USB
+connection, the flash partitions and the display.
 `smartcoaster-bootloader-sim` gives it a flash in memory, and a serial port or pipe, so that the host tools can be tested
 without a coaster.
 
@@ -1003,7 +1004,8 @@ A hard fault in the bootloader resets the device.
 
 `cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
 update tools send. `cargo xtask size` checks the built firmware against its flash limits and static RAM baseline.
-`cargo xtask update-golden` rewrites the reference images of the screens.
+`cargo xtask update-golden` rewrites the reference images of the screens. `cargo xtask coverage` checks that every
+requirement that is built has a test.
 
 ```mermaid
 flowchart TD

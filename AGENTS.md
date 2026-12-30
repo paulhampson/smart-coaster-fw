@@ -134,6 +134,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Accept an intended change to a screen | `cargo xtask update-golden`, then look at each changed image |
 | Check formatting | `cargo fmt --all --check` |
 | Check firmware size, after building | `cargo xtask size` |
+| Check that every requirement has a test | `cargo xtask coverage` |
 | Check dependencies | `cargo deny check -W unsound -W unmaintained` |
 | List all commands | `cargo xtask help` |
 

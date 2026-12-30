@@ -12,11 +12,12 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! The part of the bootloader that needs no RP2040 types: receiving new firmware. It is here so that it can be tested
-//! on a computer.
+//! The parts of the bootloader that need no RP2040 types: the button check at power-on, and receiving new firmware. They
+//! are here so that they can be tested on a computer.
 
 #![no_std]
 
+pub mod button_check;
 mod cbor_send_receive;
 pub mod firmware_download;
 mod logging;
