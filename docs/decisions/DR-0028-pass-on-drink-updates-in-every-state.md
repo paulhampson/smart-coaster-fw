@@ -5,6 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
+| **Follow-up** | [Follow-up 1](#follow-up-1-notice-a-vessel-while-messages-keep-arriving): Proposed, 2026-12-30 |
 | **Requirements** | MON-09, from Partial to Implemented. DSP-10, whose status does not change |
 | **Related** | Issue [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). Closes open item OI-0013. Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) and [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) |
 
@@ -167,4 +168,77 @@ that the firmware can be installed. HT-13 will test MON-09 on a coaster.
 -- Button and encoder input, a change of screen, a brightness change and new monitoring data all count as activity.
 +- Button and encoder input, a change of screen and a brightness change count as activity. New monitoring data also
 +  counts, but only while the monitoring screen is shown.
+```
+
+## Follow-up 1: Notice a vessel while messages keep arriving
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-30 |
+| **Approved by** | *Name and date, once approved* |
+| **Requirements** | MON-02, from Partial to Implemented. MON-09 |
+| **Related** | Issue [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53) |
+
+**Context.** With the decision above, a drink taken while Test Mode is open is still not counted. The drink monitor
+notices a vessel by comparing each weight with the one before. Any message to it stops that comparison, and it then
+starts again without the weight before. Test Mode sends a message with every weight, so no change is ever noticed. The
+developer has asked for these drinks to be counted.
+
+This is also the cause of #53, where a single message at the wrong moment hides a vessel being lifted or placed.
+
+**Decision.** The drink monitor keeps the last weight when a message arrives, and compares the next one with it. After a
+change, it carries on from the new stable weight.
+
+**User interface.** No screen has a new design. The difference is the same as in the pictures above: on the return to the
+monitoring screen, the drink is counted and not missing.
+
+**Alternatives considered**
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing | No change | Drinks in Test Mode are missed, and #53 stays |
+| Stop Test Mode's weights from reaching the drink monitor | Fewer messages | The application channel goes to all tasks. It would need another channel, and #53 stays |
+| Compare each weight with the last stable weight | Also notices a slow change | A scale that drifts by 10 g would look like a vessel being moved |
+
+**Risks**
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| Weights put on to try the scale in Test Mode can be counted as drinks, and stay in the total | Likely when Test Mode is used that way, minor | It follows from counting drinks there. Clearing the logged data removes them, and all other drinks |
+| Changing masses during calibration is noticed a little more often | Possible, minor | WGH-07 (Planned) covers it |
+
+**Verification.** These fail today, and pass with a trial version:
+
+- **CT-MON** (MON-02): the test for #53 loses its expected-failure mark.
+- **CT-MON** (MON-02, MON-09), new: a drink is counted while a message arrives every 250 ms.
+- **SIM-SET** (MON-09), new: a drink in Test Mode is counted.
+
+None of this has been tried on a coaster.
+
+**Changes to grounding documents**
+
+Requirements, section 2:
+
+```diff
+-| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Partial | `drink_monitoring.rs`. A change that happens at the same moment as a button press, a turn or another message can be missed. See [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53). |
++| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
+```
+
+Architecture, section 7.5:
+
+```diff
+ A weight is stable when four readings in a row are within 5 g.
++
++Between messages the drink monitor compares each reading with the one before. It keeps the last reading when a message
++arrives, so a change at that moment is not missed.
+```
+
+Verification plan, section 3.3 and section 3.5:
+
+```diff
+-| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
++| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+-| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings open |
++| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open |
 ```
