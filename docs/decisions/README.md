@@ -33,6 +33,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0022](DR-0022-retry-saving-the-monitoring-layout.md) | Keep the chosen monitoring layout and save it when there is room | Approved |
 | [DR-0023](DR-0023-exchange-real-versions.md) | Exchange the versions of the bootloader and the firmware image | Approved |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
+| [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
 
 ## Status
 
