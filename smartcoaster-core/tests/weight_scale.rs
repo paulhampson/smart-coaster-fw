@@ -16,7 +16,7 @@
 
 mod common;
 
-use common::{MemorySettings, run};
+use common::{MemorySettings, catch_known_panic, run};
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_core::weight::WeighingSystem;
 use smartcoaster_core::weight::interface::AsyncStrainGaugeInterface;
@@ -210,4 +210,65 @@ fn gauge_error_is_passed_on() {
     // A failed calibration leaves the stored values alone
     assert_eq!(settings.value(TARE), Some(SettingValue::Float(0.0)));
     assert_eq!(settings.value(GRADIENT), Some(SettingValue::Float(1.0)));
+}
+
+#[test]
+#[should_panic(expected = "issue #40:")]
+#[req("WGH-05")]
+fn calibration_with_no_mass_is_an_error() {
+    let settings = calibration(100.0, 0.5, 2);
+    let gauge = ScriptedGauge::default();
+    let mut scale = scale(&gauge, &settings);
+
+    // 400 >> 2 = 100, the same as the tare
+    gauge.add([400; 20]);
+    let result = run(scale.calibrate(500.0));
+
+    assert_eq!(gauge.remaining(), 0);
+    assert_eq!(
+        (result.is_err(), settings.value(GRADIENT)),
+        (true, Some(SettingValue::Float(0.5))),
+        "issue #40: calibration did not notice that there was no mass"
+    );
+}
+
+#[test]
+#[should_panic(expected = "issue #41:")]
+#[req("WGH-03")]
+fn readings_without_noise_discard_no_bits() {
+    let settings = MemorySettings::default();
+    let gauge = ScriptedGauge::default();
+    let mut scale = scale(&gauge, &settings);
+
+    gauge.add([1000; 20]);
+    // The bug is a subtraction that goes below zero. That is a panic here, and a wrong value in the released firmware
+    let measure = || run(scale.stabilize_measurements()).unwrap();
+    let result = catch_known_panic("attempt to subtract with overflow", measure);
+
+    assert_eq!(gauge.remaining(), 0);
+    assert!(
+        result.is_some(),
+        "issue #41: the number of bits to discard went below zero"
+    );
+    assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(0)));
+}
+
+#[test]
+#[req("WGH-04")]
+fn missing_or_wrong_calibration_is_the_default() {
+    let wrong = SettingValue::UInt(7);
+    for settings in [
+        MemorySettings::default(),
+        MemorySettings::with(&[(TARE, wrong), (GRADIENT, wrong), (BITS, wrong)]),
+    ] {
+        let gauge = ScriptedGauge::default();
+        let mut scale = scale(&gauge, &settings);
+        // The noise is measured first, because no number of bits is stored
+        assert!(!scale.is_stabilized());
+        gauge.add(noisy(1000, 12));
+        gauge.add([1000]);
+        // Not calibrated, so there is no weight for each count
+        assert_eq!(run(scale.get_reading()).unwrap(), 0.0);
+        assert_eq!(gauge.remaining(), 0);
+    }
 }

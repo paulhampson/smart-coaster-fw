@@ -20,17 +20,16 @@
 mod common;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
-use common::{
-    LOG_RANGE, MemorySettings, RamFlash, SETTINGS_RANGE, SharedStorage, Storage, run_slowly,
-    storage_after_restart, wait_ms,
+use common::drink_monitor::{
+    APPLICATION, NOTICED_MS, STORAGE, Scale, Sent, assert_last, log_config, run_monitor, substates,
 };
-use embassy_futures::select::select3;
-use embassy_sync::pubsub::PubSubChannel;
-use smartcoaster_core::application::messaging::{ApplicationChannel, ApplicationMessage};
-use smartcoaster_core::drink_monitor::drink_monitoring::DrinkMonitoring;
+use common::{
+    MemorySettings, RamFlash, SETTINGS_RANGE, run_slowly, storage_after_restart, wait_ms,
+};
+use smartcoaster_core::application::messaging::ApplicationMessage;
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::drink_monitor::messaging::{
-    DrinkMonitorChannel, DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
+    DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
 };
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
@@ -43,51 +42,9 @@ use smartcoaster_core::storage::settings::messaging::{
     SETTINGS_CHANNEL, SettingData, SettingsMessage,
 };
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
-use smartcoaster_core::storage::storage_manager::{StorageManager, StoredLogConfig};
-use smartcoaster_core::weight::WeighingSystem;
+use smartcoaster_core::storage::storage_manager::StorageManager;
 use smartcoaster_test_macros::req;
-use std::cell::{Cell, RefCell};
-
-static STORAGE: SharedStorage = SharedStorage::new(Storage::new());
-static UPDATES: DrinkMonitorChannel = PubSubChannel::new();
-static APPLICATION: ApplicationChannel = PubSubChannel::new();
-
-/// Longer than the monitor needs to notice a change and wait for a stable weight
-const NOTICED_MS: u64 = 2000;
-
-/// Gives the weight in grams that is on it, or an error
-struct Scale(Cell<Result<f32, ()>>);
-
-impl WeighingSystem for &Scale {
-    type Error = ();
-
-    async fn stabilize_measurements(&mut self) -> Result<(), ()> {
-        unimplemented!("not used by the drink monitor")
-    }
-
-    async fn tare(&mut self) -> Result<(), ()> {
-        unimplemented!("not used by the drink monitor")
-    }
-
-    async fn calibrate(&mut self, _: f32) -> Result<(), ()> {
-        unimplemented!("not used by the drink monitor")
-    }
-
-    async fn get_instantaneous_weight_grams(&mut self) -> Result<f32, ()> {
-        unimplemented!("not used by the drink monitor")
-    }
-
-    async fn get_reading(&mut self) -> Result<f32, ()> {
-        self.0.get()
-    }
-}
-
-fn log_config() -> StoredLogConfig {
-    StoredLogConfig {
-        storage_range: LOG_RANGE,
-        allow_overwrite_old: true,
-    }
-}
+use std::cell::Cell;
 
 fn time(day: u32, hour: u32) -> NaiveDateTime {
     let date = NaiveDate::from_ymd_opt(2026, 12, day).unwrap();
@@ -121,32 +78,6 @@ async fn drinks_in_flash(flash: &RamFlash) -> Vec<f32> {
     entries.filter(|amount| *amount != 0.0).collect()
 }
 
-/// The updates sent since the last time this was called
-struct Sent(RefCell<Vec<Update>>);
-
-impl Sent {
-    fn take(&self) -> Vec<Update> {
-        self.0.take()
-    }
-}
-
-fn substates(updates: &[Update]) -> Vec<Substate> {
-    let states = updates.iter().filter_map(|update| match update {
-        Update::UpdateMonitoringSubstate(state) => Some(*state),
-        _ => None,
-    });
-    states.collect()
-}
-
-#[track_caller]
-fn assert_last(updates: &[Update], expected: Update) {
-    let kind = core::mem::discriminant(&expected);
-    let last = updates
-        .iter()
-        .rfind(|update| core::mem::discriminant(*update) == kind);
-    assert_eq!(last, Some(&expected), "in {updates:?}");
-}
-
 #[test]
 #[req(
     "MON-02", "MON-03", "MON-04", "MON-08", "TGT-05", "SET-10", "NVM-03", "WGH-05"
@@ -167,7 +98,7 @@ fn drinks_are_counted_logged_and_restored() {
             SettingValue::Time(NaiveTime::from_hms_opt(20, 0, 0).unwrap()),
         ),
     ]);
-    let sent = Sent(RefCell::default());
+    let sent = Sent::default();
 
     run_slowly(async {
         let flash = RamFlash::new();
@@ -181,25 +112,6 @@ fn drinks_are_counted_logged_and_restored() {
         log_drink(time(30, 9), 40.0).await; // exactly one hour ago
         RTC_TIME_UPDATE.sender().send(time(30, 10));
 
-        let log = HistoricalLogAccessor::new(log_config());
-        let mut monitor = DrinkMonitoring::new(UPDATES.publisher().unwrap(), &scale, log);
-        let run = monitor.run(APPLICATION.subscriber().unwrap(), &settings);
-        let mut subscriber = UPDATES.subscriber().unwrap();
-        let storage_task_and_receiver = async {
-            let storage_task = async {
-                loop {
-                    wait_ms(200).await;
-                    process_log_queues(&STORAGE).await;
-                }
-            };
-            let receiver = async {
-                loop {
-                    let update = subscriber.next_message_pure().await;
-                    sent.0.borrow_mut().push(update);
-                }
-            };
-            embassy_futures::join::join(storage_task, receiver).await
-        };
         let application = APPLICATION.publisher().unwrap();
 
         let script = async {
@@ -292,6 +204,6 @@ fn drinks_are_counted_logged_and_restored() {
             let message = "Scale reading failed. Restart device";
             assert_eq!(substates(&sent.take()), [Substate::Error(message)]);
         };
-        select3(script, run, storage_task_and_receiver).await;
+        run_monitor(&scale, &settings, &sent, script).await;
     });
 }

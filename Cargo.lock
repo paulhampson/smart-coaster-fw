@@ -2545,6 +2545,7 @@ dependencies = [
  "heapless 0.8.0",
  "log",
  "micromath",
+ "proptest",
  "sequential-storage",
  "sh1106",
  "simple-embedded-graphics-menu",

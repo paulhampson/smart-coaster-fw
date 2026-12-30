@@ -66,9 +66,9 @@ Three decisions shape the plan:
 ### Starting point
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
-  ST-6. The `unit and component` job runs UT-MSG, UT-HOST and UT-UTIL, and parts of UT-WGH, UT-SET, UT-LOG, CT-HMI,
-  CT-RTC, CT-LED, CT-STO and CT-MON. It also compares every screen in section 3.4 with its reference image.
-- T1 to T3 and T6 (section 2) are done. All the application logic is in `smartcoaster-core`.
+  ST-6. The `unit and component` job runs all the unit tests (section 3.2), and parts of CT-HMI, CT-RTC, CT-LED, CT-STO
+  and CT-MON. It also compares every screen in section 3.4 with its reference image.
+- T1 to T4 and T6 (section 2) are done. All the application logic is in `smartcoaster-core`.
 - `smartcoaster-core`, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run
   tests on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
@@ -130,7 +130,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 |---|---|---|
 | UT-CALC | Consumption calculations | Day average with less than 1 hour elapsed; last-hour sum at the edges of the window; hours left at, before and after the target time; target already met; daily reset across midnight, month and year ends; targets of 0 and the maximum |
 | UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; negative loads; sign extension at 24 bits; calibration with no mass placed |
-| UT-SET | Settings values | Round trip of every setting; every option in the menu converts to the value used; unset and corrupt values give the documented default |
+| UT-SET | Settings values | Round trip of every setting; every option in the menu converts to the value used; unset and corrupt values give the default in section 6.2 of the architecture document |
 | UT-LOG | Log records | Encode and decode; records from older firmware still decode; corrupt data gives an error, not a panic |
 | UT-MSG | USB messages | Round trip of every message; CRC and framing errors; split and joined frames; property tests with random bytes, which must never panic |
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
@@ -659,6 +659,7 @@ the pull request that builds it.
 | SYS-04 | - | HT-15, HT-18 |
 | SYS-05 | ST-2 | - |
 | SYS-06 | - | Shown by the release workflow running |
+| SYS-08 | UT-CALC | - |
 
 ## 10. What automation does not cover
 

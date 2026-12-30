@@ -155,7 +155,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 | Module | Responsibility | In `APP` |
 |---|---|---|
 | `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. | - |
-| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. | - |
+| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. The sums are plain functions in `calculations`, which use no tasks, channels or clock. | - |
 | `hmi` | Encoder and button input, the display manager and all screens. `Recorder` keeps a copy of what the display was sent, for tests. | `DISPLAY_MIRROR`, which holds that copy |
 | `led` | Draws LED animations and sends them to the LED ring. | `Ws2812Output`, which sends colours to the LED ring |
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
@@ -443,19 +443,19 @@ Settings are stored as key/value pairs with `sequential_storage::map`. All are l
 start-up, and reads come from the cache. A missing setting reads as `None`, and each user of a setting supplies its
 own default.
 
-| Key | Setting | Type | Used by |
-|---|---|---|---|
-| 0 | `WeighingSystemTareOffset` | Float | Scale |
-| 1 | `WeighingSystemCalibrationGradient` | Float | Scale |
-| 2 | `SystemLedBrightness` | u8 | LEDs |
-| 3 | `SystemDisplayBrightness` | u8 | Display |
-| 4 | `WeighingSystemBitsToDiscard` | u8 | Scale |
-| 5 | `MonitoringTargetType` | u8 | Drink monitor |
-| 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor |
-| 7 | `DisplayTimeoutMinutes` | u8 | Display |
-| 8 | `MonitoringDailyTargetTime` | Time | Drink monitor |
-| 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor |
-| 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen |
+| Key | Setting | Type | Used by | If missing |
+|---|---|---|---|---|
+| 0 | `WeighingSystemTareOffset` | Float | Scale | 0 |
+| 1 | `WeighingSystemCalibrationGradient` | Float | Scale | 0, so every weight reads as 0 until calibrated |
+| 2 | `SystemLedBrightness` | u8 | LEDs | 128 |
+| 3 | `SystemDisplayBrightness` | u8 | Display | 128 |
+| 4 | `WeighingSystemBitsToDiscard` | u8 | Scale | Measured at the first reading |
+| 5 | `MonitoringTargetType` | u8 | Drink monitor | 0, daily |
+| 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor | 0 |
+| 7 | `DisplayTimeoutMinutes` | u8 | Display | 30 in the menu, but 15 is used ([#13](https://github.com/paulhampson/smart-coaster-fw/issues/13)) |
+| 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 00:00 ([#17](https://github.com/paulhampson/smart-coaster-fw/issues/17)) |
+| 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor | 0 |
+| 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen | 0, the first layout |
 
 Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
 
