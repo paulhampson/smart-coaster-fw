@@ -47,8 +47,10 @@ use smart_leds::RGB8;
 const CLICK: Duration = Duration::from_millis(50);
 /// Between the two edges of an encoder step
 const ENCODER_LEAD: Duration = Duration::from_millis(6);
-/// Ten steps a second, as when a person turns the encoder without hurrying
-const ENCODER_STEP: Duration = Duration::from_millis(100);
+/// Steps a second, as when a person turns the encoder without hurrying
+const ENCODER_SPEED: u64 = 10;
+/// Fast enough to be quicker than a person. Each edge still outlasts the debouncer.
+const MAX_ENCODER_SPEED: u64 = 50;
 const POLL: Duration = Duration::from_millis(5);
 /// How long the coaster may take to do what a command asks
 const TIME_LIMIT: Duration = Duration::from_secs(3);
@@ -314,7 +316,8 @@ where
                 let time = time.parse().map_err(|_| BAD_ARGUMENT)?;
                 self.hold_button(Duration::from_millis(time)).await
             }
-            ["enc", steps] => self.turn(steps.parse().map_err(|_| BAD_ARGUMENT)?).await,
+            ["enc", steps] => self.turn(steps, None).await,
+            ["enc", steps, speed] => self.turn(steps, Some(speed)).await,
             ["weight", "real"] => {
                 self.weight.set_counts(None);
                 Ok(())
@@ -435,7 +438,13 @@ where
     }
 
     /// Both lines change at each step. The one that changes first gives the direction.
-    async fn turn(&mut self, steps: i32) -> Outcome {
+    async fn turn(&mut self, steps: &str, speed: Option<&str>) -> Outcome {
+        let steps: i32 = steps.parse().map_err(|_| BAD_ARGUMENT)?;
+        let speed = speed.map_or(Ok(ENCODER_SPEED), str::parse);
+        let speed = speed
+            .ok()
+            .filter(|speed| (1..=MAX_ENCODER_SPEED).contains(speed));
+        let step = Duration::from_millis(1000 / speed.ok_or(BAD_ARGUMENT)?);
         let (first, second) = match steps > 0 {
             true => (Line::EncoderClk, Line::EncoderDt),
             false => (Line::EncoderDt, Line::EncoderClk),
@@ -445,7 +454,7 @@ where
             self.hardware.pull_low(first, self.encoder_low);
             Timer::after(ENCODER_LEAD).await;
             self.hardware.pull_low(second, self.encoder_low);
-            Timer::after(ENCODER_STEP - ENCODER_LEAD).await;
+            Timer::after(step - ENCODER_LEAD).await;
         }
         Ok(())
     }

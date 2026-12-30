@@ -529,6 +529,8 @@ where
                     }
                 }
             }
+            // In any state, because the user may have left the monitoring screen before there was room
+            self.monitoring_screen.save_layout().await;
             if last_activity.elapsed() > self.display_timeout {
                 if !screen_off {
                     debug!(

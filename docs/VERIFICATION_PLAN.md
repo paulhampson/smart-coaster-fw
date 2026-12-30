@@ -153,7 +153,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
-| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running |
+| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
 | CT-LED | LED manager and controller | Pattern for each state; colour at each threshold; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure |
@@ -262,7 +262,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `version` | Version, commit, build type, PCB revision |
 | `status` | Application state, monitoring state, total, rates, targets, active layout |
 | `btn press\|release\|click\|hold <ms>` | Drive the button input. A click lasts 50 ms |
-| `enc <n>` | Turn the encoder `n` steps, at 10 steps per second; negative is anticlockwise |
+| `enc <n> [speed]` | Turn the encoder `n` steps; negative is anticlockwise. The speed is 1 to 50 steps per second, or 10 if left out |
 | `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
@@ -630,13 +630,13 @@ the pull request that builds it.
 | Requirement | Off device | On target |
 |---|---|---|
 | DSP-01 | UI-MON | HT-07 |
-| DSP-02 | CT-APP, SIM-SOAK | HT-07, HT-08 |
+| DSP-02 | CT-APP, SIM-SET, SIM-SOAK | HT-07, HT-08 |
 | DSP-03 | UI-MON | HT-07 |
 | DSP-04 | UI-MON | HT-07 |
 | DSP-05 | UI-MON | HT-07 |
 | DSP-06 | UI-MON | HT-07 |
 | DSP-07 | UI-MON | HT-07 |
-| DSP-08 | CT-STO, SIM-SET | HT-07 |
+| DSP-08 | CT-APP, CT-STO, SIM-SET | HT-07 |
 | DSP-09 | UI-MON | HT-07 |
 | DSP-10 | CT-APP, SIM-SET | HT-14 |
 

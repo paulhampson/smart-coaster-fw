@@ -799,6 +799,7 @@ sequenceDiagram
 - `save_setting` returns before the value is in flash or in the cache. Use the value in the message; reading it
   back straight away can return the old one.
 - The queue has four free slots. When it is full, `save_setting` returns `SaveQueueFull` and sends no message.
+  Callers must not panic. Most log it and drop the change. The monitoring screen tries again until its layout is saved.
 
 ### 7.7 Setting the clock and clearing the log
 
