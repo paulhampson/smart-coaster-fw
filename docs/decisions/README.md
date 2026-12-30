@@ -33,6 +33,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Proposed |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
+| [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved. Amendment proposed |
 
 ## Status
 

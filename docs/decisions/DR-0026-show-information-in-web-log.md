@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved. The [amendment](#amendment-a-tick-box-for-debug-messages) is Proposed |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | HOST-03. Its status does not change |
@@ -115,4 +115,81 @@ specification. Applied after approval.
 +The log shows successes in green, information in blue and errors in red, each with a time. After an upload, it tells the
 +user to wait while the coaster installs the firmware and starts. Choosing Connect with no firmware loaded only adds an
 +error to the log. An upload stops with an error after 120 s.
+````
+
+## Amendment: a tick box for debug messages
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-30 |
+| **Approved by** | *Name and date, once approved* |
+
+Paul Hampson asked for this when approving the decision above: a tick box on the page to show debug messages if wanted. It
+replaces the "Add a switch to show more detail" row in the alternatives. The rest of the decision stays the same.
+
+### Decision
+
+A tick box, **Show debug messages**, sits between the "Log:" heading and the log.
+
+- It is off each time the page opens.
+- Debug messages are always added to the log, but hidden while the box is not ticked. Ticking it therefore also shows the
+  debug messages from before, such as those of an upload that has just failed.
+- Ticking or clearing the box works at any time, also during an upload, and scrolls the log to its end.
+- Debug messages are grey, a colour that the page already defines for them.
+
+Each chunk sent makes five debug messages, so a 500 KB image makes about 10,000. Today each new line redraws the whole log,
+which is too slow for that. `log()` will instead add one element for each line, and scroll at most once each time the
+screen is drawn. Messages are then added as plain text, not as HTML.
+
+### User interface
+
+The real page in a browser, joined to a simulated coaster, with the proposed change.
+
+**Box not ticked,** as when the page opens. The log is the same as in the "After" picture above.
+
+![The page with an empty tick box, Show debug messages, above the log](../images/decisions/DR-0026-debug-hidden.png)
+
+**Box ticked**
+
+![The page with the box ticked. Grey debug lines appear between the green and blue lines](../images/decisions/DR-0026-debug-shown.png)
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing | No new control | Debug messages could never be seen, although the page has them |
+| Add debug messages only while the box is ticked | A shorter log in memory | After a failure, the user must tick the box and make it fail again |
+| Remember the choice for the next visit | Saves a click for developers | Other users could be left with a flooded log. It needs stored data in the browser |
+
+### Risks
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| A long log slows the upload, which stops after 120 s | Unlikely, moderate | Measured in a trial: adding 10,000 lines took no noticeable time while hidden, and about 1.5 s while shown |
+| The words "debug messages" mean nothing to some users | Possible, minor | The box is off, and the page works the same without it |
+
+### Verification
+
+A new WEB test, `HOST-03: shows debug messages when asked`, is written first and seen to fail. It checks that:
+
+- the box is not ticked at first, and the log shows no debug messages after an upload
+- ticking the box shows the debug messages of that upload, and clearing it hides them again
+
+The test in the main decision still checks that `Sent ... bytes` is not shown by default.
+
+### Changes to grounding documents
+
+Two additions to section 9.2 of the UI specification. Applied after approval.
+
+````diff
+--- a/docs/UI_SPECIFICATION.md
++++ b/docs/UI_SPECIFICATION.md
+@@ 9.2 Web page @@
+ | **Disconnect** | Closes the connection. Available only while connected. |
++| **Show debug messages** | Shows or hides debug messages in the log, including earlier ones. Off when the page opens. |
+@@ 9.2 Web page @@
+ error to the log. An upload stops with an error after 120 s.
++
++Debug messages are grey, and hidden unless **Show debug messages** is ticked. There are several for each chunk.
 ````
