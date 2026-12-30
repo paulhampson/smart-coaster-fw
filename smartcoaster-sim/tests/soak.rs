@@ -25,6 +25,8 @@ use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
 
 const DAYS: f64 = 8.0;
+/// The monitoring screens that the encoder goes round.
+const LAYOUTS: i32 = 5;
 const DAY: f64 = 24.0 * 3600.0;
 
 /// A xorshift generator.
@@ -92,8 +94,13 @@ impl Soak {
     fn turn_on_monitoring_screen(&mut self) {
         let steps = self.random.steps();
         self.inputs.push(format!("turn {steps}"));
+        let layout = |coaster: &mut Coaster| number(&coaster.value("status", "layout")) as i32;
+        let before = layout(&mut self.coaster);
         self.coaster.turn(steps);
         self.advance(1.0);
+        let expected = (before - 1 + steps).rem_euclid(LAYOUTS) + 1;
+        let now = layout(&mut self.coaster);
+        assert_eq!(now, expected, "the layout after {:?}", self.inputs);
     }
 
     /// Messages that the monitoring screen has not read. When there is no more room, input stops (issue #7).
@@ -108,6 +115,9 @@ impl Soak {
     fn visit_settings(&mut self) {
         self.inputs.push("open settings".into());
         self.coaster.click();
+        // Without this, a coaster that ignores all input would seem to be back from the settings at once
+        let state = self.coaster.state();
+        assert_eq!(state, "Settings", "after {:?}", self.inputs);
         for _ in 0..self.random.below(20) {
             if self.unread() > 0.0 {
                 break;
