@@ -404,14 +404,11 @@ async fn storage_task(storage_resources: StorageResources) {
 
     initialise_settings(&NV_STORAGE).await;
 
-    hooks::task::storage(async {
-        loop {
-            Timer::after(Duration::from_millis(200)).await;
-            process_save_queue(&NV_STORAGE).await;
-            process_log_queues(&NV_STORAGE).await;
-        }
-    })
-    .await
+    loop {
+        hooks::task::storage(Timer::after(Duration::from_millis(200))).await;
+        hooks::task::storage(process_save_queue(&NV_STORAGE)).await;
+        hooks::task::storage(process_log_queues(&NV_STORAGE)).await;
+    }
 }
 
 #[embassy_executor::task]

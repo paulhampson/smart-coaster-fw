@@ -58,7 +58,8 @@ flowchart LR
     dev -- "debug probe (probe-rs)" --> coaster
 ```
 
-Only the bootloader uses USB data. The application does not start the USB peripheral.
+Only the bootloader uses USB data. The application does not start the USB peripheral, except in the test image, which
+takes test commands over it (section 9).
 
 ## 2. Hardware
 
@@ -74,7 +75,7 @@ flowchart LR
         pio["PIO0 + DMA_CH0"]
         gpio["GPIO"]
         qspi["QSPI flash interface"]
-        usbp["USB (bootloader only)"]
+        usbp["USB (bootloader and test image)"]
     end
     oled["SH1106 OLED<br/>128 x 64"]
     rtc["DS3231<br/>real-time clock"]
@@ -180,7 +181,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
 | `storage` | Flash access, settings and the consumption log. | The flash device `NV_STORAGE`, and where the log is in flash |
-| `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | Nothing yet |
+| `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | In the test image only: the USB serial port, the overrides of the input pins, and the heap and stack measurements. `hooks.rs` is where the test image joins in. In a release it does nothing |
 
 The arrows show which modules use code from which others.
 
@@ -299,7 +300,8 @@ channels. Code that uses the scale does not need to know which it has.
 
 ## 4. Tasks and executors
 
-The application uses [Embassy](https://embassy.dev/) and runs eight tasks on core 0. Two executors give two
+The application uses [Embassy](https://embassy.dev/) and runs eight tasks on core 0. The test
+image has three more, all with high priority: `command_task`, `usb_task` and `observer_task`. Two executors give two
 priority levels.
 
 ```mermaid
@@ -1060,6 +1062,8 @@ A hard fault in the bootloader resets the device.
 
 `cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
 update tools send. `cargo xtask size` checks the built firmware against its flash limits and static RAM baseline.
+`cargo xtask build test-image` builds the application with the test command interface, in a folder of its own, and
+`cargo xtask test-code` checks that a release has none of it. The test image is never released.
 `cargo xtask update-golden` rewrites the reference images of the screens. `cargo xtask coverage` checks that every
 requirement that is built has a test.
 
@@ -1073,7 +1077,7 @@ flowchart TD
         st["static<br/>format, lint, dependencies"]
         ut["unit and component<br/>unit tests, screen images,<br/>firmware transfers"]
         sys["system<br/>command-line tool tests"]
-        fw["build<br/>bootloader, application, size check"]
+        fw["build<br/>bootloader, application, test image,<br/>size check, test code check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
         web["web<br/>tests of the built web page"]
