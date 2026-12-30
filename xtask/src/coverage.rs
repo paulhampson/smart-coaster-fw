@@ -113,6 +113,7 @@ fn collect_tags(
 
 /// The tags in `#[req(…)]` attributes. The layout is the one that `rustfmt` makes.
 fn rust_tags(file: &str, source: &str) -> Result<Vec<Tag>, String> {
+    let source = &without_block_comments(source);
     let suite = suite(source);
     let mut tags = Vec::new();
     // The attributes of the next item
@@ -140,7 +141,7 @@ fn rust_tags(file: &str, source: &str) -> Result<Vec<Tag>, String> {
                     "{file}: requirement IDs on something that is not a test: {line}"
                 ));
             }
-            let shows_it_works = !has("#[should_panic") && !has("#[ignore");
+            let shows_it_works = !attributes.iter().any(|a| is_ignored_or_should_fail(a));
             let ids = attributes.iter().filter(|a| a.starts_with("#[req("));
             // The text between quotes is every second piece
             for id in ids.flat_map(|a| a.split('"').skip(1).step_by(2)) {
@@ -157,11 +158,118 @@ fn rust_tags(file: &str, source: &str) -> Result<Vec<Tag>, String> {
     Ok(tags)
 }
 
+/// True for `#[ignore]` and `#[should_panic]`, also if a `cfg_attr` adds them only on some computers.
+fn is_ignored_or_should_fail(attribute: &str) -> bool {
+    let mut words = attribute
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|word| !word.is_empty());
+    let is_mark = |word| matches!(word, "ignore" | "should_panic");
+    match words.next() {
+        Some("cfg_attr") => words.any(is_mark),
+        first => first.is_some_and(is_mark),
+    }
+}
+
+/// Rust source without its block comments. Each string is put on one line, so that no line of its text looks like code.
+fn without_block_comments(source: &str) -> String {
+    let mut kept = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(next) = rest.chars().next() {
+        let after_word = kept.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let length = if rest.starts_with("//") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest = &rest[block_comment_length(rest)..];
+            continue;
+        } else if let Some(length) = string_length(rest, after_word) {
+            kept.push_str(&rest[..length].replace('\n', " "));
+            rest = &rest[length..];
+            continue;
+        } else {
+            char_literal_length(rest).unwrap_or(next.len_utf8())
+        };
+        kept.push_str(&rest[..length]);
+        rest = &rest[length..];
+    }
+    kept
+}
+
+/// The length of the block comment at the start of `text`. A block comment can have others in it.
+fn block_comment_length(text: &str) -> usize {
+    let mut depth = 0;
+    let mut at = 0;
+    while at < text.len() {
+        if text[at..].starts_with("/*") {
+            depth += 1;
+            at += 2;
+        } else if text[at..].starts_with("*/") {
+            depth -= 1;
+            at += 2;
+            if depth == 0 {
+                break;
+            }
+        } else {
+            at += text[at..].chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    at
+}
+
+/// The length of the string at the start of `text`, if there is one. A raw string cannot start inside a word.
+fn string_length(text: &str, after_word: bool) -> Option<usize> {
+    if text.starts_with('"') {
+        return Some(quoted_length(text, '"'));
+    }
+    if after_word {
+        return None;
+    }
+    let raw = text.strip_prefix(['b', 'c']).unwrap_or(text);
+    let raw = raw.strip_prefix('r')?;
+    let body = raw.trim_start_matches('#');
+    let hashes = &raw[..raw.len() - body.len()];
+    let body = body.strip_prefix('"')?;
+    let end = format!("\"{hashes}");
+    let start = text.len() - body.len();
+    Some(
+        body.find(&end)
+            .map_or(text.len(), |at| start + at + end.len()),
+    )
+}
+
+/// The length of the character at the start of `text`, such as `'"'`, if there is one. `'a` in `&'a str` is not one.
+fn char_literal_length(text: &str) -> Option<usize> {
+    let body = text.strip_prefix('\'')?;
+    let mut characters = body.chars();
+    let is_literal = characters.next()? == '\\' || characters.next() == Some('\'');
+    is_literal.then(|| quoted_length(text, '\''))
+}
+
+/// The length of the quoted text at the start of `text`, with both quotes. A backslash hides the character after it.
+fn quoted_length(text: &str, quote: char) -> usize {
+    let mut hidden = false;
+    for (at, c) in text.char_indices().skip(1) {
+        if hidden {
+            hidden = false;
+        } else if c == '\\' {
+            hidden = true;
+        } else if c == quote {
+            return at + c.len_utf8();
+        }
+    }
+    text.len()
+}
+
 /// The tags at the start of the names of web page tests, such as `check('HOST-03: installs a local file', …)`.
 fn web_tags(file: &str, source: &str) -> Vec<Tag> {
     let suite = suite(source);
     let mut tags = Vec::new();
+    let mut in_comment = false;
     for line in source.lines() {
+        in_comment |= line.trim_start().starts_with("/*");
+        if in_comment {
+            in_comment = !line.contains("*/");
+            continue;
+        }
         let shows_it_works = line.starts_with("check(");
         if !shows_it_works && !line.starts_with("knownBug(") {
             continue;
@@ -289,7 +397,7 @@ fn check(requirements_document: &str, plan: &str, tags: &[Tag]) -> Result<Covera
                     test.file
                 ));
             }
-            if row.on_target == NONE {
+            if row.on_target.is_empty() || row.on_target == NONE {
                 problems.push(format!("{id}: {PLAN_PATH} names nothing that shows it"));
             }
             not_checked.push((id.to_string(), row.on_target.to_string()));
@@ -490,6 +598,16 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_row_with_an_empty_on_target_cell() {
+        let rows = ROWS.replace("HT-01, HT-02 |", "|");
+        assert_problem(
+            check(REQUIREMENTS, &plan(&rows), &tags()),
+            "SYS-01",
+            "names nothing",
+        );
+    }
+
+    #[test]
     fn refuses_repeated_rows() {
         let rows = format!("{ROWS}| MON-02 | CT-MON | - |\n");
         assert_problem(
@@ -553,6 +671,67 @@ mod tests {
                 ("MON-04".into(), true)
             ]
         );
+    }
+
+    #[test]
+    fn marks_tests_that_are_ignored_or_fail_on_a_condition() {
+        for attribute in [
+            "#[cfg_attr(target_os = \"linux\", ignore)]",
+            "#[cfg_attr(target_os = \"linux\", ignore = \"slow\")]",
+            "#[cfg_attr(\n    target_os = \"linux\",\n    should_panic(expected = \"issue #1:\")\n)]",
+        ] {
+            let source = format!("#[test]\n{attribute}\n#[req(\"MON-01\")]\nfn a() {{}}\n");
+            assert_eq!(found(&source), [("MON-01".into(), false)], "{attribute}");
+        }
+        let other = "#[test]\n#[cfg_attr(unix, allow(dead_code))]\n#[req(\"MON-01\")]\nfn a() {}\n";
+        assert_eq!(found(other), [("MON-01".into(), true)]);
+    }
+
+    #[test]
+    fn leaves_out_tests_in_block_comments() {
+        let test = "#[test]\n#[req(\"MON-01\")]\nfn a() {}\n";
+        for source in [
+            format!("/*\n{test}*/\n"),
+            format!("/* one /* two */\n{test}*/\n"),
+            format!("fn b() {{}} /* text\n{test}*/\n"),
+        ] {
+            assert_eq!(found(&source), [], "{source}");
+        }
+    }
+
+    #[test]
+    fn a_comment_mark_in_text_does_not_start_a_comment() {
+        for text in [
+            "// tests/*.rs",
+            "/// tests/*.rs",
+            "const A: &str = \"/*\";",
+            "const A: &str = \"\\\"/*\";",
+            "const A: &str = r\"\\\"; const B: &str = \"/*\";",
+            "const A: &str = r#\"\"/*\"#;",
+            "const A: &[u8] = br#\"\"/*\"#;",
+            "const A: (char, &str) = ('\"', \"/*\");",
+            "const A: (char, &str) = ('\\'', \"/*\");",
+            "fn b<'a>(_: &'a str) { c(\"/*\") }",
+            "/* text */",
+        ] {
+            let source = format!("{text}\n#[test]\n#[req(\"MON-01\")]\nfn a() {{}}\n");
+            assert_eq!(found(&source), [("MON-01".into(), true)], "{text}");
+        }
+    }
+
+    #[test]
+    fn leaves_out_tests_in_strings() {
+        let source = "const A: &str = r#\"\n#[test]\n#[req(\"MON-01\")]\nfn a() {}\n\"#;\n";
+        assert_eq!(found(source), []);
+    }
+
+    #[test]
+    fn leaves_out_web_page_tests_in_block_comments() {
+        let source =
+            "/* a note */\n/*\ncheck('HOST-03: works', a);\n*/\ncheck('HOST-04: works', a);\n";
+        let tags = web_tags("web.test.js", source);
+        let ids: Vec<_> = tags.iter().map(|tag| tag.id.as_str()).collect();
+        assert_eq!(ids, ["HOST-04"]);
     }
 
     #[test]
