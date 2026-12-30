@@ -126,6 +126,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 |---|---|
 | Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-bootloader-core`, `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
 | Test the command-line tool | `cargo test -p firmware-loader-cli`, on Linux |
+| Test the whole application in a simulated coaster | `cargo test --profile sim -p smartcoaster-sim`, on Linux. The soak test takes about 5 minutes. To leave it out, add `-- --skip soak` |
 | Test the web page | `cargo xtask wasm --release` and `cargo build -p smartcoaster-bootloader-sim`. Then, in `web-interface-tests`, `npm ci`, `npx playwright-core install chromium-headless-shell` and `npm test` |
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |

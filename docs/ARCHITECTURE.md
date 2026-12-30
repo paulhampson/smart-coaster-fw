@@ -129,7 +129,8 @@ flowchart TD
     menu["simple-embedded-graphics-menu<br/>(separate repository)"]
     xtask["xtask<br/>build and flash commands"]
     tm["smartcoaster-test-macros<br/>requirement tags on tests"]
-    sim["smartcoaster-bootloader-sim<br/>simulated coaster in update mode, for tests"]
+    blsim["smartcoaster-bootloader-sim<br/>simulated coaster in update mode, for tests"]
+    appsim["smartcoaster-sim<br/>simulated coaster that runs the application, for tests"]
 
     app --> appcore
     appcore --> utils
@@ -138,7 +139,8 @@ flowchart TD
     bl --> utils
     blcore --> utils
     blcore --> msgs
-    sim --> blcore
+    blsim --> blcore
+    appsim --> appcore
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -158,6 +160,10 @@ stream and any flash. `smartcoaster-bootloader` gives it the USB connection, the
 `smartcoaster-bootloader-sim` gives it a flash in memory, and a serial port or pipe, so that the host tools can be tested
 without a coaster.
 
+`smartcoaster-sim` runs every task of the application on a computer, with a fake scale, clock chip, LED ring, display and
+flash. Tests control it through a serial port, with the commands in section 4 of the
+[verification plan](VERIFICATION_PLAN.md). It connects the tasks as `APP/main.rs` does, so keep the two in step.
+
 ### 3.2 Application modules
 
 The modules are in `smartcoaster-core`. The last column shows what the application crate adds.
@@ -171,6 +177,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
 | `storage` | Flash access, settings and the consumption log. | The flash device `NV_STORAGE`, and where the log is in flash |
+| `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | Nothing yet |
 
 The arrows show which modules use code from which others.
 
@@ -1050,7 +1057,8 @@ The application records its version, git commit and tag at build time with the `
   through every flash write and erase. It also compares every
   screen, including those of the bootloader, with a reference image, and runs whole firmware transfers between the
   bootloader's download loop and the host session. The command-line tool, and the web page in a browser, are run against
-  a simulated coaster in update mode. The application and bootloader crates have no automated tests of their own yet.
+  a simulated coaster in update mode. The whole application is run in another simulated coaster, for days of simulated
+  use. The application and bootloader crates have no automated tests of their own yet.
   [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 
 ## 11. How to extend the firmware

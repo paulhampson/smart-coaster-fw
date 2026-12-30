@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Not yet approved* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | No status changes. SYS-09 and SYS-10 stay Planned, because the test image for a real coaster is not built yet |
 | **Related** | Verification plan, sections 3.5 and 4, tests SIM-DAY, SIM-SET, SIM-CAL, SIM-ERR and SIM-SOAK. Builds on [DR-0004](DR-0004-usb-test-interface.md), [DR-0010](DR-0010-display-recorder-and-golden-images.md), [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) and [DR-0014](DR-0014-weighing-storage-led-input-clock-component-tests.md). Issues [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7), [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8), [#11](https://github.com/paulhampson/smart-coaster-fw/issues/11), [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12), [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14) and [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54). New open item OI-0013 |
 
