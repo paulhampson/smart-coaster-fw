@@ -83,7 +83,7 @@ impl UiDrawer for HeapStatusScreen {
         let mut count_string = String::<40>::new();
 
         count_string.clear();
-        write!(&mut count_string, "Heap Used: {} bytes", self.heap_used).unwrap();
+        write!(&mut count_string, "Used: {} bytes", self.heap_used).unwrap();
         Text::with_baseline(
             count_string.as_str(),
             Point::new(0, 0),
@@ -93,7 +93,7 @@ impl UiDrawer for HeapStatusScreen {
         .draw(display)?;
 
         count_string.clear();
-        write!(&mut count_string, "Heap Free: {} bytes", self.heap_free).unwrap();
+        write!(&mut count_string, "Free: {} bytes", self.heap_free).unwrap();
         Text::with_baseline(
             count_string.as_str(),
             Point::new(0, 16),
