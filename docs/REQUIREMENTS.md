@@ -32,7 +32,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| MON-01 | After power-up the device shall wait for a weight change of more than 10 g before showing monitoring data. | Implemented | `APP/drink_monitor/drink_monitoring.rs` |
+| MON-01 | After power-up the device shall wait for a weight change of more than 10 g before showing monitoring data. | Implemented | `CORE/drink_monitor/drink_monitoring.rs` |
 | MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
 | MON-03 | When a vessel is placed, the device shall count the weight lost since the last placement as consumption, at 1 g = 1 ml. | Implemented | `drink_monitoring.rs` |
 | MON-04 | A weight gain between placements shall be treated as a refill and not change consumption. | Implemented | `drink_monitoring.rs` |
@@ -87,7 +87,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Implemented | `APP/hmi/inputs.rs` |
+| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Implemented | `CORE/hmi/inputs.rs` |
 | SET-02 | Pressing the button on the monitoring screen shall open the settings menu. | Implemented | `monitoring/mod.rs` |
 | SET-03 | The settings menu shall group options under Drink Monitoring, Device & System, and About. | Implemented | `settings_menu/mod.rs` |
 | SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Partial | In Device & System, two clicks are needed before scrolling starts (TN), and scrolling up can stop on a section heading. See [menu library #1](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/1) and [#3](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/3). |
@@ -123,7 +123,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| TIM-01 | The device shall keep the date and time in a DS3231 real-time clock. | Implemented | `APP/rtc` |
+| TIM-01 | The device shall keep the date and time in a DS3231 real-time clock. | Implemented | `CORE/rtc` |
 | TIM-02 | The user shall be able to set the date and time. | Implemented | `settings_screens/set_date_time.rs` |
 | TIM-03 | The user shall be able to set a time zone. | Planned | TN: Timezones, Sys config |
 | TIM-04 | The device shall adjust for daylight saving time. | Planned | TN: Timezones |
@@ -135,7 +135,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| NVM-01 | User settings shall survive a power cycle. | Implemented | `APP/storage/settings` |
+| NVM-01 | User settings shall survive a power cycle. | Implemented | `CORE/storage/settings` |
 | NVM-02 | Settings and history shall survive a firmware update. | Implemented | `memory_common.x`: kept in flash outside the firmware partitions |
 | NVM-03 | The device shall log consumption, targets and totals with a timestamp at least every 60 s and on every drink. | Implemented | `drink_monitoring.rs` |
 | NVM-04 | When the log is full, the oldest entries shall be overwritten. | Implemented | `historical/log_config.rs`. Capacity is 32 KB, estimated at 10-11 hours at one entry a minute. |

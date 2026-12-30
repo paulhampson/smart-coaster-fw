@@ -145,23 +145,23 @@ flowchart TD
 `smartcoaster-messages` is used at both ends of the USB link, so the device and host cannot disagree about the
 message format if they are built from the same version.
 
-`smartcoaster-core` holds the application code that does not name a hardware type. It builds for the coaster and for a
-computer, so that it can be tested in CI. `smartcoaster-application` holds `main.rs`, the pin assignments, the drivers,
-and the code that still depends on them.
+`smartcoaster-core` holds all the application logic. It names no RP2040 type, and reaches the hardware through traits. It
+builds for the coaster and for a computer, so that it can be tested in CI. `smartcoaster-application` holds `main.rs`,
+the pin assignments, the flash layout, and the few lines that connect each RP2040 driver to its trait.
 
 ### 3.2 Application modules
 
-Most modules are split between the two crates, under the same module names.
+The modules are in `smartcoaster-core`. The last column shows what the application crate adds.
 
-| Module | Responsibility | Still in `APP` |
+| Module | Responsibility | In `APP` |
 |---|---|---|
 | `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. | - |
-| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. | `DrinkMonitoring` |
-| `hmi` | Encoder and button input, the display manager and all screens. | Input drivers, `DisplayManager`, and the number, time and date entry screens |
-| `led` | Draws LED animations and sends them to the LED ring. | `LedController` |
+| `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. | - |
+| `hmi` | Encoder and button input, the display manager and all screens. | - |
+| `led` | Draws LED animations and sends them to the LED ring. | `Ws2812Output`, which sends colours to the LED ring |
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
-| `rtc` | Reads and sets the clock and shares the time. | `RtcControl` |
-| `storage` | Flash access, settings and the consumption log. | The flash device, and the settings and log stores that use it |
+| `rtc` | Reads and sets the clock and shares the time. | - |
+| `storage` | Flash access, settings and the consumption log. | The flash device `NV_STORAGE`, and where the log is in flash |
 
 The arrows show which modules use code from which others.
 
@@ -216,6 +216,15 @@ classDiagram
         get_setting(id)
         save_setting(id, value)
     }
+    class LedOutput {
+        <<trait>>
+        write(colours)
+    }
+    class DateTimeAccess {
+        <<trait>>
+        datetime()
+        set_datetime(value)
+    }
     class LedControl {
         <<trait>>
         set_mode(mode)
@@ -251,11 +260,19 @@ classDiagram
     LedControl <|.. LedController
     LedManager --> LedControl
     LedController --> SettingsAccessor
+    LedController --> LedOutput
+    LedOutput <|.. Ws2812Output
+    RtcControl --> DateTimeAccess
+    DateTimeAccess <|.. Ds323x
+    FlashSettingsAccessor --> StorageManager
     StorageManager <|.. StorageManagerSequentialStorage
     UiInputHandler <|.. Screen
     UiDrawer <|.. Screen
     DisplayManager *-- Screen : one of each
 ```
+
+`DateTimeAccess` comes from the `ds323x` crate. The button and encoder code takes any pin with the `embedded-hal` traits
+`InputPin` and `Wait`, and `StorageManagerSequentialStorage` takes any flash device with the `NorFlash` trait.
 
 `Screen` stands for the ten screen types, such as `MonitoringScreen` and `SettingMenu`; it is not a type in the
 code. `WeighingSystem` has two implementations: the real scale, and a proxy that sends the same calls over
@@ -1008,7 +1025,7 @@ The application records its version, git commit and tag at build time with the `
 
 1. Add an entry to `SettingsAccessorId` in `CORE/storage/settings/mod.rs`. For a number, add its limits to
    `get_numeric_properties`.
-2. Add an entry with the **next free key** to `StoredSettings` in `APP/storage/settings/settings_store.rs`, and to its
+2. Add an entry with the **next free key** to `StoredSettings` in `CORE/storage/settings/settings_store.rs`, and to its
    `value()` function.
 3. Map one to the other in `get_setting` and `save_setting` in `accessor.rs`, next to it.
 4. Add it to the menu in `CORE/hmi/screens/settings_menu/mod.rs`. The UI limits the choices and turns them into stored

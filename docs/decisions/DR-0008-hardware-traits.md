@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | None changed. Tests cover parts of the requirements listed under *Verification* |
 | **Related** | Verification plan, change T2. Follows [DR-0006](DR-0006-smartcoaster-core-crate.md) |
 
