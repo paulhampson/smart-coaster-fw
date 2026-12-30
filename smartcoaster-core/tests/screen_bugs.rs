@@ -12,8 +12,8 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Open bugs that show on a screen. Each test checks the correct behaviour, and is marked as an expected failure with the
-//! number of its issue. When a bug is fixed, remove the mark, and run `cargo xtask update-golden`.
+//! Bugs that show on a screen. Each test checks the correct behaviour. While the bug is open, the test is marked as an
+//! expected failure with the number of its issue. When it is fixed, remove the mark, and run `cargo xtask update-golden`.
 
 mod common;
 
@@ -150,12 +150,15 @@ fn the_display_stays_on_for_the_timeout_in_the_menu() {
 
 #[test]
 #[req("SYS-03")]
-#[should_panic(expected = "issue #19:")]
 fn heap_status_fits_the_display() {
-    let (used, free) = (1532, 14852);
-    let data = vec![ApplicationData::HeapStatus { used, free }];
-    let outside = pixels_outside(HeapStatusScreen::new(), data);
-    assert_eq!(outside, 0, "issue #19: pixels outside the display");
+    for (used, free) in [(1532, 14852), (14852, 1532)] {
+        let data = vec![ApplicationData::HeapStatus { used, free }];
+        let outside = pixels_outside(HeapStatusScreen::new(), data);
+        assert_eq!(
+            outside, 0,
+            "pixels outside the display with {used} used and {free} free"
+        );
+    }
 }
 
 fn centred_message(lines: &str) -> Vec<u8> {

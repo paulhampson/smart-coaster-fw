@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Waiting for approval* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SYS-03. Its status does not change |
 | **Related** | Issue [#19](https://github.com/paulhampson/smart-coaster-fw/issues/19). Verification plan, test UI-SET and section 8.3. Follows [DR-0010](DR-0010-display-recorder-and-golden-images.md) |
 
