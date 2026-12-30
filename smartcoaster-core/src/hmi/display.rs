@@ -284,6 +284,13 @@ where
             self.setup_system_date_time_setting().await;
         }
 
+        // The other screens that lead to the settings were opened from there, so the menu stays where it was
+        if self.display_state == ApplicationState::Monitoring
+            && display_state == ApplicationState::Settings
+        {
+            self.settings_screen.reset();
+        }
+
         self.display_state = display_state;
         let dt = self.rtc_accessor.get_date_time();
         self.route_ui_input(UiInput::DateTimeUpdate(dt)).await;

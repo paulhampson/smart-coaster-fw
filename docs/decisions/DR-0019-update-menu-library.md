@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | *Not yet* |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-04 and SET-05 become Implemented. The note on SYS-07 changes, and it stays Planned |
 | **Related** | Fixes [#37](https://github.com/paulhampson/smart-coaster-fw/issues/37). Menu library [#1](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/1), [#3](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/3), [#4](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/4) and [#5](https://github.com/paulhampson/simple-embedded-graphics-menu/issues/5). Follows [DR-0010](DR-0010-display-recorder-and-golden-images.md) and [DR-0015](DR-0015-simulated-coaster-and-system-tests.md) |
 

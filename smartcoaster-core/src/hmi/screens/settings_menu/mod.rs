@@ -74,6 +74,11 @@ where
         }
     }
 
+    /// Goes back to the first item of the Settings page. The options keep their values.
+    pub fn reset(&mut self) {
+        self.menu.reset();
+    }
+
     async fn build_consumption_monitoring_menu(
         menu: &mut Menu<'_, BinaryColor, SettingMenuIdentifier>,
         settings: &SA,

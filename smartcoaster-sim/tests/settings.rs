@@ -227,6 +227,24 @@ fn monitoring_screen() {
     assert_eq!(coaster.value("status", "layout"), chosen);
 }
 
+#[test]
+#[req("SET-05")]
+fn the_settings_open_at_the_first_item() {
+    let mut coaster = calibrated_coaster("set-open");
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    coaster.advance(0.5);
+    let first_item = coaster.screen();
+    // To Exit
+    coaster.turn(3);
+    coaster.click();
+    assert_eq!(coaster.state(), "Monitoring");
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    coaster.advance(0.5);
+    assert!(coaster.screen() == first_item, "not at the first item");
+}
+
 /// Changes the target type this many times in one visit to the settings, then turns the encoder for a while.
 fn turn_after_target_type_changes(test: &str, changes: usize) {
     let mut coaster = calibrated_coaster(test);

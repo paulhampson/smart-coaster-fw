@@ -623,7 +623,7 @@ the pull request that builds it.
 | SET-02 | CT-APP | HT-09, RT-02 |
 | SET-03 | UI-MENU | HT-09 |
 | SET-04 | UI-MENU, SIM-SET | HT-09 |
-| SET-05 | UI-MENU | HT-09 |
+| SET-05 | UI-MENU, SIM-SET | HT-09 |
 | SET-06 | UT-SET, SIM-SET | HT-10 |
 | SET-07 | UT-SET, SIM-SET | HT-10, HT-14 |
 | SET-08 | UT-SET, CT-LED | HT-10 |
