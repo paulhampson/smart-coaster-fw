@@ -45,12 +45,28 @@ after(async () => {
     server?.close();
 });
 
-async function openPage(t, options) {
+/** `beforeScript` is called with the page while its script is still held back, as on a slow connection. */
+async function openPage(t, {beforeScript, ...options} = {}) {
     const page = await browser.newPage();
     t.after(() => page.close());
     page.setDefaultTimeout(TIME_LIMIT_MS);
     const flashAfterRestart = await connectCoaster(t, page, options);
-    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    if (beforeScript) {
+        let release;
+        const held = new Promise((resolve) => {
+            release = resolve;
+        });
+        await page.route('**/pkg/*.js', async (route) => {
+            await held;
+            await route.continue();
+        });
+        await page.goto(url, {waitUntil: 'commit'});
+        await beforeScript(page);
+        release();
+    } else {
+        await page.goto(url);
+    }
     await page.locator('#log', {hasText: 'Firmware Loader Ready'}).waitFor();
     return {page, flashAfterRestart};
 }
@@ -126,6 +142,47 @@ check('HOST-03: shows debug messages when asked', async (t) => {
     await box.uncheck();
     assert.equal(await debugLines.count(), 0, 'still shown');
     assert.match(await page.locator('#log').innerText(), /Please wait for device/);
+});
+
+check('HOST-03: shows debug messages if asked before the page has loaded', async (t) => {
+    const {page} = await openPage(t, {beforeScript: (page) => page.getByLabel('Show debug messages').check()});
+    await chooseFile(page, image(700));
+    await connect(page);
+    await waitForLog(page, 'Device disconnected');
+
+    assert.ok(await page.getByLabel('Show debug messages').isChecked());
+    assert.notEqual(await page.locator('#log .debug:visible').count(), 0, 'ticked, but debug messages are hidden');
+});
+
+check('HOST-03: hidden debug messages do not scroll the log', async (t) => {
+    const {page} = await openPage(t);
+    // Enough lines that the log can scroll. The last file is 125 chunks
+    for (let i = 0; i < 30; i++) {
+        await chooseFile(page, image(32_000));
+    }
+    await page.locator('#log > :nth-child(32)').waitFor();
+    await connect(page);
+
+    const {scrollable, position, ended} = await page.evaluate(async () => {
+        const log = document.getElementById('log');
+        const frame = () => new Promise(requestAnimationFrame);
+        const chunk = async (number) => {
+            while (!log.textContent.includes(`Progress: ${number}/125`)) {
+                await frame();
+            }
+        };
+        // By now, the last line that the user can see has been added and scrolled to
+        await chunk(5);
+        await frame();
+        await frame();
+        const scrollable = log.scrollHeight > log.clientHeight;
+        log.scrollTop = 0;
+        await chunk(60);
+        await frame();
+        return {scrollable, position: log.scrollTop, ended: log.textContent.includes('Session ended')};
+    });
+    assert.ok(scrollable && !ended, 'the test did not look at the right time');
+    assert.equal(position, 0, 'the log moved, although no line was added that the user can see');
 });
 
 /** Sends 3000 bytes, which is 12 chunks. Gives each count that the page showed, as [sent, total]. */

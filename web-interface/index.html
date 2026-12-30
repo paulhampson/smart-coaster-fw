@@ -151,6 +151,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     const READ_TIMEOUT = 5000;
 
     const logDiv = document.getElementById('log');
+    const showDebug = document.getElementById('show-debug');
 
     // At most once for each time the screen is drawn. Scrolling for every line makes a long log slow
     let scrollPending = false;
@@ -170,14 +171,20 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         line.className = level;
         line.textContent = `[${timestamp}] ${msg}`;
         logDiv.append(line);
-        scrollLogToEnd();
+        // A hidden line must not move the log while the user reads earlier ones
+        if (level !== 'debug' || showDebug.checked) {
+            scrollLogToEnd();
+        }
     };
 
     // Debug messages are always in the log, but hidden until the box is ticked
-    document.getElementById('show-debug').addEventListener('change', (e) => {
-        logDiv.classList.toggle('show-debug', e.target.checked);
+    const applyShowDebug = () => {
+        logDiv.classList.toggle('show-debug', showDebug.checked);
         scrollLogToEnd();
-    });
+    };
+    showDebug.addEventListener('change', applyShowDebug);
+    // The box may have been ticked before this script ran
+    applyShowDebug();
 
     const setStatus = (msg) => {
         document.getElementById('status').textContent = `Status: ${msg}`;
