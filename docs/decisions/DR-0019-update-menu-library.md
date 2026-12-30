@@ -36,6 +36,17 @@ Update the library to `dc0448f`, and call `Menu::reset` when the settings are op
 | End of a long page | The last items move up and leave empty rows | The page stays full, and the highlight moves down |
 | Return from a screen such as *Target* | Highlight stays on *Target* | The same |
 
+**How it will look.** These are real screens. "Today" is from the reference images, and "Proposed" was drawn by a trial of
+the change. The first picture shows where the highlight is on opening the settings, and after *Back*:
+
+![Today and proposed: opening the settings, and Back](images/DR-0019-open-and-back.png)
+
+The second shows every screen that is drawn differently. Each label names the page and its highlighted item:
+
+![Today and proposed: the end of each page](images/DR-0019-page-ends.png)
+
+The headings, text, fonts and order of the items do not change.
+
 **When to reset.** The display manager resets the menu when the state changes from Monitoring to Settings. A return from
 any other screen does not reset it.
 
