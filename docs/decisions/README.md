@@ -20,6 +20,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0009](DR-0009-drink-calculations.md) | Split drink calculations from message handling, and complete the unit tests | Approved |
 | [DR-0010](DR-0010-display-recorder-and-golden-images.md) | Record what the display is sent, and compare every screen with a reference image | Approved |
 | [DR-0011](DR-0011-testable-download-loop.md) | Move the download loop to its own crate and test whole firmware transfers | Approved |
+| [DR-0013](DR-0013-host-tool-tests.md) | Test the command-line tool and web page against a simulated coaster | Approved |
 
 ## Status
 

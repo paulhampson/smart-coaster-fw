@@ -38,22 +38,13 @@ fn main() -> IoResult<()> {
     let ports =
         serialport::available_ports().map_err(|e| IoError::new(ErrorKind::Other, e.to_string()))?;
 
-    if ports.is_empty() {
-        log::error!("No serial ports found!");
-        return Ok(());
-    }
+    let ports: Vec<String> = ports.into_iter().map(|port| port.port_name).collect();
 
     for port in &ports {
-        println!("  - {}", port.port_name);
+        println!("  - {port}");
     }
 
-    // Use the first available port or get from the environment
-    let port_name = args
-        .iter()
-        .position(|arg| arg == "--port")
-        .and_then(|i| args.get(i + 1))
-        .cloned()
-        .unwrap_or_else(|| ports[0].port_name.clone());
+    let port_name = util::choose_port(&args, &ports).inspect_err(|e| log::error!("{e}"))?;
 
     log::debug!("Connecting to: {}", port_name);
 

@@ -1,0 +1,168 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// WEB: the built web page in a real browser, connected to a simulated coaster.
+//
+// SITE_DIR is the folder of the built page, and SITE_VERSION the version it should show. Without them, the tests use
+// ../web-interface, which has a placeholder for its version. Requirement IDs are in the test names.
+
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {after, before, test} from 'node:test';
+import {chromium} from 'playwright-core';
+import {OLD_FIRMWARE, connectCoaster} from './coaster.js';
+import {serveSite} from './site.js';
+
+const SITE_DIR = path.resolve(process.env.SITE_DIR || path.join(import.meta.dirname, '../web-interface'));
+const SITE_VERSION = process.env.SITE_VERSION || 'BUILD_VERSION';
+const TIME_LIMIT_MS = 15_000;
+
+/** An image in which neighbouring chunks differ. */
+const image = (length) => Buffer.from(Array.from({length}, (_, i) => i % 251));
+const RELEASE = {version: 'v9.8.7', image: image(3000)};
+
+let server;
+let browser;
+
+before(async () => {
+    server = await serveSite(SITE_DIR, RELEASE);
+    browser = await chromium.launch();
+});
+
+after(async () => {
+    await browser?.close();
+    server?.close();
+});
+
+async function openPage(t, options) {
+    const page = await browser.newPage();
+    t.after(() => page.close());
+    page.setDefaultTimeout(TIME_LIMIT_MS);
+    const flashAfterRestart = await connectCoaster(t, page, options);
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.locator('#log', {hasText: 'Firmware Loader Ready'}).waitFor();
+    return {page, flashAfterRestart};
+}
+
+const chooseFile = (page, buffer) =>
+    page.setInputFiles('#firmware-file', {name: 'firmware.bin', mimeType: 'application/octet-stream', buffer});
+
+const connect = (page) => page.click('#connect-btn');
+
+const waitForLog = (page, text) => page.locator('#log', {hasText: text}).waitFor();
+
+const assertStarts = (flash, firmware) =>
+    assert.ok(flash.subarray(0, firmware.length).equals(firmware), 'the wrong firmware starts');
+
+/** A test for a known bug (verification plan, section 8.3). Fails if `check` passes, or fails for another reason. */
+const knownBug = (issue, name, check) =>
+    test(`${name} (expected failure, issue #${issue})`, {timeout: 2 * TIME_LIMIT_MS}, (t) =>
+        assert.rejects(check(t), new RegExp(`issue #${issue}:`)));
+
+const check = (name, run) => test(name, {timeout: 2 * TIME_LIMIT_MS}, run);
+
+check('HOST-03: installs the latest release', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t);
+    await page.click('#download-latest-btn');
+    await waitForLog(page, `Downloaded ${RELEASE.version}`);
+    await connect(page);
+
+    await waitForLog(page, 'Firmware transfer completed');
+    assertStarts(await flashAfterRestart(), RELEASE.image);
+});
+
+check('HOST-03: installs a local file', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t);
+    await chooseFile(page, image(700));
+    await connect(page);
+
+    await waitForLog(page, 'Firmware transfer completed');
+    assertStarts(await flashAfterRestart(), image(700));
+});
+
+/** Sends 3000 bytes, which is 12 chunks. Gives each count that the page showed, as [sent, total]. */
+async function shownProgress(t) {
+    const {page} = await openPage(t);
+    await chooseFile(page, image(3000));
+    await page.evaluate(() => {
+        window.shown = [];
+        const text = document.getElementById('progress-text');
+        new MutationObserver(() => window.shown.push(text.textContent)).observe(text, {childList: true});
+    });
+    await connect(page);
+    await waitForLog(page, 'Firmware transfer completed');
+    const shown = (await page.evaluate(() => window.shown)).map((text) => text.match(/(\d+)\/(\d+) chunks/));
+    return shown.filter(Boolean).map(([, sent, total]) => [Number(sent), Number(total)]);
+}
+
+check('HOST-03: shows progress', async (t) => {
+    const shown = await shownProgress(t);
+    assert.ok(shown.length > 2, `shown: ${shown}`);
+    assert.ok(shown.every(([sent, total], i) => total === 12 && (i === 0 || sent > shown[i - 1][0])), `shown: ${shown}`);
+});
+
+knownBug(51, 'HOST-03: progress reaches the total', async (t) => {
+    assert.deepEqual((await shownProgress(t)).at(-1), [12, 12], 'issue #51: progress stops too early');
+});
+
+knownBug(10, 'HOST-04: reports a rejected image', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t, {rejectsImage: true});
+    await chooseFile(page, image(700));
+    await connect(page);
+    assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
+
+    // The page either reports an error or says that all is well
+    await page.locator('#log .error').or(page.getByText('Firmware transfer completed')).first().waitFor();
+    assert.equal(
+        await page.getByText('Firmware transfer completed').count(), 0,
+        'issue #10: a rejected image is reported as a success');
+});
+
+check('HOST-04: reports a coaster that is unplugged', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t, {unpluggedAtMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+
+    await page.getByText('Status: Upload Failed').waitFor();
+    await waitForLog(page, 'Upload failed: The device has been lost.');
+    assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
+});
+
+knownBug(52, 'HOST-03: can connect again after the coaster is unplugged', async (t) => {
+    const {page} = await openPage(t, {unpluggedAtMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.getByText('Status: Upload Failed').waitFor();
+
+    const connectAgain = page.locator('#connect-btn:enabled');
+    if (await connectAgain.count() === 0) {
+        await page.click('#disconnect-btn');
+        await connectAgain.or(page.getByText('Disconnection error')).first().waitFor();
+    }
+    assert.equal(await connectAgain.count(), 1, 'issue #52: the page does not let the user connect again');
+
+    await connect(page);
+    await page.waitForFunction(() =>
+        window.fakePort.timesOpened === 2 || document.getElementById('log').textContent.includes('Connection error'));
+    assert.equal(
+        await page.evaluate(() => window.fakePort.timesOpened), 2,
+        'issue #52: the port does not open again');
+});
+
+check('HOST-05: shows its own version and the latest firmware version', async (t) => {
+    const {page} = await openPage(t);
+    const footer = await page.locator('footer').innerText();
+    assert.ok(footer.startsWith(`SmartCoaster Web Interface ${SITE_VERSION} |`), footer);
+    assert.equal(await page.locator('#latest-version').innerText(), `Latest: ${RELEASE.version}`);
+});

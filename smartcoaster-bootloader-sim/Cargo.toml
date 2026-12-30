@@ -1,0 +1,13 @@
+[package]
+name = "smartcoaster-bootloader-sim"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A coaster in update mode, simulated on a computer for tests"
+
+[dependencies]
+embassy-boot = "0.6.1"
+embedded-io-async = "0.6.1"
+embedded-storage = "0.3.1"
+smartcoaster-bootloader-core = { path = "../smartcoaster-bootloader-core" }
+smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }

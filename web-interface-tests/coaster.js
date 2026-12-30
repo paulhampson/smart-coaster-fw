@@ -1,0 +1,77 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+// Joins the fake serial port in a page to a simulated coaster, which is a separate program.
+
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SIMULATOR = path.join(here, '../target/debug/smartcoaster-bootloader-sim');
+
+export const OLD_FIRMWARE = Buffer.from('old firmware');
+
+/**
+ * Connects a coaster in update mode to `page`, which must not have been opened yet.
+ *
+ * `rejectsImage` makes the coaster find a wrong hash. `unpluggedAtMessage` is the number of the message from the page
+ * that never arrives, because the coaster is unplugged.
+ *
+ * Returns a function that waits for the transfer to end, turns the coaster off and on, and gives what is in the
+ * application's flash.
+ */
+export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAtMessage = Infinity} = {}) {
+    const folder = await mkdtemp(path.join(tmpdir(), 'coaster-'));
+    const running = path.join(folder, 'running.bin');
+    const result = path.join(folder, 'result.bin');
+    await writeFile(running, OLD_FIRMWARE);
+
+    const options = rejectsImage ? ['--wrong-hash'] : [];
+    const coaster = spawn(SIMULATOR, [...options, running, result], {stdio: ['pipe', 'pipe', 'inherit']});
+    // Rejects if the program cannot be started
+    const exited = once(coaster, 'exit');
+    exited.catch(() => {});
+    t.after(async () => {
+        coaster.kill();
+        await rm(folder, {recursive: true});
+    });
+
+    let messages = 0;
+    await page.exposeFunction('sendToCoaster', async (bytes) => {
+        messages += 1;
+        if (messages < unpluggedAtMessage) {
+            coaster.stdin.write(Buffer.from(bytes));
+        } else if (messages === unpluggedAtMessage) {
+            coaster.stdin.end();
+            await page.evaluate(() => window.fakePort.unplug());
+        }
+    });
+    coaster.stdout.on('data', (bytes) => {
+        // Fails only if the page has closed, and then the test has ended
+        page.evaluate((bytes) => window.fakePort.receive(bytes), [...bytes]).catch(() => {});
+    });
+    await page.addInitScript({path: path.join(here, 'fake-serial.js')});
+
+    return async () => {
+        const [code] = await exited;
+        if (code !== 0) {
+            throw new Error(`The simulated coaster stopped with code ${code}`);
+        }
+        return readFile(result);
+    };
+}

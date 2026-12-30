@@ -1099,7 +1099,9 @@ dependencies = [
  "indicatif",
  "log",
  "serialport",
+ "smartcoaster-bootloader-sim",
  "smartcoaster-host-core",
+ "smartcoaster-test-macros",
 ]
 
 [[package]]
@@ -2533,10 +2535,22 @@ dependencies = [
  "log",
  "minicbor",
  "proptest",
+ "smartcoaster-bootloader-sim",
  "smartcoaster-host-core",
  "smartcoaster-messages",
  "smartcoaster-shared-utils",
  "smartcoaster-test-macros",
+]
+
+[[package]]
+name = "smartcoaster-bootloader-sim"
+version = "0.1.0"
+dependencies = [
+ "embassy-boot",
+ "embedded-io-async",
+ "embedded-storage",
+ "smartcoaster-bootloader-core",
+ "smartcoaster-messages",
 ]
 
 [[package]]

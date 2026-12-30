@@ -50,6 +50,16 @@ pub(crate) fn extract_firmware_file_path(args: &[String]) -> IoResult<String> {
         .ok_or_else(|| IoError::new(ErrorKind::InvalidInput, "No firmware file path provided"))
 }
 
+/// The port given with `--port`, even if the computer does not list it, or else the first one listed.
+pub(crate) fn choose_port(args: &[String], listed: &[String]) -> IoResult<String> {
+    args.iter()
+        .position(|arg| arg == "--port")
+        .and_then(|i| args.get(i + 1))
+        .or(listed.first())
+        .cloned()
+        .ok_or_else(|| IoError::new(ErrorKind::NotFound, "No serial ports found!"))
+}
+
 pub(crate) fn read_binary_file(path: &str) -> IoResult<Vec<u8>> {
     fs::read(path).map_err(|e| {
         IoError::new(
@@ -57,4 +67,39 @@ pub(crate) fn read_binary_file(path: &str) -> IoResult<Vec<u8>> {
             format!("Failed to read firmware file: {}", e),
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_port;
+    use smartcoaster_test_macros::req;
+    use std::io::ErrorKind;
+
+    fn args(args: &[&str]) -> Vec<String> {
+        args.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    #[req("HOST-02")]
+    fn uses_the_given_port_whether_or_not_it_is_listed() {
+        let given = args(&["tool", "--port", "B", "file"]);
+        for listed in [&[][..], &["A"], &["A", "B"]] {
+            assert_eq!(choose_port(&given, &args(listed)).unwrap(), "B");
+        }
+    }
+
+    #[test]
+    #[req("HOST-02")]
+    fn uses_the_first_listed_port_if_none_is_given() {
+        let port = choose_port(&args(&["tool", "file"]), &args(&["A", "B"]));
+        assert_eq!(port.unwrap(), "A");
+    }
+
+    #[test]
+    #[req("HOST-02")]
+    fn needs_a_port() {
+        let error = choose_port(&args(&["tool", "file"]), &[]).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "No serial ports found!");
+    }
 }

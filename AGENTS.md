@@ -125,6 +125,8 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Task | Command |
 |---|---|
 | Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-bootloader-core`, `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
+| Test the command-line tool | `cargo test -p firmware-loader-cli`, on Linux |
+| Test the web page | `cargo xtask wasm --release` and `cargo build -p smartcoaster-bootloader-sim`. Then, in `web-interface-tests`, `npm ci`, `npx playwright-core install chromium-headless-shell` and `npm test` |
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |
 | Build the web page module | `cargo xtask wasm --release` |
@@ -140,6 +142,8 @@ Dependencies already in use when this rule was added have not been reviewed.
   - `arm-none-eabi-objcopy` must be installed. It makes the `.bin` files.
   - A first build is slow, 7 minutes in one case, mostly because of the icon crate. Run it in the background and wait
     for it. Do not assume it has failed.
+- **Web page module:** `wasm-pack` uses the `wasm-opt` on the `PATH`, if there is one. Version 108, which Ubuntu 24.04
+  installs, makes a module that fails to start with `failed to grow table`. Use a newer one.
 - **Formatting:** all code matches `rustfmt`, and CI checks it. Run `cargo fmt --all` before you commit.
 - **Lint:** CI fails on any `clippy` warning. The `[lints.clippy]` list in a crate's `Cargo.toml` allows findings that were
   there when the check was added. Do not add to it. Remove a lint once its findings are fixed.

@@ -1,5 +1,5 @@
 [workspace]
-members = ["firmware-loader-cli", "smartcoaster-application", "smartcoaster-bootloader", "smartcoaster-bootloader-core", "smartcoaster-core", "smartcoaster-host-core", "smartcoaster-messages", "smartcoaster-shared-utils", "smartcoaster-test-macros", "xtask"]
+members = ["firmware-loader-cli", "smartcoaster-application", "smartcoaster-bootloader", "smartcoaster-bootloader-core", "smartcoaster-bootloader-sim", "smartcoaster-core", "smartcoaster-host-core", "smartcoaster-messages", "smartcoaster-shared-utils", "smartcoaster-test-macros", "xtask"]
 resolver = "2"
 
 [profile.release]
