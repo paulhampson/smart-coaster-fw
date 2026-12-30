@@ -117,6 +117,7 @@ flowchart TD
     end
     subgraph shared["Shared: runs on both"]
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
+        blcore["smartcoaster-bootloader-core<br/>firmware download loop"]
         msgs["smartcoaster-messages<br/>update protocol"]
         utils["smartcoaster-shared-utils<br/>message and bootloader screens"]
     end
@@ -132,8 +133,10 @@ flowchart TD
     app --> appcore
     appcore --> utils
     appcore --> menu
+    bl --> blcore
     bl --> utils
-    bl --> msgs
+    blcore --> utils
+    blcore --> msgs
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -147,6 +150,9 @@ message format if they are built from the same version.
 `smartcoaster-core` holds all the application logic. It names no RP2040 type, and reaches the hardware through traits. It
 builds for the coaster and for a computer, so that it can be tested in CI. `smartcoaster-application` holds `main.rs`,
 the pin assignments, the flash layout, and the few lines that connect each RP2040 driver to its trait.
+
+`smartcoaster-bootloader-core` holds the loop that receives new firmware, for the same reason. It works with any byte
+stream and any flash. `smartcoaster-bootloader` gives it the USB connection, the flash partitions and the display.
 
 ### 3.2 Application modules
 
@@ -981,7 +987,7 @@ flowchart TD
 
     subgraph builds["CI jobs, run every time"]
         st["static<br/>format, lint, dependencies"]
-        ut["unit and component<br/>unit tests, screen images"]
+        ut["unit and component<br/>unit tests, screen images,<br/>firmware transfers"]
         fw["build<br/>bootloader, application, size check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
@@ -1016,9 +1022,9 @@ The application records its version, git commit and tag at build time with the `
   module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-  It also compares every screen, including those of the bootloader, with a reference image. The application and
-  bootloader crates have no automated tests yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md)
-  describes the full plan.
+  It also compares every screen, including those of the bootloader, with a reference image, and runs whole firmware
+  transfers between the bootloader's download loop and the host session. The application and bootloader crates have no
+  automated tests of their own yet. [VERIFICATION_PLAN.md](VERIFICATION_PLAN.md) describes the full plan.
 
 ## 11. How to extend the firmware
 
@@ -1056,6 +1062,7 @@ The application records its version, git commit and tag at build time with the `
 ### Change the update protocol
 
 1. Change the types in `smartcoaster-messages`. Add new variants and fields with new numbers.
-2. Update both `BL/usb/firmware_downloader.rs` and `smartcoaster-host-core`.
+2. Update both `firmware_download.rs` in `smartcoaster-bootloader-core` and `smartcoaster-host-core`, and the transfer
+   tests that join them.
 3. Remember that coasters keep their old bootloader. Updates over USB replace only the application, so host tools must
    still work with released bootloaders.

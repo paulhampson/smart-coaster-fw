@@ -67,10 +67,11 @@ Three decisions shape the plan:
 
 - CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4 and
   ST-6. The `unit and component` job runs all the unit tests (section 3.2), and parts of CT-HMI, CT-RTC, CT-LED, CT-STO
-  and CT-MON. It also compares every screen in section 3.4 with its reference image.
-- T1 to T4 and T6 (section 2) are done. All the application logic is in `smartcoaster-core`.
-- `smartcoaster-core`, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run
-  tests on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
+  and CT-MON. It also compares every screen in section 3.4 with its reference image, and runs XFR.
+- T1 to T6 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
+  is in `smartcoaster-bootloader-core`.
+- Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
+  on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
 
 ## 2. Changes needed to make the firmware testable
 
@@ -455,8 +456,8 @@ flowchart LR
 | Job | Contents | Runs on | Time target |
 |---|---|---|---|
 | `static` | ST-1, ST-4 to ST-6 | Every pull request, push to `main` and tag | 5 min |
-| `unit and component` | UT, CT, UI | Same | 5 min |
-| `system` | SIM, XFR, CLI | Same | 10 min |
+| `unit and component` | UT, CT, UI, XFR | Same | 5 min |
+| `system` | SIM, CLI | Same | 10 min |
 | `web` | WEB | Same | 5 min |
 | `build` | ST-2, then ST-3 on the files it built; stores the release files and the test image | Same | As today |
 | `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |

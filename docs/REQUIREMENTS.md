@@ -153,9 +153,9 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 |---|---|---|---|
 | BOOT-01 | Holding the encoder button for 2 s at power-on shall start update mode; releasing it early shall start the application. | Implemented | `BL/main.rs` |
 | BOOT-02 | The display shall show update progress: hold prompt, waiting, chunks transferred, installing. | Implemented | `BL/display.rs`, `bootloader_screens.rs` in `smartcoaster-shared-utils` |
-| BOOT-03 | In update mode the device shall appear as a USB serial device and accept firmware over it. | Implemented | `BL/usb/firmware_downloader.rs` |
-| BOOT-04 | Each 256-byte chunk shall be checked with a CRC32 and requested again if it is wrong. | Implemented | `firmware_downloader.rs` |
-| BOOT-05 | The whole image shall be checked with Ascon-Hash256 before it is installed; on a mismatch the existing firmware shall be kept. | Implemented | `firmware_downloader.rs` |
+| BOOT-03 | In update mode the device shall appear as a USB serial device and accept firmware over it. | Implemented | `BL/usb/firmware_downloader.rs`, `firmware_download.rs` in `smartcoaster-bootloader-core` |
+| BOOT-04 | Each 256-byte chunk shall be checked with a CRC32 and requested again if it is wrong. | Implemented | `firmware_download.rs` |
+| BOOT-05 | The whole image shall be checked with Ascon-Hash256 before it is installed; on a mismatch the existing firmware shall be kept. | Implemented | `firmware_download.rs` |
 | BOOT-06 | If new firmware does not confirm that it started, the next boot shall restore the previous version. | Implemented | `embassy-boot`; `main.rs` calls `mark_booted` |
 | BOOT-07 | The bootloader and host shall exchange their real version numbers. | Partial | The fields exist but are always 0.0.0. |
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
