@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SET-07, whose status does not change |
 | **Related** | Fixes [#69](https://github.com/paulhampson/smart-coaster-fw/issues/69). Follows [DR-0041](DR-0041-default-for-a-timeout-that-is-not-an-option.md), which does the same for a stored number of minutes |
 

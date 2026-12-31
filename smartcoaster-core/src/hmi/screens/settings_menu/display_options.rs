@@ -22,12 +22,10 @@ impl DisplayTimeoutOptions {
         &["5 min", "10 min", "15 min", "30 min", "60 min"]
     }
 
+    /// The number of minutes for an option. Any index that is not an option gives the default.
     pub fn option_index_to_minutes(index: usize) -> u8 {
-        if index > Self::OPTION_LIST.len() {
-            Self::DEFAULT
-        } else {
-            Self::OPTION_LIST[index]
-        }
+        let minutes = Self::OPTION_LIST.get(index).copied();
+        minutes.unwrap_or(Self::DEFAULT)
     }
 
     /// The option for a number of minutes. Any number that is not an option gives the one for the default.
