@@ -269,7 +269,12 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             writer = port.writable.getWriter();
 
             // Give device time to initialize
+            const connection = reader;
             await new Promise(resolve => setTimeout(resolve, 100));
+            // The user may have chosen Disconnect, and even connected again
+            if (!isConnected || reader !== connection) {
+                return;
+            }
 
             log('Starting firmware upload immediately...', 'info');
 
@@ -427,11 +432,16 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             return;
         }
 
+        const connection = reader;
         try {
             // Initialize Rust logging
             await init();
             init_logging();  // Add this line to enable Rust logs
             log('Rust logging initialized', 'debug');
+            // The user may have chosen Disconnect, and even connected again
+            if (!isConnected || reader !== connection) {
+                return;
+            }
 
             isUploading = true;
             txPending = false;

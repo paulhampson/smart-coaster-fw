@@ -383,6 +383,67 @@ check('HOST-03: can disconnect while waiting for the coaster', async (t) => {
     await assertErrors(page, []);
 });
 
+/** Checks that the page has disconnected, and that nothing was added to the visible log or the status after that. */
+async function assertStaysDisconnected(page) {
+    assert.equal(await page.locator('#status').innerText(), 'Status: Disconnected');
+    await assertErrors(page, []);
+    assert.match(await page.locator('#log > div:visible').last().innerText(), /Device disconnected$/);
+}
+
+for (const [name, closingTakesMs] of [
+    ['before the upload starts', 0],
+    // The connection is still closing when the page would start the upload
+    ['before the upload starts, if closing is slow', 300],
+]) {
+    check(`HOST-03: can disconnect ${name}`, async (t) => {
+        const {page} = await openPage(t);
+        await chooseFile(page, image(3000));
+        await page.evaluate(async (closingTakesMs) => {
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const cancel = ReadableStreamDefaultReader.prototype.cancel;
+            ReadableStreamDefaultReader.prototype.cancel = async function () {
+                await pause(closingTakesMs);
+                return cancel.call(this);
+            };
+            const button = document.getElementById('disconnect-btn');
+            const enabled = new Promise((resolve) => {
+                new MutationObserver(resolve).observe(button, {attributeFilter: ['disabled']});
+            });
+            document.getElementById('connect-btn').click();
+            await enabled;
+            button.click();
+            // The page waits 100 ms before it starts the upload. This timer is set later and is longer, so it ends later
+            await pause(200);
+        }, closingTakesMs);
+
+        await page.getByText('Status: Disconnected').waitFor();
+        await assertStaysDisconnected(page);
+    });
+}
+
+check('HOST-03: can disconnect while the web module loads', async (t) => {
+    const {page} = await openPage(t);
+    let release;
+    const held = new Promise((resolve) => {
+        release = resolve;
+    });
+    await page.route('**/pkg/*.wasm', async (route) => {
+        await held;
+        await route.continue();
+    });
+    await chooseFile(page, image(3000));
+    const requested = page.waitForRequest('**/pkg/*.wasm');
+    await connect(page);
+    await requested;
+    await page.click('#disconnect-btn');
+    await page.getByText('Status: Disconnected').waitFor();
+    release();
+
+    // A debug message. The page goes on without a pause from here, until it would wait for the coaster
+    await waitForLog(page, 'Rust logging initialized');
+    await assertStaysDisconnected(page);
+});
+
 check('HOST-05: shows its own version and the latest firmware version', async (t) => {
     const {page} = await openPage(t);
     const footer = await page.locator('footer').innerText();
