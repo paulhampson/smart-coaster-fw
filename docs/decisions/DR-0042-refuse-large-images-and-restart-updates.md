@@ -28,7 +28,18 @@ Looking into #47 showed three more things that a fix must deal with:
 
 Coasters in use keep their old bootloader. For them, only the host tools can help.
 
-*A measurement of a released bootloader on the test coaster is under way. Its result will be added here.*
+**Measured on the test coaster on 2026-12-31,** with the bootloader of release v2026.1.0 and its application as the image.
+Each value was measured once, except the restart, which was tried after 5 and after 40 chunks:
+
+| Measured | Result |
+|---|---|
+| Restarting the host part-way | No answer to `Hello` within 5 s, both times. The end of an old request arrived first, without its first two bytes |
+| All 816 chunks of the image | 100 s |
+| Longest wait for a request during the transfer | 0.23 s |
+| Silence after the last chunk, when the image is rejected | 24 s |
+
+So a rejected image takes about 124 s. The web page stops every update after 120 s, whether or not the coaster still
+answers. It would not report the rejection, and an image that is a fifth larger could not be installed from the page at all.
 
 ## Decision
 
@@ -68,10 +79,10 @@ byte in front of it. The six bytes of `Hello` therefore never appear together th
 
 | When | Limit | Why |
 |---|---|---|
-| After the last chunk | 90 s | A coaster that rejects the image first erases 2 MB of flash. *Not measured yet* |
-| At any other time | 10 s | The coaster erases at most one 4 KB block, which takes under half a second |
+| After the last chunk | 120 s | A coaster that rejects the image first erases 2 MB of flash. That took 24 s, and slows down as flash wears |
+| At any other time | 10 s | The longest wait measured was 0.23 s |
 
-The web page keeps its limit of 120 s for a whole update.
+The web page loses its limit of 120 s for a whole update. These limits replace it.
 
 ## User interface
 
@@ -142,6 +153,7 @@ Error: Custom { kind: Other, error: "The firmware file is too large. The coaster
 | Use the existing reason `DownloadHashMismatch` for an image that is too large | No change of protocol | The tools would say that the image arrived damaged, which is wrong |
 | Start the application after refusing an image as too large | Like a damaged image | The user must enter update mode again to send the right file |
 | Let the tools carry on an interrupted update with an old bootloader | No need to turn the coaster off | Works only with exactly the same file, and relies on how old bootloaders treat a wrong chunk |
+| Keep the limit of 120 s for a whole update in the web page | Also stops an endless exchange of damaged chunks | It stops updates that are going well, and hides a rejected image. The user can choose Disconnect |
 | Make the incoming partition smaller | The flash code would refuse the image | The swap needs the extra block, and coasters in use have this layout |
 
 ## Consequences
@@ -150,10 +162,12 @@ Error: Custom { kind: Other, error: "The firmware file is too large. The coaster
 - Released tools with a new bootloader: normal updates work. If the coaster refuses an image, they stop with a less clear
   error. They cannot always start again after an interruption, because they do not skip old messages.
 - New tools with a released bootloader: everything works as today, plus the size check and the time limit.
+- The web page can install images that take longer than 120 s, and reports a rejected one.
 - `Hello` must keep its six bytes, or a coaster will not recognise it part-way through an update.
 - If the application's flash ever grows, the 2 MB in the host tools must grow too.
 - The new bootloader reaches only new coasters, or those updated with a debug probe.
 - The bootloader's version number does not change here. OI-0016 is about that.
+- OI-0015 is closed. Writing the "update requested" value over SWD worked in the measurement above.
 - Stored data and dependencies do not change.
 
 ## Benefits
@@ -166,7 +180,7 @@ Error: Custom { kind: Other, error: "The firmware file is too large. The coaster
 
 | Risk | How likely, and how serious | What we will do about it |
 |---|---|---|
-| A slow coaster is taken for a silent one | Very unlikely, minor. The old firmware is kept | The limits are many times longer than what was measured |
+| A slow coaster is taken for a silent one | Very unlikely, minor. The old firmware is kept | The limits are 5 and 40 times as long as what was measured |
 | The download loop is changed a lot, and the bootloader cannot be updated over USB | Unlikely, serious | The transfer tests run every path. A real coaster is updated with the new bootloader before this is merged |
 | If a tool is stopped just after the last chunk, the coaster has already accepted the image. The next session then ends with an error, although the new firmware is installed | Unlikely, minor. The same as today | None. The coaster starts the new firmware |
 
@@ -190,6 +204,7 @@ Tests are written first, and seen to fail.
 | **XFR:** after a refusal, the right image can be sent at once. The screen shows "Waiting" when an update starts again | BOOT-10, BOOT-12 |
 | **UT-HOST:** 2 MB is accepted, and one byte more is refused before anything is sent. Old messages before the answer to `Hello` are skipped. The time limits are right in each state | HOST-06, HOST-07 |
 | **CLI and WEB:** a file that is too large, and a coaster that does not answer, give the messages above | HOST-06, HOST-07 |
+| **WEB:** an upload that takes longer than 120 s completes | HOST-03 |
 | **WEB:** the page is reloaded during an upload, and the next upload works | BOOT-12 |
 
 **On the test coaster,** before this is merged, with the new bootloader: stop a session part-way and start again,
@@ -234,7 +249,7 @@ Applied after approval. BOOT-11 is left free, because another proposal uses it.
 +
 +What the coaster had still to send to an interrupted session arrives at the start of the next one. The host session skips
 +everything before `HelloResp`, and a second `HelloResp`. It does not measure time, but tells the caller how long the
-+coaster may be silent: 90 s after the last chunk, because a rejected image is erased first, and 10 s at any other time.
++coaster may be silent: 120 s after the last chunk, because a rejected image is erased first, and 10 s at any other time.
 @@ 8.5 Session states, in the bootloader's diagram @@
          WaitingForChunk --> DownloadFinished: last chunk
 +        WaitingForReadyToDownload --> WaitingForHello: image too large, send Goodbye
@@ -271,11 +286,14 @@ Applied after approval. BOOT-11 is left free, because another proposal uses it.
  - If the firmware fails its check, no message is shown and the existing firmware starts.
 +- If the firmware is too large, or an update is started again part-way, step 3 is shown again.
 @@ 9.2 Web page @@
+-error to the log. An upload stops with an error after 120 s.
++error to the log.
+@@ 9.2 Web page @@
  If the firmware file is empty, the upload fails with "The firmware file is empty." and nothing is sent to the coaster.
 +If it is over 2 MB, the upload fails with "The firmware file is too large. The coaster has room for 2 MB.", also before
 +anything is sent.
 +
-+If the coaster sends nothing for 10 s, or for 90 s after the last chunk, the upload fails with "The coaster did not
++If the coaster sends nothing for 10 s, or for 120 s after the last chunk, the upload fails with "The coaster did not
 +answer. Turn it off, then turn it on again with the button held, and try again."
 @@ 9.3 Command-line tool @@
  If the file is empty, it stops before it sends anything, with the message "The firmware file is empty." and exit code 1.
