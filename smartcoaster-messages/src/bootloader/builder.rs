@@ -61,6 +61,7 @@ pub struct ReadyToDownloadBuilder {
     image_size_bytes: Option<u32>,
     version: Option<VersionNumber>,
     hash: Option<AsconHash256Bytes>,
+    protocol_schema: Option<u16>,
 }
 
 impl ReadyToDownloadBuilder {
@@ -69,6 +70,7 @@ impl ReadyToDownloadBuilder {
             image_size_bytes: None,
             version: None,
             hash: None,
+            protocol_schema: None,
         }
     }
 
@@ -87,6 +89,12 @@ impl ReadyToDownloadBuilder {
         self
     }
 
+    /// Sets the schema number of the sender's protocol. Without it, the message is as in released versions.
+    pub fn protocol_schema(mut self, schema: u16) -> Self {
+        self.protocol_schema = Some(schema);
+        self
+    }
+
     /// Builds the `BootloaderMessages::ReadyToDownload` message.
     ///
     /// # Panics
@@ -97,6 +105,7 @@ impl ReadyToDownloadBuilder {
             image_size_bytes: self.image_size_bytes.expect("image_size_bytes must be set"),
             version: self.version.expect("version must be set"),
             hash: self.hash.expect("hash must be set"),
+            protocol_schema: self.protocol_schema,
         })
     }
 }

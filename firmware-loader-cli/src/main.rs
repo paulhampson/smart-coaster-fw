@@ -195,6 +195,10 @@ fn session_error(error: SessionHandlerError) -> IoError {
         SessionHandlerError::ImageTooLarge => {
             IoError::other("The firmware file is too large. The coaster has room for 2 MB.")
         }
+        SessionHandlerError::CoasterIsNewer => IoError::other(
+            "The coaster has a newer bootloader than this tool knows. \
+             Download the latest version of the tool, and try again.",
+        ),
         SessionHandlerError::UnsupportedChunkSize(size) => IoError::other(format!(
             "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
         )),

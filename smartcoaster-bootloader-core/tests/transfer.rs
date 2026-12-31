@@ -15,20 +15,23 @@
 //! XFR: whole firmware transfers between the real download loop and the real host session.
 
 mod common;
+mod released;
 
 use common::{
-    ACTIVE_SIZE, Coaster, CoasterResult, DFU_SIZE, HostResult, Sent, UpdateMode, perfect_link,
-    transfer, transfer_from,
+    ACTIVE_SIZE, Coaster, CoasterResult, DFU_SIZE, HostResult, NewHost, ReleasedHost, Sent,
+    UpdateMode, perfect_link, transfer, transfer_from,
 };
 use proptest::prelude::*;
 use smartcoaster_host_core::SessionHandlerError;
 use smartcoaster_messages::bootloader::CHUNK_SIZE;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::bootloader::chunk::ChunkResp;
+use smartcoaster_messages::bootloader::ready_to_download::ReadyToDownload;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::goodbye::GoodbyeReason::{
     self, DownloadHashMismatch, ImageTooLarge, InstallingNewFirmware,
 };
+use smartcoaster_messages::protocol_schema::PROTOCOL_SCHEMA;
 use smartcoaster_messages::{BootloaderMessages, decode_framed_message, frame_message};
 use smartcoaster_shared_utils::bootloader_screens::BootloaderStatusMessage::{
     self, FirmwareInstalling, TransferringFirmware, WaitingForFirmware,
@@ -136,8 +139,8 @@ fn shows_progress_after_each_chunk() {
 
 /// Released host tools rely on these bytes and on their order.
 #[test]
-#[req("BOOT-07")]
-fn the_coaster_sends_the_same_bytes_as_released_bootloaders() {
+#[req("BOOT-07", "BOOT-13")]
+fn the_coaster_sends_the_bytes_that_released_tools_expect() {
     let result = transfer(&Coaster::running(OLD), &image(257), perfect_link);
     let by_coaster = result.sent.into_iter().filter_map(|message| match message {
         Sent::ByCoaster(bytes) => Some(bytes),
@@ -146,8 +149,8 @@ fn the_coaster_sends_the_same_bytes_as_released_bootloaders() {
     assert_eq!(
         by_coaster.collect::<Vec<_>>(),
         [
-            // HelloResp: bootloader, version 0.0.0
-            vec![0, 11, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x83, 0, 0, 0],
+            // HelloResp: bootloader, version 0.0.0, schema number 2, which released tools skip
+            vec![0, 12, 0x82, 1, 0x81, 0x83, 0x82, 0, 0x80, 0x83, 0, 0, 0, 2],
             // ReadyToDownloadResponse: chunks of 256 bytes
             vec![0, 7, 0x82, 1, 0x81, 0x81, 0x19, 0x01, 0x00],
             // ChunkReq: 0, then 1
@@ -168,9 +171,9 @@ fn the_bootloader_and_the_image_give_their_versions() {
     let version = VersionNumber::from_text("0.5.0-rc1").unwrap();
     let result = transfer_from(version, &coaster, &image, perfect_link);
 
-    // HelloResp: bootloader, version 0.5.0-rc1
-    let mut hello_resp = vec![0, 15, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x84, 0, 5, 0];
-    hello_resp.extend([0x63, b'r', b'c', b'1']);
+    // HelloResp: bootloader, version 0.5.0-rc1, schema number 2
+    let mut hello_resp = vec![0, 16, 0x82, 1, 0x81, 0x83, 0x82, 0, 0x80, 0x84, 0, 5, 0];
+    hello_resp.extend([0x63, b'r', b'c', b'1', 2]);
     assert_eq!(result.sent[1], Sent::ByCoaster(hello_resp));
 
     let Sent::ByHost(ready) = &result.sent[2] else {
@@ -184,6 +187,131 @@ fn the_bootloader_and_the_image_give_their_versions() {
         other => panic!("sent {other:?}"),
     }
     coaster.assert_starts(&image, "after the update");
+}
+
+// New and released code together. Coasters in use keep their bootloader, and people keep old tools
+
+/// Damages chunk 1 the first time that it is sent.
+fn damage_chunk_1_once() -> impl FnMut(&Sent) -> Vec<Vec<u8>> {
+    let mut damaged = false;
+    move |message| match chunk_in(message) {
+        Some(mut chunk) if chunk.chunk_number == 1 && !damaged => {
+            damaged = true;
+            chunk.chunk_data[100] ^= 1;
+            vec![frame(&BootloaderMessages::ChunkResp(chunk))]
+        }
+        _ => perfect_link(message),
+    }
+}
+
+#[test]
+#[req("BOOT-13", "BOOT-04")]
+fn released_tools_update_new_bootloaders() {
+    let version = VersionNumber::from_text("65535.65535.65535-alpha").unwrap();
+    for size in [1, 256, 257, 1000, ACTIVE_SIZE] {
+        let (coaster, image) = (Coaster::running(OLD), image(size));
+
+        let result = UpdateMode::start(&coaster, version).session_with::<ReleasedHost>(
+            &image,
+            Vec::new(),
+            damage_chunk_1_once(),
+        );
+
+        assert_eq!(result.host, HostResult::Finished, "{size}");
+        assert_eq!(result.coaster, CoasterResult::Finished, "{size}");
+        let chunks = result.sent.iter().filter_map(chunk_in).count();
+        let repeated = usize::from(size > 256);
+        assert_eq!(chunks, size.div_ceil(256) + repeated, "{size}");
+        coaster.assert_starts(&image, &format!("after an update of {size} bytes"));
+    }
+}
+
+/// They do not know the reason in `Goodbye`, but must not say that the update worked.
+#[test]
+#[req("BOOT-13", "BOOT-10")]
+fn released_tools_stop_when_a_new_bootloader_refuses_an_image() {
+    let coaster = Coaster::running(OLD);
+    let result = UpdateMode::start(&coaster, RELEASED).session_with::<ReleasedHost>(
+        &image(ACTIVE_SIZE + 1),
+        Vec::new(),
+        perfect_link,
+    );
+    assert_eq!(
+        result.host,
+        HostResult::Failed(released::host_session::SessionHandlerError::FramingError(
+            released::messages::FrameError::DecodingError
+        ))
+    );
+    coaster.assert_starts(OLD, "after an image that is too large");
+}
+
+#[test]
+#[req("BOOT-13", "BOOT-04")]
+fn new_tools_update_released_bootloaders() {
+    for size in [1, 256, 257, 1000, ACTIVE_SIZE] {
+        let (coaster, image) = (Coaster::running(OLD), image(size));
+
+        let result = UpdateMode::start_released(&coaster).session_with::<NewHost>(
+            &image,
+            Vec::new(),
+            damage_chunk_1_once(),
+        );
+
+        assert_eq!(result.host, HostResult::Finished, "{size}");
+        assert_eq!(result.coaster, CoasterResult::Finished, "{size}");
+        // HelloResp without a schema number
+        let hello_resp = [0, 11, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x83, 0, 0, 0];
+        assert_eq!(result.sent[1], Sent::ByCoaster(hello_resp.to_vec()));
+        coaster.assert_starts(&image, &format!("after an update of {size} bytes"));
+    }
+}
+
+#[test]
+#[req("BOOT-13", "HOST-04")]
+fn new_tools_report_an_image_that_a_released_bootloader_rejects() {
+    let coaster = Coaster::running(OLD);
+    let result = UpdateMode::start_released(&coaster).session(
+        &image(1000),
+        Vec::new(),
+        with_ready(|ready| ready.hash = AsconHash256Bytes::from_bytes([0x55; 32])),
+    );
+    assert_eq!(
+        result.host,
+        HostResult::Failed(SessionHandlerError::ImageRejected)
+    );
+    coaster.assert_starts(OLD, "after a wrong hash");
+}
+
+/// Changes `ReadyToDownload` on its way to the coaster.
+fn with_ready(change: impl Fn(&mut ReadyToDownload)) -> impl FnMut(&Sent) -> Vec<Vec<u8>> {
+    move |message| match message {
+        Sent::ByHost(bytes) => match decode_framed_message(bytes) {
+            Ok((_, BootloaderMessages::ReadyToDownload(mut ready))) => {
+                change(&mut ready);
+                vec![frame(&BootloaderMessages::ReadyToDownload(ready))]
+            }
+            _ => perfect_link(message),
+        },
+        Sent::ByCoaster(_) => perfect_link(message),
+    }
+}
+
+#[test]
+#[req("BOOT-13")]
+fn the_coaster_accepts_every_schema_number() {
+    for schema in [None, Some(1), Some(PROTOCOL_SCHEMA + 1), Some(u16::MAX)] {
+        let coaster = Coaster::running(OLD);
+        let result = transfer(
+            &coaster,
+            &image(600),
+            with_ready(|ready| {
+                assert_eq!(ready.protocol_schema, Some(PROTOCOL_SCHEMA));
+                ready.protocol_schema = schema;
+            }),
+        );
+        assert_eq!(result.host, HostResult::Finished, "{schema:?}");
+        coaster.assert_starts(&image(600), &format!("after schema number {schema:?}"));
+    }
 }
 
 // Whether the new firmware confirms that it started

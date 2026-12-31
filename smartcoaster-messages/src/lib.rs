@@ -23,6 +23,7 @@ pub mod bootloader;
 pub mod custom_data_types;
 pub mod general;
 pub mod image_version;
+pub mod protocol_schema;
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub enum GeneralMessages {

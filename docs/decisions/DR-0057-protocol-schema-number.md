@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Waiting for approval* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | New: BOOT-13 and HOST-08 |
 | **Related** | [#103](https://github.com/paulhampson/smart-coaster-fw/issues/103). Builds on [DR-0042](DR-0042-refuse-large-images-and-restart-updates.md), which made the exact bytes of `Hello` matter, and [DR-0047](DR-0047-version-numbering.md) |
 

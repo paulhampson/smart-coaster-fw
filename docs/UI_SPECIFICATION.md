@@ -436,6 +436,9 @@ anything is sent.
 If the coaster sends nothing for 10 s, or for 120 s after the last chunk, the upload fails with "The coaster did not
 answer. Turn it off, then turn it on again with the button held, and try again."
 
+If the coaster has a newer bootloader and sends something that the page does not know, the upload fails with "The coaster
+has a newer bootloader than this page knows. Reload the page, and try again."
+
 ### 9.3 Command-line tool
 
 ```text
@@ -460,6 +463,10 @@ If the file is empty, it stops before it sends anything, with the message "The f
 
 If the file is over 2 MB, or the coaster does not answer, it stops with the same message as the web page, and exit code 1.
 The time limits are also the same.
+
+If the coaster has a newer bootloader and sends something that the tool does not know, it stops with the message "The
+coaster has a newer bootloader than this tool knows. Download the latest version of the tool, and try again." and exit
+code 1.
 
 ## 10. Planned changes
 

@@ -25,6 +25,9 @@ use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
 use smartcoaster_messages::image_version;
+use smartcoaster_messages::protocol_schema::{
+    PROTOCOL_SCHEMA, RELEASED_PROTOCOL_SCHEMA, schema_of,
+};
 use smartcoaster_messages::{BootloaderMessages, GeneralMessages, decode_framed_message};
 use std::io::BufRead;
 use std::time::Duration;
@@ -47,6 +50,8 @@ pub enum SessionHandlerError {
     ImageTooLarge,
     /// The coaster asked for chunks of this many bytes, which do not fit in a `ChunkResp`.
     UnsupportedChunkSize(u32),
+    /// The coaster sent a message that this code does not know or expect, and its protocol is newer.
+    CoasterIsNewer,
 }
 
 impl From<FrameError> for SessionHandlerError {
@@ -89,6 +94,8 @@ pub struct SmartcoasterHostFirmwareLoader<const BUFFER_SIZE: usize> {
     rx_message_buffer: CircularBuffer<BUFFER_SIZE, u8>,
     download_progress: Progress,
     chunk_size: usize,
+    /// The schema number of the coaster's protocol.
+    coaster_schema: u16,
 }
 
 impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
@@ -104,6 +111,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                 current_chunk: 0,
             },
             chunk_size: 0,
+            coaster_schema: RELEASED_PROTOCOL_SCHEMA,
         }
     }
 
@@ -160,6 +168,12 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                 session.rx_message_buffer.consume(consumed_bytes_count);
 
                 log::trace!("Received hello response: {:?}", hello_resp);
+                session.coaster_schema = schema_of(hello_resp.protocol_schema);
+                log::debug!(
+                    "Update protocol: coaster {}, this tool {}",
+                    session.coaster_schema,
+                    PROTOCOL_SCHEMA
+                );
                 if hello_resp.mode != Bootloader {
                     return Err(SessionHandlerError::IncorrectDeviceMode);
                 }
@@ -183,6 +197,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                     .image_size_bytes(image_size_bytes)
                     .version(version)
                     .hash(hash)
+                    .protocol_schema(PROTOCOL_SCHEMA)
                     .build();
 
                 log::trace!("ReadyToDownload message: {:?}", ready_to_download);
@@ -211,7 +226,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             log::trace!("Need {expected_len} bytes to decode");
                             return Ok(session);
                         }
-                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
+                        Err(e) => return Err(session.not_understood(e.into())),
                     };
                 log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
@@ -241,7 +256,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                     }
                     _ => {
                         log::trace!("Unexpected message: {:?}", message);
-                        return Err(SessionHandlerError::UnexpectedMessage);
+                        return Err(session.not_understood(SessionHandlerError::UnexpectedMessage));
                     }
                 }
             }
@@ -254,7 +269,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             log::trace!("Need {expected_len} bytes to decode");
                             return Ok(session);
                         }
-                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
+                        Err(e) => return Err(session.not_understood(e.into())),
                     };
                 log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
@@ -332,7 +347,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                     }
                     _ => {
                         log::trace!("Unexpected message: {:?}", message);
-                        return Err(SessionHandlerError::UnexpectedMessage);
+                        return Err(session.not_understood(SessionHandlerError::UnexpectedMessage));
                     }
                 }
             }
@@ -354,6 +369,16 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
         }
 
         Ok(session)
+    }
+
+    /// The error for a message that this code does not know or expect. A newer coaster is the likely reason, if it is one.
+    fn not_understood(&self, error: SessionHandlerError) -> SessionHandlerError {
+        if self.coaster_schema > PROTOCOL_SCHEMA {
+            log::trace!("From a newer coaster: {error:?}");
+            SessionHandlerError::CoasterIsNewer
+        } else {
+            error
+        }
     }
 
     pub fn get_bytes_to_send(

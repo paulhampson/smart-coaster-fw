@@ -15,11 +15,13 @@
 //! A coaster and a computer joined by a link in memory. The download loop, the host session, the firmware updater and
 //! the swap at start-up are the real ones. Only the flash and the USB connection are stand-ins.
 
+use crate::released;
 use core::cell::RefCell;
 use core::convert::Infallible;
 use core::future::poll_fn;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
+use embassy_boot::BlockingFirmwareUpdater;
 use embedded_io_async::{Read, Write};
 use smartcoaster_bootloader_core::firmware_download::firmware_download;
 use smartcoaster_bootloader_sim::STATE_WRITE_SIZE;
@@ -52,20 +54,64 @@ pub enum CoasterResult {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum HostResult {
+pub enum HostResult<E = SessionHandlerError> {
     Finished,
     Waiting,
-    Failed(SessionHandlerError),
+    Failed(E),
 }
 
-pub struct Transfer {
+/// The host's end of a session.
+pub trait Host: Sized {
+    type Error;
+
+    /// Gives `None` if the host refuses the image itself.
+    fn start(image: &[u8]) -> Option<Self>;
+    fn receive(self, bytes: &[u8]) -> Result<Self, Self::Error>;
+    fn bytes_to_send(&mut self) -> Option<&[u8]>;
+    fn is_ended(&self) -> bool;
+}
+
+pub type NewHost = SmartcoasterHostFirmwareLoader<4096>;
+/// The host session in the tools of release v2026.1.0.
+pub type ReleasedHost = released::host_session::SmartcoasterHostFirmwareLoader<4096>;
+
+/// Both have functions with the same names.
+macro_rules! host {
+    ($host:ty, $error:ty) => {
+        impl Host for $host {
+            type Error = $error;
+
+            fn start(image: &[u8]) -> Option<Self> {
+                Self::session_handler(Self::new(image.to_vec()), &[]).ok()
+            }
+
+            fn receive(self, bytes: &[u8]) -> Result<Self, Self::Error> {
+                Self::session_handler(self, bytes)
+            }
+
+            fn bytes_to_send(&mut self) -> Option<&[u8]> {
+                Self::get_bytes_to_send(self)
+            }
+
+            fn is_ended(&self) -> bool {
+                Self::is_session_ended(self)
+            }
+        }
+    };
+}
+host!(NewHost, SessionHandlerError);
+host!(ReleasedHost, released::host_session::SessionHandlerError);
+
+pub struct Transfer<E = SessionHandlerError> {
     pub coaster: CoasterResult,
-    pub host: HostResult,
+    pub host: HostResult<E>,
     /// Every message sent, whether or not it arrived.
     pub sent: Vec<Sent>,
     /// What the display was told to show.
     pub shown: Vec<BootloaderStatusMessage>,
 }
+
+type ShowStatus = Box<dyn Fn(BootloaderStatusMessage)>;
 
 /// The coaster's end of the link. A read waits if nothing has arrived, as the RP2040's USB driver does, even after the
 /// cable is pulled out.
@@ -116,13 +162,7 @@ pub struct UpdateMode<'c> {
 
 impl<'c> UpdateMode<'c> {
     pub fn start(coaster: &'c Coaster, bootloader_version: VersionNumber) -> Self {
-        let to_coaster = Rc::new(RefCell::new(VecDeque::new()));
-        let from_coaster = Rc::new(RefCell::new(Vec::new()));
-        let shown = Rc::new(RefCell::new(Vec::new()));
-        let mut sender = Sender(from_coaster.clone());
-        let mut receiver = Receiver(to_coaster.clone());
-        let to_show = shown.clone();
-        let download = async move {
+        Self::with_loop(async move |mut sender, mut receiver, show_status| {
             firmware_download(
                 &mut sender,
                 &mut receiver,
@@ -130,12 +170,37 @@ impl<'c> UpdateMode<'c> {
                 &mut [0; STATE_WRITE_SIZE],
                 ACTIVE_SIZE,
                 bootloader_version,
-                |status| to_show.borrow_mut().push(status),
+                show_status,
             )
             .await;
-        };
+        })
+    }
+
+    /// As `start`, with the download loop of release v2026.1.0.
+    pub fn start_released(coaster: &'c Coaster) -> Self {
+        Self::with_loop(async move |mut sender, mut receiver, show_status| {
+            let mut aligned = [0; STATE_WRITE_SIZE];
+            let mut updater = BlockingFirmwareUpdater::new(coaster.updater_config(), &mut aligned);
+            released::download_loop::firmware_download(
+                &mut sender,
+                &mut receiver,
+                &mut updater,
+                show_status,
+            )
+            .await;
+        })
+    }
+
+    fn with_loop(download: impl AsyncFnOnce(Sender, Receiver, ShowStatus) + 'c) -> Self {
+        let to_coaster = Rc::new(RefCell::new(VecDeque::new()));
+        let from_coaster = Rc::new(RefCell::new(Vec::new()));
+        let shown = Rc::new(RefCell::new(Vec::new()));
+        let sender = Sender(from_coaster.clone());
+        let receiver = Receiver(to_coaster.clone());
+        let to_show = shown.clone();
+        let show_status: ShowStatus = Box::new(move |status| to_show.borrow_mut().push(status));
         Self {
-            download: Box::pin(download),
+            download: Box::pin(async move { download(sender, receiver, show_status).await }),
             result: CoasterResult::Waiting,
             to_coaster,
             from_coaster,
@@ -149,18 +214,26 @@ impl<'c> UpdateMode<'c> {
         &mut self,
         image: &[u8],
         unread: Vec<u8>,
-        mut link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
+        link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
     ) -> Transfer {
-        type Loader = SmartcoasterHostFirmwareLoader<4096>;
+        self.session_with::<NewHost>(image, unread, link)
+    }
 
+    /// As `session`, with the given kind of host.
+    pub fn session_with<H: Host>(
+        &mut self,
+        image: &[u8],
+        unread: Vec<u8>,
+        mut link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
+    ) -> Transfer<H::Error> {
         let mut context = Context::from_waker(Waker::noop());
         let mut sent = Vec::new();
         let mut host_result = HostResult::Waiting;
-        let mut host = Loader::session_handler(Loader::new(image.to_vec()), &[]).ok();
+        let mut host = H::start(image);
         let mut for_host = VecDeque::from([unread]);
         for_host.retain(|bytes| !bytes.is_empty());
         loop {
-            if let Some(bytes) = host.as_mut().and_then(Loader::get_bytes_to_send) {
+            if let Some(bytes) = host.as_mut().and_then(H::bytes_to_send) {
                 let message = Sent::ByHost(bytes.to_vec());
                 self.to_coaster.borrow_mut().extend(link(&message).concat());
                 sent.push(message);
@@ -186,8 +259,8 @@ impl<'c> UpdateMode<'c> {
             let (Some(session), Some(bytes)) = (host.take(), for_host.pop_front()) else {
                 break;
             };
-            match Loader::session_handler(session, &bytes) {
-                Ok(session) if Loader::is_session_ended(&session) => {
+            match session.receive(&bytes) {
+                Ok(session) if session.is_ended() => {
                     host_result = HostResult::Finished;
                 }
                 Ok(session) => host = Some(session),

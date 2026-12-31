@@ -33,8 +33,8 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
  * that never arrives, because the coaster is unplugged. `stopsReadingAtMessage` is the number of the message whose
  * sending never ends, `failsToSendAtMessage` the one whose sending fails, and `ignoresMessage` the one that the coaster never
  * answers. `isLost` is given the number of each message from the page, and says whether it is lost while the coaster stays
- * connected. `replace` is a message from the coaster, and the bytes that arrive instead of it. `holdsAnswerToMessage` is
- * the number of the message whose answer waits for `releaseAnswer`.
+ * connected. `replace` is a list of messages from the coaster, each with the bytes that arrive instead of it.
+ * `holdsAnswerToMessage` is the number of the message whose answer waits for `releaseAnswer`.
  *
  * Returns three functions. `flashAfterRestart` waits for the transfer to end, turns the coaster off and on, and gives what is
  * in the application's flash. `startAgain` waits for the coaster to stop, then starts it in update mode, without faults and
@@ -92,7 +92,8 @@ export async function connectCoaster(
         while (incomplete.length >= 2 && incomplete.length >= 2 + incomplete.readUInt16BE()) {
             const length = 2 + incomplete.readUInt16BE();
             const message = incomplete.subarray(0, length);
-            whole.push(message.equals(Buffer.from(replace[0])) ? Buffer.from(replace[1]) : message);
+            const change = replace.find(([from]) => message.equals(Buffer.from(from)));
+            whole.push(change ? Buffer.from(change[1]) : message);
             incomplete = incomplete.subarray(length);
         }
         return Buffer.concat(whole);

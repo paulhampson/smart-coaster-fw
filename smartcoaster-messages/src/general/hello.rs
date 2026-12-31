@@ -33,4 +33,7 @@ pub struct HelloResp {
     pub mode: SystemMode,
     #[n(1)]
     pub version: VersionNumber,
+    /// See `protocol_schema`. Released bootloaders send none, and released host tools skip it.
+    #[n(2)]
+    pub protocol_schema: Option<u16>,
 }
