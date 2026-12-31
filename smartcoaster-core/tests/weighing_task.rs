@@ -20,6 +20,7 @@ mod common;
 
 use common::hx711::{Chip, Fault};
 use common::{MemorySettings, leak, run_in_steps, wait_ms};
+use embassy_futures::join::join;
 use embassy_futures::select::select;
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, with_timeout};
@@ -238,7 +239,6 @@ fn weighing_carries_on_after_errors() {
 }
 
 #[test]
-#[should_panic(expected = "issue #57:")]
 #[req("WGH-05")]
 fn scale_that_stops_answering_is_an_error() {
     let chip = Chip::new(WITH_500_G, NOISE);
@@ -253,12 +253,11 @@ fn scale_that_stops_answering_is_an_error() {
             let error = Event::RequestFailed(WeighingError::MeasurementFailed);
             failed |= sent(&mut events).contains(&error);
         }
-        assert!(failed, "issue #57: no error in 5 s");
+        assert!(failed, "no error in 5 s");
     });
 }
 
 #[test]
-#[should_panic(expected = "issue #60:")]
 #[req("WGH-05")]
 fn old_error_does_not_fail_a_new_request() {
     let chip = Chip::new(EMPTY, NOISE);
@@ -271,6 +270,86 @@ fn old_error_does_not_fail_a_new_request() {
         assert_weights(&sent(&mut events), 0.0);
 
         let result = user.tare().await;
-        assert_eq!(result, Ok(()), "issue #60: failed because of an old error");
+        assert_eq!(result, Ok(()), "failed because of an old error");
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn each_request_fails_if_the_scale_does_not_answer() {
+    let chip = Chip::new(EMPTY, NOISE);
+    chip.fault.set(Some(Fault::Silent));
+    with_scale(&chip, &calibrated(), async |mut user, _| {
+        // A regular reading may have to fail first
+        const LIMIT: Duration = Duration::from_millis(2500);
+        for (step, error) in [
+            ("stabilise", WeighingError::StabilisationFailed),
+            ("tare", WeighingError::TareFailed),
+            ("calibrate", WeighingError::CalibrationFailed),
+        ] {
+            let result = async {
+                match step {
+                    "stabilise" => user.stabilize_measurements().await,
+                    "tare" => user.tare().await,
+                    _ => user.calibrate(500.0).await,
+                }
+            };
+            assert_eq!(with_timeout(LIMIT, result).await, Ok(Err(error)), "{step}");
+        }
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn slow_answer_is_not_an_error() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        wait_ms(1000 + BETWEEN_READINGS_MS).await;
+        sent(&mut events);
+        // Twice what the chip needs after a reset
+        chip.fault.set(Some(Fault::Silent));
+        wait_ms(800).await;
+        chip.fault.set(None);
+        wait_ms(1000).await;
+        assert_weights(&sent(&mut events), 500.0);
+    });
+}
+
+#[test]
+#[req("WGH-01", "WGH-05")]
+fn scale_that_answers_again_is_read_at_the_usual_rate() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        chip.fault.set(Some(Fault::Silent));
+        wait_ms(6000).await;
+        chip.fault.set(None);
+        // The last failure may still have to be sent
+        wait_ms(500).await;
+        while events.try_next_message().is_some() {}
+        for _ in 0..3 {
+            wait_ms(1000).await;
+            let sent = sent(&mut events);
+            assert!((4..=5).contains(&sent.len()), "{sent:?}");
+            assert_weights(&sent, 500.0);
+        }
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn error_of_a_regular_reading_does_not_fail_a_request() {
+    let chip = Chip::new(EMPTY, NOISE);
+    with_scale(&chip, &calibrated(), async |mut user, mut events| {
+        // The first reading begins after 250 ms, and fails after the request has been sent
+        chip.fault.set(Some(Fault::Silent));
+        wait_ms(500).await;
+        let answers_again = async {
+            wait_ms(1000).await;
+            chip.fault.set(None);
+        };
+        let (result, ()) = join(user.tare(), answers_again).await;
+        let error = Event::RequestFailed(WeighingError::MeasurementFailed);
+        assert_eq!(sent(&mut events).first(), Some(&error));
+        assert_eq!(result, Ok(()), "failed because of a regular reading");
     });
 }

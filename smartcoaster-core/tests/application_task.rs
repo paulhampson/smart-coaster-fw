@@ -77,6 +77,8 @@ struct FakeScale {
     calls: RefCell<Vec<String>>,
     fails_at: Option<&'static str>,
     readings_fail: Cell<bool>,
+    /// An error from before is waiting to be read
+    has_old_error: Cell<bool>,
 }
 
 impl FakeScale {
@@ -108,11 +110,18 @@ impl WeighingSystem for &FakeScale {
     }
 
     async fn get_reading(&mut self) -> Result<f32, ()> {
+        if self.has_old_error.take() {
+            return Err(());
+        }
         wait_ms(READING_MS).await;
         if self.readings_fail.get() {
             return Err(());
         }
         Ok(12.5)
+    }
+
+    fn discard_old_readings(&mut self) {
+        self.has_old_error.set(false);
     }
 }
 
@@ -590,5 +599,19 @@ fn a_scale_error_in_test_mode_is_shown() {
         application.request(Request::ChangeState(State::Settings));
         wait_ms(5000).await;
         assert_eq!(application.seen().await, []);
+    });
+}
+
+#[test]
+#[req("WGH-05", "SYS-02")]
+fn an_old_scale_error_does_not_stop_test_mode() {
+    let scale = FakeScale::default();
+    with_application(&scale, async |application, _| {
+        application.go_to(State::Settings).await;
+        scale.has_old_error.set(true);
+        application.go_to(State::TestScreen).await;
+        wait_ms(READING_MS).await;
+        let weight = Message::ApplicationDataUpdate(Data::Weight(12.5));
+        assert_eq!(application.seen().await, [weight]);
     });
 }

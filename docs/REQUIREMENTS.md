@@ -23,7 +23,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
 | WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `CORE/weight/weight.rs` |
 | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
-| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | A scale that stops answering is not reported. See [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). An error from before calibration can make it fail. See [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). |
+| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Implemented | `CORE/weight/interface/hx711async.rs`, `CORE/weight/messaging.rs`, `drink_monitoring.rs`, `application_manager.rs` |
 | WGH-06 | The device shall recover from a scale error without a restart. | Planned | While monitoring, drinks are counted again once the scale works, but the message still asks for a restart and stays until a vessel is moved. After an error in calibration or test mode, the user must restart the device. |
 | WGH-07 | Calibration shall not change the consumption total. | Planned | Review. Today, swapping a heavier vessel for the 500 g mass can be counted as a drink. |
 | WGH-08 | The user shall be able to cancel calibration. | Planned | Review. Once started, it can only be completed or powered off. |

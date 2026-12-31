@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Waiting for approval* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | WGH-05, which becomes Implemented |
 | **Related** | Fixes [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57) and [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). Follows [DR-0014](DR-0014-weighing-storage-led-input-clock-component-tests.md), [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md) and [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) |
 
@@ -138,7 +138,7 @@ calibration, and that readings return after the override ends. Also check that n
 
 ## Changes to grounding documents
 
-To be applied after approval. The UI specification does not change.
+Applied after approval. The UI specification does not change.
 
 **Requirements**, section 1:
 

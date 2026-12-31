@@ -62,7 +62,10 @@ where
                     }
                 },
                 Either::Second(_) => {
-                    self.do_measurement().await;
+                    if !self.do_measurement().await {
+                        // Waiting for the scale can take longer than the period. Do not catch up on the readings missed
+                        periodic_timer.reset();
+                    }
                 }
             }
         }
@@ -104,17 +107,15 @@ where
         }
     }
 
-    async fn do_measurement(&mut self) {
-        match self.weight_scale.get_instantaneous_weight_grams().await {
-            Ok(weight) => self
-                .weight_channel_publisher
-                .publish_immediate(WeightEvents::WeightUpdate(weight)),
-            Err(..) => {
-                self.weight_channel_publisher
-                    .publish_immediate(WeightEvents::RequestFailed(
-                        WeighingError::MeasurementFailed,
-                    ))
-            }
-        }
+    /// Gives whether it worked.
+    async fn do_measurement(&mut self) -> bool {
+        let result = self.weight_scale.get_instantaneous_weight_grams().await;
+        let is_ok = result.is_ok();
+        self.weight_channel_publisher
+            .publish_immediate(result.map_or(
+                WeightEvents::RequestFailed(WeighingError::MeasurementFailed),
+                WeightEvents::WeightUpdate,
+            ));
+        is_ok
     }
 }
