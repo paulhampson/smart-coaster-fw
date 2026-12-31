@@ -35,8 +35,9 @@ use std::rc::Rc;
 pub static APPLICATION: ApplicationChannel = PubSubChannel::new();
 pub static REQUESTS: UiActionChannel = PubSubChannel::new();
 pub static BUILD_INFO: BuildInfo = BuildInfo {
-    name: "coaster",
+    package_version: "2026.2.0",
     version: "1.2.3",
+    bootloader_version: None,
     repository: "https://example.com/repository",
     license: "GPL-3.0",
     git_version: None,

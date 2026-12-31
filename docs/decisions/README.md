@@ -52,7 +52,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0043](DR-0043-time-the-button-hold-by-the-clock.md) | Time the button hold at power-on by the clock, and draw the hold message once | Approved |
 | [DR-0044](DR-0044-one-log-message-per-failure.md) | Show one message per failure in the web page log | Approved |
 | [DR-0045](DR-0045-web-module-output-folder.md) | Build the web module into the folder that the web page loads it from | Approved |
-| [DR-0047](DR-0047-version-numbering.md) | Number releases as a package, and keep a version for each part | Proposed |
+| [DR-0047](DR-0047-version-numbering.md) | Number releases as a package, and keep a version for each part | Approved |
 | [DR-0048](DR-0048-one-unit-label-for-rates.md) | Use ml/hour as the unit label on every monitoring screen | Approved |
 | [DR-0049](DR-0049-test-a-slow-answer-during-an-upload.md) | Test that a slow answer does not hang the web page upload | Approved |
 | [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |

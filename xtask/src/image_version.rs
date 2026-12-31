@@ -12,39 +12,43 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Checks that the built application image holds its version, which the host tools send to the bootloader.
+//! Checks that the built firmware images hold their versions. The host tools send the application's version to the
+//! bootloader, and the About screen shows the bootloader's.
 
+use crate::check_version::manifest_version;
 use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::image_version;
 use std::fs;
 use std::path::Path;
 
-const MANIFEST_PATH: &str = "smartcoaster-application/Cargo.toml";
-
-pub fn check(image_path: &Path) -> Result<(), String> {
-    let manifest = fs::read_to_string(MANIFEST_PATH)
-        .map_err(|e| format!("Could not read {MANIFEST_PATH}: {e}"))?;
+/// `find` reads the version from an image of this package.
+pub fn check(
+    package: &str,
+    image_path: &Path,
+    find: fn(&[u8]) -> Option<VersionNumber>,
+) -> Result<(), String> {
+    let manifest_path = format!("{package}/Cargo.toml");
+    let manifest = fs::read_to_string(&manifest_path)
+        .map_err(|e| format!("Could not read {manifest_path}: {e}"))?;
     let image = fs::read(image_path)
         .map_err(|e| format!("Could not read {}: {e}", image_path.display()))?;
-    check_image(&manifest, &image)
+    check_version(&manifest, find(&image)).map_err(|e| format!("{package}: {e}"))
 }
 
-fn check_image(manifest: &str, image: &[u8]) -> Result<(), String> {
-    // The package's own version is the only one at the start of a line
-    let text = manifest
-        .lines()
-        .find_map(|line| line.strip_prefix("version = "))
-        .map(|value| value.trim().trim_matches('"'))
-        .ok_or("The application's Cargo.toml has no version")?;
-    let expected = VersionNumber::from_text(text)
-        .ok_or_else(|| format!("The application's version cannot be read: {text}"))?;
+pub const FIND_APPLICATION: fn(&[u8]) -> Option<VersionNumber> = image_version::find;
+pub const FIND_BOOTLOADER: fn(&[u8]) -> Option<VersionNumber> = image_version::find_bootloader;
 
-    match image_version::find(image) {
+fn check_version(manifest: &str, found: Option<VersionNumber>) -> Result<(), String> {
+    let text = manifest_version(manifest)?;
+    let expected = VersionNumber::from_text(&text)
+        .ok_or_else(|| format!("the version cannot be read: {text}"))?;
+
+    match found {
         Some(found) if found == expected => Ok(()),
         Some(found) => Err(format!(
-            "The application image holds {found:?}, but its version is {text}"
+            "the image holds version {found}, but its version is {text}"
         )),
-        None => Err("The application image does not hold its version".into()),
+        None => Err("the image does not hold its version".into()),
     }
 }
 
@@ -52,36 +56,45 @@ fn check_image(manifest: &str, image: &[u8]) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const MANIFEST: &str = "[package]\nname = \"app\"\nversion = \"0.3.1\"\n\n[dependencies]\n\
+    const MANIFEST: &str = "[package]\nname = \"app\"\nversion = \"0.3.1-rc1\"\n\n[dependencies]\n\
                             other = { version = \"9.9.9\" }\n";
+    const BLOCK: &[u8] = b"SmartCoaster ver\x00\x00\x03\x00\x01\x00rc1\0\0\0";
 
-    fn image(block: &[u8]) -> Vec<u8> {
-        [&[0; 192], block, &[0; 50]].concat()
+    fn check_application(manifest: &str, block: &[u8]) -> Result<(), String> {
+        let image = [&[0; 192], block, &[0; 50]].concat();
+        check_version(manifest, FIND_APPLICATION(&image))
     }
 
     #[test]
-    fn accepts_an_image_with_the_version_of_the_application() {
-        let image = image(b"SmartCoaster ver\x00\x00\x03\x00\x01\x00\x00\x00");
-        assert_eq!(check_image(MANIFEST, &image), Ok(()));
+    fn accepts_an_image_with_its_version() {
+        assert_eq!(check_application(MANIFEST, BLOCK), Ok(()));
+
+        let bootloader = [&[0; 256 + 192], BLOCK, &[0; 50]].concat();
+        let found = FIND_BOOTLOADER(&bootloader);
+        assert_eq!(check_version(MANIFEST, found), Ok(()));
     }
 
     #[test]
     fn refuses_an_image_without_a_version() {
-        let error = check_image(MANIFEST, &image(&[0; 24])).unwrap_err();
+        let error = check_application(MANIFEST, &[0; 28]).unwrap_err();
         assert!(error.contains("does not hold its version"), "{error}");
     }
 
     #[test]
     fn refuses_an_image_with_another_version() {
-        let image = image(b"SmartCoaster ver\x00\x00\x03\x00\x02\x00\x00\x00");
-        let error = check_image(MANIFEST, &image).unwrap_err();
-        assert!(error.contains("0.3.1"), "{error}");
+        for block in [
+            b"SmartCoaster ver\x00\x00\x03\x00\x02\x00rc1\0\0\0",
+            b"SmartCoaster ver\x00\x00\x03\x00\x01\x00rc2\0\0\0",
+            b"SmartCoaster ver\x00\x00\x03\x00\x01\x00\0\0\0\0\0\0",
+        ] {
+            let error = check_application(MANIFEST, block).unwrap_err();
+            assert!(error.contains("0.3.1-rc1"), "{error}");
+        }
     }
 
     #[test]
     fn refuses_a_manifest_without_a_version() {
-        let image = image(b"SmartCoaster ver\x00\x00\x03\x00\x01\x00\x00\x00");
-        let error = check_image("[package]\nname = \"app\"\n", &image).unwrap_err();
+        let error = check_application("[package]\nname = \"app\"\n", BLOCK).unwrap_err();
         assert!(error.contains("version"), "{error}");
     }
 }

@@ -1,0 +1,420 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+
+//! Checks the versions of the package and of the released parts, as docs/RELEASE_PROCESS.md describes.
+
+use smartcoaster_messages::custom_data_types::VersionNumber;
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+const PACKAGE_VERSION_PATH: &str = "PACKAGE_VERSION";
+
+/// The crates that have a version of their own in a release.
+const PARTS: [&str; 3] = [
+    "smartcoaster-application",
+    "smartcoaster-bootloader",
+    "firmware-loader-cli",
+];
+
+/// The last number of a development version. No release has it.
+const DEVELOPMENT_PATCH: u16 = 999;
+
+/// What the checks need to know about one part.
+struct Part {
+    name: &'static str,
+    version: String,
+    /// Its version in the last full release, if it was in that release
+    released: Option<String>,
+    /// Whether its files, or those of a crate that it uses, differ from the last full release
+    changed: bool,
+}
+
+struct Versions<'a> {
+    package: &'a str,
+    parts: &'a [Part],
+    /// Whether another commit has the tag of the package version
+    released_elsewhere: bool,
+    /// The release tag that is being built
+    tag: Option<&'a str>,
+}
+
+/// `tag` is the release tag that is being built, if any.
+pub fn run(tag: Option<&str>) -> Result<(), String> {
+    let package = read(PACKAGE_VERSION_PATH)?.trim().to_string();
+    if VersionNumber::from_text(&package).is_none() {
+        return Err(format!(
+            "{PACKAGE_VERSION_PATH} does not hold a version: {package}"
+        ));
+    }
+    let last_release = last_full_release(&git(&["tag", "--list", "v*"])?, &package)
+        .ok_or("No tag of an earlier full release was found. Fetch the tags: git fetch --tags")?;
+
+    let mut parts = Vec::new();
+    for name in PARTS {
+        let manifest = format!("{name}/Cargo.toml");
+        let released = git(&["show", &format!("{last_release}:{manifest}")]).ok();
+        parts.push(Part {
+            name,
+            version: manifest_version(&read(&manifest)?)?,
+            released: released
+                .map(|manifest| manifest_version(&manifest))
+                .transpose()?,
+            changed: has_changed(name, &last_release)?,
+        });
+    }
+
+    let problems = problems(&Versions {
+        package: &package,
+        parts: &parts,
+        released_elsewhere: is_tag_of_another_commit(&format!("v{package}"))?,
+        tag,
+    });
+    if !problems.is_empty() {
+        return Err(format!(
+            "The versions are wrong:\n- {}\nSee docs/RELEASE_PROCESS.md",
+            problems.join("\n- ")
+        ));
+    }
+
+    println!("package: {package}, after {last_release}");
+    for part in parts {
+        println!("{}: {}", part.name, part.version);
+    }
+    println!("✓ The versions are right");
+    Ok(())
+}
+
+fn problems(versions: &Versions) -> Vec<String> {
+    let named = || {
+        let parts = versions.parts.iter();
+        std::iter::once(("package", versions.package))
+            .chain(parts.map(|part| (part.name, part.version.as_str())))
+    };
+
+    let wrong_form = named().filter(|(_, version)| !has_right_form(version));
+    let mut problems: Vec<_> = wrong_form
+        .map(|(name, version)| {
+            format!(
+                "{name} has version {version}, which is neither a release version, such as 2026.2.0 or 2026.2.0-rc1, \
+                 nor a development version, such as 2026.2.999-dev"
+            )
+        })
+        .collect();
+    if !problems.is_empty() {
+        return problems;
+    }
+
+    let in_development = named().filter(|(_, version)| is_development(version));
+    let in_development: Vec<_> = in_development.map(|(name, _)| name).collect();
+    if !in_development.is_empty() && in_development.len() != named().count() {
+        problems.push(format!(
+            "only some have a development version: {}",
+            in_development.join(", ")
+        ));
+    }
+
+    let package = versions.package;
+    if versions.released_elsewhere {
+        problems.push(format!(
+            "v{package} is already the tag of another commit. Set the development versions"
+        ));
+    }
+
+    for part in versions.parts {
+        if part.changed && part.released.as_ref() == Some(&part.version) {
+            problems.push(format!(
+                "{} has changed since the last full release, but still has version {}",
+                part.name, part.version
+            ));
+        }
+    }
+
+    if let Some(tag) = versions.tag {
+        if tag.strip_prefix('v') != Some(package) {
+            problems.push(format!(
+                "the tag is {tag}, but the package version is {package}"
+            ));
+        } else if is_development(package) {
+            problems.push(format!(
+                "the tag {tag} is for a development version, which cannot be released"
+            ));
+        }
+    }
+    problems
+}
+
+fn has_right_form(text: &str) -> bool {
+    VersionNumber::from_text(text).is_some_and(|version| {
+        let right_patch = match version.suffix() {
+            "dev" => version.patch() == DEVELOPMENT_PATCH,
+            _ => version.patch() < DEVELOPMENT_PATCH,
+        };
+        // Written in another way, such as 01.2.3, it would not match a tag
+        right_patch && version.to_string() == text
+    })
+}
+
+fn is_development(version: &str) -> bool {
+    version.ends_with("-dev")
+}
+
+fn read(path: impl AsRef<Path>) -> Result<String, String> {
+    let path = path.as_ref();
+    fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))
+}
+
+/// The output of a git command, or its error message.
+fn git(args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .args(args)
+        .output()
+        .map_err(|e| format!("Could not run git: {e}"))?;
+    if !output.status.success() {
+        let error = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("git {} failed: {error}", args.join(" ")));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The package's own version in the text of a `Cargo.toml`. It is the only one at the start of a line.
+pub fn manifest_version(manifest: &str) -> Result<String, String> {
+    manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .map(|value| value.trim().trim_matches('"').to_string())
+        .ok_or_else(|| "A Cargo.toml has no version".to_string())
+}
+
+fn is_tag_of_another_commit(tag: &str) -> Result<bool, String> {
+    let commit = format!("refs/tags/{tag}^{{commit}}");
+    match git(&["rev-parse", "--quiet", "--verify", &commit]) {
+        Ok(tagged) => Ok(tagged != git(&["rev-parse", "HEAD"])?),
+        Err(_) => Ok(false),
+    }
+}
+
+/// The newest tag of a full release that is older than the package version, from a list with one tag on each line.
+fn last_full_release(tags: &str, package: &str) -> Option<String> {
+    let numbers = |version: &VersionNumber| (version.major(), version.minor(), version.patch());
+    let package = numbers(&VersionNumber::from_text(package)?);
+    tags.lines()
+        .filter_map(|tag| Some((VersionNumber::from_text(tag.strip_prefix('v')?)?, tag)))
+        .filter(|(version, _)| version.suffix().is_empty() && numbers(version) < package)
+        .max_by_key(|(version, _)| numbers(version))
+        .map(|(_, tag)| tag.to_string())
+}
+
+fn has_changed(part: &str, since: &str) -> Result<bool, String> {
+    let mut folders = BTreeSet::new();
+    add_folders(part, &mut folders, &|folder| {
+        read(Path::new(folder).join("Cargo.toml"))
+    })?;
+    // Both memory.x files include this one
+    let paths = folders
+        .iter()
+        .map(String::as_str)
+        .chain(["memory_common.x"]);
+
+    let mut args = vec!["diff", "--name-only", since, "--"];
+    args.extend(paths);
+    Ok(!git(&args)?.is_empty())
+}
+
+/// Adds the folder of a crate, and those of the crates in this repository that it is built with.
+fn add_folders(
+    folder: &str,
+    folders: &mut BTreeSet<String>,
+    manifest: &impl Fn(&str) -> Result<String, String>,
+) -> Result<(), String> {
+    if !folders.insert(folder.to_string()) {
+        return Ok(());
+    }
+    let mut is_built_with = false;
+    for line in manifest(folder)?.lines() {
+        if line.starts_with('[') {
+            is_built_with = line.contains("dependencies") && !line.contains("dev-dependencies");
+        } else if is_built_with
+            && let Some((_, path)) = line.split_once("path = \"../")
+            && let Some((other, _)) = path.split_once('"')
+        {
+            add_folders(other, folders, manifest)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(name: &'static str, version: &str) -> Part {
+        Part {
+            name,
+            version: version.into(),
+            released: Some("0.4.0".into()),
+            changed: true,
+        }
+    }
+
+    fn check(package: &str, parts: &[Part], tag: Option<&str>) -> Vec<String> {
+        problems(&Versions {
+            package,
+            parts,
+            released_elsewhere: false,
+            tag,
+        })
+    }
+
+    fn assert_one_problem(problems: Vec<String>, text: &str) {
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains(text), "{problems:?}");
+    }
+
+    #[test]
+    fn accepts_development_versions() {
+        let parts = [
+            part("app", "0.3.999-dev"),
+            part("bootloader", "0.4.999-dev"),
+        ];
+        assert_eq!(check("2026.1.999-dev", &parts, None), [""; 0]);
+    }
+
+    #[test]
+    fn accepts_a_release_with_and_without_its_tag() {
+        let unchanged = Part {
+            changed: false,
+            ..part("bootloader", "0.4.0")
+        };
+        let parts = [part("app", "0.5.0"), unchanged];
+        for tag in [None, Some("v2026.2.0")] {
+            assert_eq!(check("2026.2.0", &parts, tag), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn accepts_a_release_before_the_final_one() {
+        for suffix in ["alpha", "beta", "rc1", "rc999"] {
+            let package = format!("2026.2.0-{suffix}");
+            let parts = [part("app", &format!("0.5.0-{suffix}"))];
+            let tag = format!("v{package}");
+            assert_eq!(check(&package, &parts, Some(&tag)), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn refuses_versions_of_the_wrong_form() {
+        for version in [
+            "0.5",
+            "0.5.0-test",
+            "00.5.0",
+            "0.5.999",
+            "0.5.0-dev",
+            "0.5.999-rc1",
+            "0.5.1000",
+        ] {
+            assert_one_problem(check("2026.2.0", &[part("app", version)], None), version);
+            assert_one_problem(check(version, &[], None), version);
+        }
+    }
+
+    #[test]
+    fn refuses_development_and_release_versions_together() {
+        let development = [part("app", "0.3.999-dev"), part("bootloader", "0.5.0")];
+        for package in ["2026.1.999-dev", "2026.2.0"] {
+            assert_one_problem(check(package, &development, None), "development");
+        }
+        let parts = [part("app", "0.3.999-dev")];
+        assert_one_problem(check("2026.2.0", &parts, None), "development");
+    }
+
+    #[test]
+    fn refuses_a_package_version_that_was_released_from_another_commit() {
+        let problems = problems(&Versions {
+            package: "2026.2.0",
+            parts: &[part("app", "0.5.0")],
+            released_elsewhere: true,
+            tag: None,
+        });
+        assert_one_problem(problems, "v2026.2.0");
+    }
+
+    #[test]
+    fn refuses_a_changed_part_with_its_released_version() {
+        let parts = [part("app", "0.5.0"), part("bootloader", "0.4.0")];
+        assert_one_problem(check("2026.2.0", &parts, None), "bootloader");
+    }
+
+    #[test]
+    fn accepts_a_part_that_was_not_in_the_last_release() {
+        let new = Part {
+            released: None,
+            ..part("tool", "0.4.0")
+        };
+        assert_eq!(check("2026.2.0", &[new], None), [""; 0]);
+    }
+
+    #[test]
+    fn refuses_a_tag_that_is_not_the_package_version() {
+        let parts = [part("app", "0.5.0")];
+        for tag in ["v2026.2.1", "v2026.2.0-rc1", "2026.2.0", "v0.5.0"] {
+            assert_one_problem(check("2026.2.0", &parts, Some(tag)), tag);
+        }
+    }
+
+    #[test]
+    fn refuses_a_tag_of_a_development_version() {
+        let parts = [part("app", "0.3.999-dev")];
+        let problems = check("2026.1.999-dev", &parts, Some("v2026.1.999-dev"));
+        assert_one_problem(problems, "development");
+    }
+
+    #[test]
+    fn finds_the_last_full_release() {
+        let tags =
+            "v0.3.0\nv2026.1.0\nv2026.10.0\nv2026.2.0\nv2026.2.0-rc1\nv2026.3.0-beta\nvnext\n";
+        for (package, release) in [
+            ("2026.1.999-dev", Some("v2026.1.0")),
+            ("2026.2.0-rc2", Some("v2026.1.0")),
+            ("2026.2.0", Some("v2026.1.0")),
+            ("2026.3.0", Some("v2026.2.0")),
+            ("2026.10.999-dev", Some("v2026.10.0")),
+            ("0.3.0", None),
+        ] {
+            let found = last_full_release(tags, package);
+            assert_eq!(found.as_deref(), release, "{package}");
+        }
+    }
+
+    #[test]
+    fn finds_the_crates_that_a_part_is_built_with() {
+        let manifest = |folder: &str| {
+            Ok(match folder {
+                "app" => {
+                    "[package]\nversion = \"1.0.0\"\n[dependencies]\ncore = { path = \"../core\" }\n\
+                     other = \"1.0\"\n[build-dependencies]\ngen = { version = \"1\", path = \"../gen\" }\n\
+                     [dev-dependencies]\ntests = { path = \"../tests\" }\n"
+                }
+                "core" => "[dependencies.messages]\npath = \"../messages\"\n",
+                "gen" | "messages" => "[package]\n",
+                other => return Err(format!("{other} is not needed")),
+            }
+            .to_string())
+        };
+        let mut folders = BTreeSet::new();
+        add_folders("app", &mut folders, &manifest).unwrap();
+        assert_eq!(Vec::from_iter(folders), ["app", "core", "gen", "messages"]);
+    }
+}

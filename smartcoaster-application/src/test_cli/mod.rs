@@ -20,8 +20,8 @@ mod usb;
 use crate::storage::log_config::Logs;
 use crate::storage::storage_manager::{BlockingAsyncPartition, NV_STORAGE};
 use crate::{
-    APP_CHANNEL, BUILD_INFO, DISPLAY_MIRROR, DRINK_MONITOR_CHANNEL, HEAP, HEAP_SIZE, HMI_CHANNEL,
-    LED_COUNT, UI_ACTION_CHANNEL, WEIGHT_CHANNEL, WEIGHT_REQUEST_CHANNEL,
+    APP_CHANNEL, DISPLAY_MIRROR, DRINK_MONITOR_CHANNEL, HEAP, HEAP_SIZE, HMI_CHANNEL, LED_COUNT,
+    UI_ACTION_CHANNEL, WEIGHT_CHANNEL, WEIGHT_REQUEST_CHANNEL,
 };
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::addr_of;
@@ -38,6 +38,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use portable_atomic::AtomicUsize;
 use smart_leds::RGB8;
+use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use smartcoaster_core::test_cli::{
@@ -155,9 +156,9 @@ fn stack_use() -> StackUse {
     }
 }
 
-pub fn spawn(spawner: SendSpawner, usb: Peri<'static, USB>) {
+pub fn spawn(spawner: SendSpawner, usb: Peri<'static, USB>, build_info: &'static BuildInfo) {
     spawner.must_spawn(observer_task());
-    spawner.must_spawn(command_task(usb));
+    spawner.must_spawn(command_task(usb, build_info));
 }
 
 /// Call this with the executor of the display task. A write to the display blocks that executor, so a reset from one of its
@@ -182,7 +183,7 @@ async fn observer_task() {
 }
 
 #[embassy_executor::task]
-async fn command_task(usb: Peri<'static, USB>) {
+async fn command_task(usb: Peri<'static, USB>, build_info: &'static BuildInfo) {
     // The USB parts cannot be sent to another executor, so they are made in the one that uses them
     // SAFETY: this is an embassy executor
     let spawner = unsafe { Spawner::for_current_executor().await };
@@ -204,7 +205,7 @@ async fn command_task(usb: Peri<'static, USB>) {
                 weight: &WEIGHT_CHANNEL,
                 weight_request: &WEIGHT_REQUEST_CHANNEL,
             },
-            build_info: &BUILD_INFO,
+            build_info,
             clock: RtcAccessor::new().unwrap(),
             last: LastRequest::default(),
             encoder: None,

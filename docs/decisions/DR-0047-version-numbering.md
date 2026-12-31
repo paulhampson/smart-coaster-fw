@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | New: SYS-13. Changed: SET-12, BOOT-07, SYS-06 |
 | **Related** | [#74](https://github.com/paulhampson/smart-coaster-fw/issues/74). Settles [OI-0016](../OPEN_ITEMS.md), and part of [OI-0009](../OPEN_ITEMS.md). Builds on [DR-0023](DR-0023-exchange-real-versions.md) |
 
@@ -17,7 +17,7 @@ The first version of this record gave options for five questions. On 2026-12-31,
   of its own, and that the About screen shows the package version and the individual parts
 - asked for an arrow on the About screen, to show that the user can move up and down
 
-The record now describes those choices, and waits for approval.
+The record describes those choices.
 
 ## Context
 

@@ -28,3 +28,16 @@ __bootloader_active_end = ORIGIN(ACTIVE) + LENGTH(ACTIVE) - ORIGIN(BOOT2);
 
 __bootloader_dfu_start = ORIGIN(DFU) - ORIGIN(BOOT2);
 __bootloader_dfu_end = ORIGIN(DFU) + LENGTH(DFU) - ORIGIN(BOOT2);
+
+/* The version of the bootloader, for the application to find. Its place must not change - see image_version.rs in
+ * smartcoaster-messages. The program follows it. */
+SECTIONS
+{
+    .image_version ADDR(.vector_table) + SIZEOF(.vector_table) : ALIGN(4)
+    {
+        KEEP(*(.image_version));
+        . = ALIGN(4);
+    } > FLASH
+} INSERT AFTER .vector_table;
+
+_stext = ADDR(.image_version) + SIZEOF(.image_version);
