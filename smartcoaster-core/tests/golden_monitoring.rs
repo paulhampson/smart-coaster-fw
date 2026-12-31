@@ -13,17 +13,19 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 //! UI-MON: every monitoring layout matches its reference image. DSP-01, DSP-03 to DSP-07, DSP-09, DSP-17.
+//! The diagnostic layout is checked too. The encoder cannot select it.
 
 mod common;
 
-use common::MemorySettings;
 use common::golden::Golden;
 use common::screens::{BUILD_INFO, Screens, with_screens};
+use common::{MemorySettings, run};
 use smartcoaster_core::application::application_state::ApplicationState;
 use smartcoaster_core::application::messaging::ApplicationData;
 use smartcoaster_core::drink_monitor::messaging::DrinkMonitoringUpdate::{
-    self, DayAverageHourlyConsumptionRate, LastHour, LastHourConsumptionRate, ScaleWarning, TargetConsumption,
-    TargetMode, TargetRate, TotalConsumed, UpdateMonitoringSubstate,
+    self, Consumption, DayAverageHourlyConsumptionRate, LastHour, LastHourConsumptionRate,
+    ScaleWarning, TargetConsumption, TargetMode, TargetRate, TotalConsumed,
+    UpdateMonitoringSubstate,
 };
 use smartcoaster_core::drink_monitor::messaging::MonitoringStateSubstates::{
     Error, VesselPlaced, VesselRemoved,
@@ -31,9 +33,13 @@ use smartcoaster_core::drink_monitor::messaging::MonitoringStateSubstates::{
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions::{
     Daily, Hourly,
 };
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_test_macros::req;
 
 const LAYOUTS: [&str; 5] = ["1", "2", "3", "4", "5"];
+
+/// The stored number of the diagnostic layout
+const DIAGNOSTIC_LAYOUT: u8 = 5;
 
 /// What the drink monitor reports.
 struct Figures {
@@ -148,6 +154,17 @@ fn monitoring_screens_match_their_references() {
         let error = Error("Scale reading failed. Restart device");
         report(&screens, UpdateMonitoringSubstate(error)).await;
         golden.add("scale-error", &screens.frame().await);
+    });
+
+    let settings = MemorySettings::default();
+    let layout = SettingValue::SmallUInt(DIAGNOSTIC_LAYOUT);
+    run((&settings).save_setting(SettingsAccessorId::MonitoringDisplayIndex, layout)).unwrap();
+    with_screens(&settings, BUILD_INFO, async |screens| {
+        screens.state(ApplicationState::Monitoring).await;
+        report(&screens, UpdateMonitoringSubstate(VesselPlaced)).await;
+        report_figures(&screens, &TYPICAL).await;
+        report(&screens, Consumption(50.0)).await;
+        golden.add("layout-diagnostic-typical", &screens.frame().await);
     });
     golden.check();
 }

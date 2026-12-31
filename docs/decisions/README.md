@@ -50,7 +50,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0043](DR-0043-time-the-button-hold-by-the-clock.md) | Time the button hold at power-on by the clock, and draw the hold message once | Approved |
 | [DR-0044](DR-0044-one-log-message-per-failure.md) | Show one message per failure in the web page log | Approved |
 | [DR-0045](DR-0045-web-module-output-folder.md) | Build the web module into the folder that the web page loads it from | Approved |
-| [DR-0048](DR-0048-one-unit-label-for-rates.md) | Use ml/hour as the unit label on every monitoring screen | Proposed |
+| [DR-0048](DR-0048-one-unit-label-for-rates.md) | Use ml/hour as the unit label on every monitoring screen | Approved |
 
 ## Status
 

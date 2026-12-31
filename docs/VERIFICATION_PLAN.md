@@ -162,7 +162,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 
 | ID | Subject |
 |---|---|
-| UI-MON | The five monitoring layouts, with typical, zero, maximum and over-target values |
+| UI-MON | The five monitoring layouts, with typical, zero, maximum and over-target values, and the diagnostic layout, which cannot be selected |
 | UI-MENU | Every settings menu page, highlighted item and option |
 | UI-SET | Number, time, date, confirmation, calibration, test mode, About, heap and error screens |
 | UI-BOOT | Every bootloader screen |

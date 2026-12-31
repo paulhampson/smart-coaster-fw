@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Waiting for the developer* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | DSP-03. Its status does not change |
 | **Related** | Issue [#20](https://github.com/paulhampson/smart-coaster-fw/issues/20). Verification plan, test UI-MON. Follows [DR-0033](DR-0033-number-layout-on-monitoring-and-target-screens.md), which set the layout of these labels |
 
