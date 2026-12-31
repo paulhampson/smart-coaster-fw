@@ -443,17 +443,17 @@ light cup needs a lower one, and a scale that drifts needs a higher one. The dev
 number of three digits.
 
 **Decision.** Device & System gets a new item, **Empty up to**. It opens the number screen that the targets use, with **three
-digits, from 0 to 999 g**. The default is 30 g, as now.
+digits, from 10 to 999 g**. The default is 30 g, as now.
 
-- Each digit is changed on its own, then the user chooses Save or Cancel. The value stops at 0 and at 999.
+- Each digit is changed on its own, then the user chooses Save or Cancel. The value stops at 10 and at 999.
 - The drink monitor reads the limit at start-up, and uses a new one from the next time a vessel is lifted.
-- At 0 g, no weight is taken for the empty coaster unless the scale shows exactly 0. The empty weight then stays at 0 g.
+- The developer has set the minimum of 10 g. A smaller change does not count as a vessel either.
 - **Stored data:** it is a new entry with the next free key, 11, of type `u32` in grams, like the targets. Settings that are
   already stored do not change. A coaster that has none uses 30 g. Older firmware does not read the key.
-- The test command `setting` gets the name `empty-limit`, and takes 0 to 999.
+- The test command `setting` gets the name `empty-limit`, and takes 10 to 999.
 - **Number screen:** subtracting more than is left gives 0 today only because release builds let the number wrap round. A
   debug build stops there. With a default of 30 g, turning the first digit back does this at once, so the screen now
-  stops at 0 on purpose. What the user sees does not change.
+  does the subtraction safely. The targets behave as before, and the empty limit stops at 10 g.
 
 **User interface.** These are reference images from the real screen code, with a trial version.
 
@@ -475,7 +475,8 @@ The LEDs, the web page and the command-line tool do not change.
 |---|---|---|
 | Do nothing, and keep 30 g | One item less in the menu | The developer has asked for a setting |
 | A list in the menu with 10, 20, 30, 50 and 100 g | Fewer steps, and the menu shows the value. No limit so high that it undoes follow-up 3 | The developer has decided on a number field |
-| Allow only a smaller range, such as 5 to 200 g | Keeps out limits that make little sense | The highest useful limit depends on the vessels. The number screen already works with any range, so this is easy to change |
+| Allow a limit below 10 g | The empty weight could be kept at 0 g | The developer has decided on 10 g. A lower limit would leave out the drift that the empty weight is there for |
+| A lower maximum, such as 200 g | Keeps out limits that make little sense | The highest useful limit depends on the vessels. The number screen already works with any range, so this is easy to change |
 | Put it under Drink Monitoring | Next to the other monitoring settings | That page would no longer fit on the screen without scrolling. The limit is about the scale, so it is next to Calibration |
 | Another name, such as `Empty limit` | Shorter | With the number, `Empty up to 030 g` reads as a sentence and explains itself |
 
@@ -492,7 +493,7 @@ The LEDs, the web page and the command-line tool do not change.
 
 | Test | Requirement |
 |---|---|
-| UI-SET, new: the number screen stops at 0 and at 999, and saves the limit | SET-15 |
+| UI-SET, new: the number screen stops at 10 and at 999, and saves the limit | SET-15 |
 | CT-MON, new: the limit is used when it is stored, when it is changed while running, and when it is missing | SET-15 |
 | CT-STO: the test of all settings and their keys also covers the new one | NVM-01 |
 | UI-MENU: one new reference image. Five of the same page change, because the new item is on them | SET-15 |
@@ -505,7 +506,7 @@ The LEDs, the web page and the command-line tool do not change.
 Requirements, section 5:
 
 ```diff
-+| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 0 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
++| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 10 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
 ```
 
 Architecture, section 6.2:
@@ -551,10 +552,12 @@ UI specification, section 7.1. It also gets the picture of the new screen:
 -| Hourly | `Hourly Target` | 0 to 1000 ml/hour | 4 |
 +| Daily target | `Daily Target` | 0 to 10000 ml/day | 5 |
 +| Hourly target | `Hourly Target` | 0 to 1000 ml/hour | 4 |
-+| Empty limit | `Empty up to` | 0 to 999 g | 3 |
++| Empty limit | `Empty up to` | 10 to 999 g | 3 |
 ```
 
 ```diff
+-- The value stops at the ends of the range. Subtracting more than is left gives 0.
++- The value stops at the ends of the range. Subtracting more than is left gives the lowest value.
 +- **The empty limit** matters only after a scale error (SET-15). The last weight up to this limit when a vessel was lifted
 +  counts as the empty coaster. More than that is a vessel that something was taken out of. The coaster uses this to tell a
 +  drink during the error from a lifted vessel.
