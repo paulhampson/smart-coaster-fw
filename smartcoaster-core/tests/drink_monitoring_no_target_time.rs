@@ -33,7 +33,6 @@ fn time(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
 }
 
 #[test]
-#[should_panic(expected = "issue #17:")]
 #[req("TGT-03", "TGT-04")]
 fn whole_target_is_not_due_in_the_morning() {
     let settings = MemorySettings::with(&[(
@@ -53,10 +52,9 @@ fn whole_target_is_not_due_in_the_morning() {
             let updates = sent.take();
             // With no target type stored either, the target is daily
             assert_last(&updates, Update::TargetConsumption(2000.0));
-            assert!(
-                !updates.contains(&Update::TargetRate(2000.0)),
-                "issue #17: all of the daily target is due at 10:00"
-            );
+            // The target time is 21:00 until one is stored
+            assert_last(&updates, Update::TargetRate(2000.0 / 11.0));
+            assert_last(&updates, Update::LastHour(false));
         };
         run_monitor(&scale, &settings, &sent, script).await;
     });

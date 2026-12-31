@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | TGT-03 and TGT-04, whose statuses do not change |
 | **Related** | Fixes [#17](https://github.com/paulhampson/smart-coaster-fw/issues/17). Settles OI-0001 and adds OI-0020 in [open items](../OPEN_ITEMS.md). Follows [DR-0009](DR-0009-drink-calculations.md) |
 

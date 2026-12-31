@@ -70,8 +70,8 @@ fn daily_target() {
     let target = coaster.get("setting get target-daily");
 
     menu.select(&mut coaster, "Daily Target Time");
-    // From 00:00
-    enter(&mut coaster, 20);
+    // From 21:00, the time until one is set
+    enter(&mut coaster, -1);
     enter(&mut coaster, 30);
     coaster.click();
     assert_eq!(coaster.state(), "Settings");

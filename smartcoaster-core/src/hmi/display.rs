@@ -34,7 +34,9 @@ use crate::hmi::screens::settings_screens::test_mode::TestModeScreen;
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::logging::{Debug2Format, debug, error, trace, warn};
 use crate::rtc::accessor::RtcAccessor;
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use crate::storage::settings::{
+    DEFAULT_DAILY_TARGET_TIME, SettingValue, SettingsAccessor, SettingsAccessorId,
+};
 use chrono::{NaiveDateTime, NaiveTime};
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::WaitResult;
@@ -196,16 +198,14 @@ where
     }
 
     async fn setup_monitoring_target_time_selection(&mut self) {
-        let value = if let SettingValue::Time(value) = self
+        let value = if let Some(SettingValue::Time(value)) = self
             .settings
             .get_setting(SettingsAccessorId::MonitoringDailyTargetTime)
             .await
-            .unwrap_or(SettingValue::Time(
-                NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
-            )) {
+        {
             value
         } else {
-            NaiveTime::from_hms_opt(0, 0, 0).unwrap()
+            DEFAULT_DAILY_TARGET_TIME
         };
 
         self.time_entry_screen = SetTimeScreen::new(

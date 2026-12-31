@@ -202,7 +202,7 @@ below it.
 | | Exit | Exit | Monitoring | |
 | **Drink Monitoring** | Target type | Selector | Daily, Hourly | Daily |
 | | Target | Action | Target screen for the current type (7.1) | 0 |
-| | Daily Target Time | Action | Time screen (7.2) | 00:00 |
+| | Daily Target Time | Action | Time screen (7.2) | 21:00 |
 | | Clear logged data | Action | Confirmation screen (7.3) | |
 | | Back | Back | Settings | |
 | **Device & System** | *LEDs* | Section | | |
