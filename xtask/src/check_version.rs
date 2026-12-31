@@ -51,6 +51,8 @@ struct Versions<'a> {
     parts: &'a [Part],
     /// Whether another commit has the tag of the package version
     released_elsewhere: bool,
+    /// The tag of the full release that the package version comes before, if there is one already
+    final_release: Option<&'a str>,
     /// The release tag that is being built
     tag: Option<&'a str>,
 }
@@ -88,6 +90,7 @@ pub fn run(tag: Option<&str>) -> Result<(), String> {
         last_release: last_release.trim_start_matches('v'),
         parts: &parts,
         released_elsewhere: is_tag_of_another_commit(&format!("v{package}"))?,
+        final_release: final_release(&tags, &package),
         tag,
     });
     if !problems.is_empty() {
@@ -151,6 +154,12 @@ fn problems(versions: &Versions) -> Vec<String> {
         problems.push(format!(
             "the package has version {package}, which is behind the last full release, {}",
             versions.last_release
+        ));
+    }
+    // The last full release has lower numbers than a package that is not for development, so this is not seen above
+    if let Some(tag) = versions.final_release {
+        problems.push(format!(
+            "the package has version {package}, but its full release {tag} exists already"
         ));
     }
     for part in versions.parts {
@@ -269,11 +278,22 @@ fn is_tag_of_another_commit(tag: &str) -> Result<bool, String> {
 
 /// The tags of alphas, betas and release candidates, from a list with one tag on each line.
 fn tags_before_final(tags: &str) -> impl Iterator<Item = &str> {
-    tags.lines().filter(|tag| {
-        tag.strip_prefix('v').is_some_and(|version| {
-            has_right_form(version) && version.contains('-') && !is_development(version)
-        })
-    })
+    tags.lines()
+        .filter(|tag| tag.strip_prefix('v').is_some_and(is_before_final))
+}
+
+/// Whether this is the version of an alpha, beta or release candidate.
+fn is_before_final(version: &str) -> bool {
+    has_right_form(version) && version.contains('-') && !is_development(version)
+}
+
+/// The tag of the full release with the same numbers as an alpha, beta or release candidate.
+fn final_release<'a>(tags: &'a str, package: &str) -> Option<&'a str> {
+    let (version, _) = package
+        .split_once('-')
+        .filter(|_| is_before_final(package))?;
+    tags.lines()
+        .find(|tag| tag.strip_prefix('v') == Some(version))
 }
 
 /// The first of these tags at which a part had this version, but other files than now.
@@ -365,6 +385,7 @@ mod tests {
             last_release: "2026.1.0",
             parts,
             released_elsewhere: false,
+            final_release: None,
             tag,
         })
     }
@@ -462,9 +483,44 @@ mod tests {
             last_release: "2026.1.0",
             parts: &[part("app", "0.5.0")],
             released_elsewhere: true,
+            final_release: None,
             tag: None,
         });
         assert_one_problem(problems, "v2026.2.0");
+    }
+
+    #[test]
+    fn refuses_a_candidate_for_a_full_release_that_exists() {
+        for suffix in ["alpha", "beta", "rc2"] {
+            let problems = problems(&Versions {
+                package: &format!("2026.2.0-{suffix}"),
+                last_release: "2026.1.0",
+                parts: &[part("app", &format!("0.5.0-{suffix}"))],
+                released_elsewhere: false,
+                final_release: Some("v2026.2.0"),
+                tag: None,
+            });
+            assert_one_problem(problems, "v2026.2.0 ");
+        }
+    }
+
+    #[test]
+    fn finds_the_full_release_that_a_candidate_comes_before() {
+        let tags = "v2026.1.0\nv2026.2.0-rc1\nv2026.2.0\nv2026.3.0\nv2026.4.0-rc1\n";
+        for (package, release) in [
+            ("2026.2.0-alpha", Some("v2026.2.0")),
+            ("2026.2.0-beta", Some("v2026.2.0")),
+            ("2026.2.0-rc2", Some("v2026.2.0")),
+            // A fix to an older release
+            ("2026.2.1-rc1", None),
+            ("2026.2.1", None),
+            ("2026.4.0-rc2", None),
+            // The full release itself, and development
+            ("2026.2.0", None),
+            ("2026.3.999-dev", None),
+        ] {
+            assert_eq!(final_release(tags, package), release, "{package}");
+        }
     }
 
     #[test]

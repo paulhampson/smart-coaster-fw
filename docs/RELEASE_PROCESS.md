@@ -48,6 +48,7 @@ application from the latest full release.
 | Every pull request, push to `main` and tag | `cargo xtask check-version`: the four versions have the right form, and are all for development or all for release | Correct the versions |
 | Same | It also checks that in a full release, no part has a version that ends in `-alpha`, `-beta` or `-rc` and a number | Give the part its final version |
 | Same | It also checks that no version is behind the last full release | Raise the version |
+| Same | It also checks that an alpha, beta or release candidate does not come after its full release, such as 2026.2.0-rc2 after 2026.2.0 | Raise the package version |
 | Same | It also checks that the package version was not released from another commit | Merge the development versions |
 | Same | It also checks that a part with the version of the last full release has not changed since | Raise its version |
 | Same | It also checks that a part with the version that it had in an alpha, beta or release candidate has not changed since | Raise its version |
