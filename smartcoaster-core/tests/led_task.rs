@@ -48,6 +48,8 @@ const MONITORING_GREEN: RGB8 = RGB8::new(50, 168, 82);
 const MONITORING_AMBER: RGB8 = RGB8::new(245, 203, 66);
 const MONITORING_RED: RGB8 = RGB8::new(227, 54, 54);
 
+const SCALE_ERROR: Substate = Substate::Error("Scale reading failed. Restart device");
+
 /// What the user sees, with the time for one turn or pulse
 #[derive(Debug, PartialEq)]
 enum Pattern {
@@ -111,6 +113,12 @@ impl Leds<'_> {
             .publish(Update::LastHourConsumptionRate(last_hour))
             .await;
         self.monitor.publish(Update::TargetRate(target)).await;
+    }
+
+    async fn substate(&self, substate: Substate) {
+        self.monitor
+            .publish(Update::UpdateMonitoringSubstate(substate))
+            .await;
     }
 
     async fn frames(&self, ms: u64) -> Vec<Frame> {
@@ -366,7 +374,6 @@ fn there_are_30_frames_a_second() {
 }
 
 #[test]
-#[should_panic(expected = "issue #15:")]
 #[req("LED-02")]
 fn scale_error_while_monitoring_is_shown() {
     with_leds(&full_brightness(), async |leds| {
@@ -374,12 +381,41 @@ fn scale_error_while_monitoring_is_shown() {
         leds.rates(100.0, 100.0).await;
         leds.expect(turning(MONITORING_GREEN, 4060)).await;
 
-        let error = Substate::Error("Scale reading failed. Restart device");
-        leds.monitor
-            .publish(Update::UpdateMonitoringSubstate(error))
-            .await;
-        let seen = leds.pattern().await;
-        assert!(matches(&seen, &pulse(RED)), "issue #15: {seen:?}");
+        leds.substate(SCALE_ERROR).await;
+        leds.expect(pulse(RED)).await;
+        // The regular updates do not hide it
+        leds.rates(100.0, 1000.0).await;
+        leds.expect(pulse(RED)).await;
+
+        // Like the message on the screen, it stays until a vessel is moved
+        for substate in [Substate::VesselPlaced, Substate::VesselRemoved] {
+            leds.substate(SCALE_ERROR).await;
+            leds.expect(pulse(RED)).await;
+            leds.substate(substate).await;
+            leds.expect(turning(MONITORING_RED, 1390)).await;
+        }
+    });
+}
+
+#[test]
+#[req("LED-02")]
+fn scale_error_is_shown_only_while_monitoring() {
+    with_leds(&full_brightness(), async |leds| {
+        leds.enter(State::Settings).await;
+        leds.substate(SCALE_ERROR).await;
+        leds.expect(Pattern::Steady(PURPLE)).await;
+
+        // Without waiting for the drink monitor
+        leds.enter(State::Monitoring).await;
+        leds.expect(pulse(RED)).await;
+
+        leds.enter(State::Settings).await;
+        leds.expect(Pattern::Steady(PURPLE)).await;
+        leds.substate(Substate::VesselPlaced).await;
+        leds.expect(Pattern::Steady(PURPLE)).await;
+        leds.enter(State::Monitoring).await;
+        leds.rates(100.0, 100.0).await;
+        leds.expect(turning(MONITORING_GREEN, 4060)).await;
     });
 }
 

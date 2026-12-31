@@ -155,7 +155,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
-| CT-LED | LED manager and controller | Pattern for each state; colour at each threshold; brightness; 30 frames per second |
+| CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure |
 
@@ -665,7 +665,7 @@ the pull request that builds it.
 | Requirement | Off device | On target |
 |---|---|---|
 | LED-01 | CT-LED | HT-15 |
-| LED-02 | CT-LED | HT-15, HT-16 |
+| LED-02 | CT-LED, SIM-ERR | HT-15, HT-16 |
 | LED-03 | CT-LED | HT-15 |
 
 **Time**
