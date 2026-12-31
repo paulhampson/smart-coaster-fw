@@ -81,6 +81,59 @@ fn scale_fault_while_monitoring() {
 
 #[test]
 #[req("WGH-05")]
+fn scale_fault_as_a_vessel_is_lifted() {
+    let mut coaster = calibrated_coaster("scale-lifted");
+    load(&mut coaster, 400.0);
+    // Fails before the new weight is steady
+    coaster.send("weight set 0");
+    coaster.advance(0.5);
+    coaster.send("fault scale on");
+    coaster.advance(5.0);
+    assert_eq!(coaster.value("status", "substate"), "Error");
+    // More input than the application channel has room for
+    coaster.turn(30);
+    coaster.click();
+    check_input(&mut coaster, &mut Menu::new());
+
+    // The message is sent once, so it does not keep the display on
+    coaster.advance(31.0 * 60.0);
+    assert!(coaster.screen().iter().all(|pixel| *pixel == 0));
+}
+
+#[test]
+#[req("WGH-05", "MON-03", "DSP-17")]
+fn a_drink_during_a_scale_fault() {
+    let mut coaster = calibrated_coaster("scale-drink");
+    load(&mut coaster, 400.0);
+    coaster.send("fault scale on");
+    coaster.advance(5.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 250.0);
+    assert_eq!(coaster.value("status", "substate"), "Error");
+    coaster.send("fault scale off");
+    coaster.advance(5.0);
+    assert_eq!(coaster.value("status", "substate"), "VesselPlaced");
+    let total = number(&coaster.value("status", "total"));
+    assert_near("the drink", total, 150.0, 0.5);
+
+    // Until a vessel is placed normally
+    assert!(is_warning_shown(&mut coaster));
+    load(&mut coaster, 0.0);
+    assert!(is_warning_shown(&mut coaster));
+    load(&mut coaster, 250.0);
+    assert!(!is_warning_shown(&mut coaster));
+}
+
+/// Whether anything is between the date and the time in the status bar.
+#[track_caller]
+fn is_warning_shown(coaster: &mut Coaster) -> bool {
+    let screen = coaster.screen();
+    let mut bar = screen.chunks(128).take(10);
+    bar.any(|row| row[62..96].contains(&1))
+}
+
+#[test]
+#[req("WGH-05")]
 fn scale_fault_in_settings() {
     let mut coaster = calibrated_coaster("scale-settings");
     load(&mut coaster, 400.0);

@@ -15,27 +15,51 @@
 use chrono::{Datelike, NaiveDateTime, Timelike};
 use core::fmt::Write;
 use embedded_graphics::Drawable;
+use embedded_graphics::image::{Image, ImageRaw};
 use embedded_graphics::mono_font::ascii::{
     FONT_4X6, FONT_5X7, FONT_6X10, FONT_8X13, FONT_9X15, FONT_10X20,
 };
 use embedded_graphics::mono_font::{MonoFont, MonoTextStyleBuilder};
 use embedded_graphics::pixelcolor::BinaryColor;
-use embedded_graphics::prelude::{DrawTarget, Point, Size};
+use embedded_graphics::prelude::{Dimensions, DrawTarget, Point, Size};
 use embedded_graphics::primitives::Rectangle;
 use embedded_graphics::text::{Alignment, Baseline, Text, TextStyleBuilder};
 use embedded_layout::View;
 use heapless::String;
 
+const WARNING_ICON_WIDTH: u32 = 11;
+/// A triangle with an exclamation mark
+#[rustfmt::skip]
+const WARNING_ICON: [u8; 20] = [
+    0b0000_0100, 0b0000_0000,
+    0b0000_1110, 0b0000_0000,
+    0b0000_1110, 0b0000_0000,
+    0b0001_1011, 0b0000_0000,
+    0b0001_1011, 0b0000_0000,
+    0b0011_1011, 0b1000_0000,
+    0b0011_1111, 0b1000_0000,
+    0b0111_1011, 0b1100_0000,
+    0b0111_1111, 0b1100_0000,
+    0b1111_1111, 0b1110_0000,
+];
+
 pub struct TopStatusBar {
     datetime: NaiveDateTime,
+    is_warning_shown: bool,
     bounds: Rectangle,
 }
 
 impl TopStatusBar {
-    pub fn new(datetime: NaiveDateTime, position: Point, size: Size) -> Self {
+    pub fn new(
+        datetime: NaiveDateTime,
+        is_warning_shown: bool,
+        position: Point,
+        size: Size,
+    ) -> Self {
         Self {
             bounds: Rectangle::new(position, size),
             datetime,
+            is_warning_shown,
         }
     }
 
@@ -108,13 +132,20 @@ impl Drawable for TopStatusBar {
             self.datetime.minute()
         )
         .unwrap();
-        Text::with_text_style(
+        let time = Text::with_text_style(
             string_buffer.as_str(),
             Point::new(self.bounds.size.width as i32, 0),
             text_char_style,
             right_text_style,
-        )
-        .draw(display)?;
+        );
+        time.draw(display)?;
+
+        if self.is_warning_shown {
+            const GAP: i32 = 4;
+            let left = time.bounding_box().top_left.x - GAP - WARNING_ICON_WIDTH as i32;
+            let icon = ImageRaw::<BinaryColor>::new(&WARNING_ICON, WARNING_ICON_WIDTH);
+            Image::new(&icon, Point::new(left, 0)).draw(display)?;
+        }
 
         Ok(())
     }

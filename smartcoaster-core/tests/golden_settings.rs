@@ -71,6 +71,11 @@ async fn add_entry_screens(golden: &mut Golden, screens: &Screens) {
     let digits = ["digit-1", "digit-2", "digit-3", "digit-4", "digit-5"];
     add_fields(golden, screens, "daily-target", &digits).await;
 
+    let empty_limit = ApplicationState::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams);
+    screens.state(empty_limit).await;
+    let digits = ["digit-1", "digit-2", "digit-3"];
+    add_fields(golden, screens, "empty-limit", &digits).await;
+
     let target_time = ApplicationState::TimeEntry(SettingsAccessorId::MonitoringDailyTargetTime);
     screens.state(target_time).await;
     add_fields(golden, screens, "target-time", &["hour", "minute"]).await;
@@ -138,7 +143,7 @@ fn add_about(golden: &mut Golden, name: &str, build_info: BuildInfo) {
 
 #[test]
 #[req(
-    "WGH-02", "TGT-02", "SET-09", "SET-10", "SET-12", "TIM-02", "SYS-02", "SYS-03"
+    "WGH-02", "TGT-02", "SET-09", "SET-10", "SET-12", "TIM-02", "SYS-02", "SYS-03", "SET-15"
 )]
 fn settings_screens_match_their_references() {
     let mut golden = Golden::new("settings");

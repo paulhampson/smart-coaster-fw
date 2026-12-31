@@ -150,7 +150,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 
 | ID | Component | Main cases |
 |---|---|---|
-| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles, at rest and during a whole drink; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
@@ -266,7 +266,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
-| `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
+| `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
 | `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
 | `log fill <n>` | Write `n` generated records, to test a full log quickly |
 | `display info` | Frame number, display on or off, contrast |
@@ -606,7 +606,7 @@ the pull request that builds it.
 |---|---|---|
 | MON-01 | CT-MON | HT-04 |
 | MON-02 | CT-MON | HT-04 |
-| MON-03 | UT-CALC, CT-MON | HT-04 |
+| MON-03 | UT-CALC, CT-MON, SIM-ERR | HT-04 |
 | MON-04 | CT-MON, SIM-DAY | HT-04 |
 | MON-05 | UT-CALC, CT-MON, SIM-DAY | HT-06 |
 | MON-06 | UT-CALC | HT-05 |
@@ -639,6 +639,7 @@ the pull request that builds it.
 | DSP-08 | CT-APP, CT-STO, SIM-SET | HT-07 |
 | DSP-09 | UI-MON | HT-07 |
 | DSP-10 | CT-APP, SIM-SET | HT-14 |
+| DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
 
 **Settings and input**
 
@@ -655,6 +656,7 @@ the pull request that builds it.
 | SET-09 | UI-SET, CT-APP | HT-10, HT-11 |
 | SET-10 | UI-SET, CT-STO | HT-12 |
 | SET-12 | UI-SET | HT-17, RT-01 |
+| SET-15 | CT-MON, CT-APP, UI-MENU, UI-SET, SIM-SET | HT-10 |
 
 **LEDs**
 

@@ -480,6 +480,7 @@ own default.
 | 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 21:00 |
 | 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor | 0 |
 | 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen | 0, the first layout |
+| 11 | `EmptyCoasterLimitGrams` | u32 | Drink monitor | 30 |
 
 Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
 
@@ -690,7 +691,8 @@ stateDiagram-v2
     WaitingForActivity --> Error: scale error
     VesselPlaced --> Error: scale error
     VesselRemoved --> Error: scale error
-    Error --> [*]: restart needed, see below
+    Error --> VesselPlaced: scale works, stable gain over 10 g,<br/>or loss over 10 g with a vessel on
+    Error --> VesselRemoved: scale works, stable loss over 10 g,<br/>nothing on
 ```
 
 A weight is stable when four readings in a row are within 5 g.
@@ -698,13 +700,17 @@ A weight is stable when four readings in a row are within 5 g.
 Between messages the drink monitor compares each reading with the one before. It keeps the last reading when a message
 arrives, so a change at that moment is not missed.
 
-The error message asks the user to restart the coaster. What the drink monitor does until then depends on when the scale
-failed:
+When the scale fails, the drink monitor sends the error once. It must not stop reading its messages, because a full
+`APP_CHANNEL` stops the button and encoder. So it returns to its main loop and keeps trying the scale:
 
-- **While it waited for a stable weight:** it stops for good, and no longer reads its messages
-  ([#14](https://github.com/paulhampson/smart-coaster-fw/issues/14)).
-- **At any other time:** each message it gets makes it try the scale again. If the scale still fails, it sends the error
-  again. If the scale works, monitoring carries on, but the screen shows the error until the vessel is next moved.
+- Once the scale works, it waits for a stable weight and compares it with the last one. If the weight is over 10 g lower,
+  but still over 10 g more than the empty coaster, the vessel was lifted and put back unseen. The loss counts as a drink.
+  The empty coaster is the last weight up to a limit when a vessel was removed, or 0 g before that. More than the limit is
+  a vessel that something was taken out of. The user sets the limit (`EmptyCoasterLimitGrams`).
+- The error message asks the user to restart the coaster. It stays on the screen until a vessel is next moved, even if the
+  scale works before that.
+- It sends `ScaleWarning` when the scale fails, and again when a vessel is next placed with the scale working since the
+  last stable weight. The status bar shows a warning icon in between.
 
 ```mermaid
 sequenceDiagram
@@ -1092,7 +1098,8 @@ The application records its version, git commit and tag at build time with the `
 - **Keep flash work in the storage task.** Other tasks use the accessors.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
 - **Errors:**
-  - Scale errors during monitoring, calibration and test mode show a message and need a restart.
+  - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
+    and monitoring carries on once the scale works.
   - Display, clock and storage errors are logged, and the device carries on.
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each

@@ -31,13 +31,14 @@ use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogM
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{
-    DEFAULT_DAILY_TARGET_TIME, SettingValue, SettingsAccessor, SettingsAccessorId,
+    DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
+    SettingsAccessorId,
 };
 use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime};
 use embassy_futures::select::{Either4, select4};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
-use embassy_time::{Duration, Ticker, Timer};
+use embassy_time::{Duration, Ticker};
 use heapless::HistoryBuffer;
 use micromath::F32Ext;
 
@@ -55,7 +56,15 @@ pub struct DrinkMonitoring<WS> {
     daily_consumption_target_time: NaiveTime,
     monitoring_log: HistoricalLogAccessor,
     last_hour_consumption: f32,
+    /// The last reading failed, and the user has been told
+    scale_failed: bool,
+    /// The scale has failed since the last stable weight, so a vessel may have been moved unseen
+    failed_since_stable: bool,
+    /// The user is being shown that the scale has failed
+    scale_warning: bool,
 }
+
+struct ScaleFailed;
 
 impl<WS> DrinkMonitoring<WS>
 where
@@ -82,19 +91,9 @@ where
             daily_consumption_target_time: DEFAULT_DAILY_TARGET_TIME,
             monitoring_log,
             last_hour_consumption: 0.0,
-        }
-    }
-
-    async fn manage_error(&mut self, message: &'static str) -> ! {
-        self.drink_monitor_publisher
-            .publish(DrinkMonitoringUpdate::UpdateMonitoringSubstate(
-                MonitoringStateSubstates::Error(message),
-            ))
-            .await;
-        error!("{}", message);
-        loop {
-            // TODO - error recovery?
-            Timer::after(Duration::from_secs(1)).await;
+            scale_failed: false,
+            failed_since_stable: false,
+            scale_warning: false,
         }
     }
 
@@ -107,41 +106,62 @@ where
         self.drink_monitor_publisher.publish(d).await;
     }
 
-    async fn get_weight_reading_managed_error(&mut self) -> f32 {
-        match self.weighing_system.get_reading().await {
-            Ok(w) => w,
-            Err(_) => {
-                self.manage_error("Scale reading failed. Restart device")
-                    .await
-            }
+    /// Tells the user when the scale fails, but only once until it works again.
+    async fn get_weight_reading(&mut self) -> Result<f32, ScaleFailed> {
+        if let Ok(weight) = self.weighing_system.get_reading().await {
+            self.scale_failed = false;
+            return Ok(weight);
+        }
+        self.failed_since_stable = true;
+        if !self.scale_failed {
+            let message = "Scale reading failed. Restart device";
+            error!("{}", message);
+            self.update_monitoring_substate(MonitoringStateSubstates::Error(message))
+                .await;
+            self.set_scale_warning(true).await;
+            self.scale_failed = true;
+        }
+        Err(ScaleFailed)
+    }
+
+    async fn set_scale_warning(&mut self, on: bool) {
+        if self.scale_warning != on {
+            self.send_monitoring_update(DrinkMonitoringUpdate::ScaleWarning(on))
+                .await;
+            self.scale_warning = on;
         }
     }
 
-    /// Waits for a reading that differs from the one before.
+    /// Waits for a reading that differs from the one before, or for any reading if there is none before. Keeps trying
+    /// while the scale fails, and returns once it works again.
     ///
     /// Any message to the drink monitor cancels this, and it is then called again. The caller keeps the last reading, so
     /// that a change in between is not missed.
-    async fn wait_for_weight_activity(&mut self, last_reading: &mut f32) {
+    async fn wait_for_weight_activity(&mut self, last_reading: &mut Option<f32>) {
         const MINIMUM_DELTA_FOR_ACTIVITY: f32 = 10.0;
         let mut weight_reading_tick = Ticker::every(Duration::from_hz(5));
         loop {
-            let reading = self.get_weight_reading_managed_error().await;
-            let weight_delta = reading - *last_reading;
-            *last_reading = reading;
-            if weight_delta.abs() > MINIMUM_DELTA_FOR_ACTIVITY {
-                return;
+            if let Ok(reading) = self.get_weight_reading().await {
+                let is_activity = last_reading
+                    .is_none_or(|last| (reading - last).abs() > MINIMUM_DELTA_FOR_ACTIVITY);
+                *last_reading = Some(reading);
+                if is_activity {
+                    return;
+                }
+            } else {
+                *last_reading = None;
             }
             weight_reading_tick.next().await;
         }
     }
 
-    async fn get_stabilised_weight(&mut self) -> f32 {
+    async fn get_stabilised_weight(&mut self) -> Result<f32, ScaleFailed> {
         const BUFFER_SIZE: usize = 4;
         let mut readings = HistoryBuffer::<_, BUFFER_SIZE>::new();
         let mut reading_tick = Ticker::every(Duration::from_hz(10));
         loop {
             reading_tick.next().await;
-            readings.write(self.get_weight_reading_managed_error().await);
+            readings.write(self.get_weight_reading().await?);
             if readings.len() == BUFFER_SIZE {
                 let min_reading: f32 = *readings
                     .as_slice()
@@ -155,7 +175,7 @@ where
                     .unwrap();
                 let reading_delta = max_reading - min_reading;
                 if reading_delta < Self::STABILISED_WEIGHT_MAX_DELTA {
-                    return readings.as_slice().iter().sum::<f32>() / readings.len() as f32;
+                    return Ok(readings.as_slice().iter().sum::<f32>() / readings.len() as f32);
                 }
             }
         }
@@ -424,9 +444,19 @@ where
         settings: impl SettingsAccessor,
     ) {
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
-        let mut last_stable_weight = self.get_stabilised_weight().await;
-        let mut vessel_placed_weight = last_stable_weight;
+        // None until the scale has worked once
+        let mut last_stable_weight = self.get_stabilised_weight().await.ok();
+        let mut vessel_placed_weight = last_stable_weight.unwrap_or_default();
         let mut last_reading = last_stable_weight;
+        // What the scale shows with nothing on it. Tare makes that 0, but it can drift
+        let mut empty_weight = 0.0;
+        let stored_limit = settings
+            .get_setting(SettingsAccessorId::EmptyCoasterLimitGrams)
+            .await;
+        let mut empty_limit = match stored_limit {
+            Some(SettingValue::UInt(grams)) => grams,
+            _ => DEFAULT_EMPTY_COASTER_LIMIT,
+        };
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
         let mut settings_monitor = FlashSettingsMonitor::new();
 
@@ -463,12 +493,32 @@ where
             .await;
             match weight_update_or_consumption_tick_or_app_data {
                 Either4::First(_) => {
-                    let new_stable_weight = self.get_stabilised_weight().await;
-                    let stable_delta = new_stable_weight - last_stable_weight;
+                    let Ok(new_stable_weight) = self.get_stabilised_weight().await else {
+                        // Weigh again once the scale works
+                        last_reading = None;
+                        continue;
+                    };
+                    let failed_since_stable = core::mem::take(&mut self.failed_since_stable);
+                    let Some(previous_stable_weight) = last_stable_weight else {
+                        // The scale had failed since the start, so there is nothing to compare with yet
+                        vessel_placed_weight = new_stable_weight;
+                        last_stable_weight = Some(new_stable_weight);
+                        last_reading = last_stable_weight;
+                        continue;
+                    };
+                    let stable_delta = new_stable_weight - previous_stable_weight;
 
-                    if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE {
+                    // Lifted and put back lighter while the scale failed. At any other time a loss is a vessel being lifted
+                    let is_back_after_drink = failed_since_stable
+                        && stable_delta < -MINIMUM_DELTA_FOR_STATE_CHANGE
+                        && new_stable_weight - empty_weight > MINIMUM_DELTA_FOR_STATE_CHANGE;
+
+                    if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE || is_back_after_drink {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselPlaced)
                             .await;
+                        if !failed_since_stable {
+                            self.set_scale_warning(false).await;
+                        }
                         let consumption = drink_volume(vessel_placed_weight, new_stable_weight);
 
                         // this is not strictly accurate, but only for up to a minute and makes things more responsive,
@@ -500,10 +550,14 @@ where
                     } else if stable_delta < -MINIMUM_DELTA_FOR_STATE_CHANGE {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselRemoved)
                             .await;
+                        // More than this is a vessel that something was taken out of, such as a spoon
+                        if new_stable_weight.abs() <= empty_limit as f32 {
+                            empty_weight = new_stable_weight;
+                        }
                         trace!("New removed weight {}", new_stable_weight);
                     }
-                    last_stable_weight = new_stable_weight;
-                    last_reading = new_stable_weight;
+                    last_stable_weight = Some(new_stable_weight);
+                    last_reading = last_stable_weight;
                 }
                 Either4::Second(_) => {
                     // Periodic update
@@ -560,6 +614,11 @@ where
                                     "Expected setting value for MonitoringTargetHourly: {}",
                                     Debug2Format(&changed_setting.value)
                                 );
+                            }
+                        }
+                        SettingsAccessorId::EmptyCoasterLimitGrams => {
+                            if let SettingValue::UInt(grams) = changed_setting.value {
+                                empty_limit = grams;
                             }
                         }
                         SettingsAccessorId::MonitoringTargetDaily => {

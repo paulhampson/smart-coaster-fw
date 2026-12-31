@@ -95,6 +95,7 @@ const DEVICE_AND_SYSTEM: &[&str] = &[
     HEADING,
     "Set Date/Time",
     "Calibration",
+    "Empty up to",
     "Test Mode",
     "Heap Status",
     "Back",

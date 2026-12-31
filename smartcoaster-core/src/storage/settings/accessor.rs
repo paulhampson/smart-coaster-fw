@@ -78,6 +78,9 @@ where
             SettingsAccessorId::MonitoringDisplayIndex => settings.get_setting(
                 StoredSettings::MonitoringDisplayIndex(SettingValue::Default).discriminant(),
             ),
+            SettingsAccessorId::EmptyCoasterLimitGrams => settings.get_setting(
+                StoredSettings::EmptyCoasterLimitGrams(SettingValue::Default).discriminant(),
+            ),
         }
     }
 
@@ -115,6 +118,9 @@ where
             }
             SettingsAccessorId::MonitoringDisplayIndex => {
                 StoredSettings::MonitoringDisplayIndex(value)
+            }
+            SettingsAccessorId::EmptyCoasterLimitGrams => {
+                StoredSettings::EmptyCoasterLimitGrams(value)
             }
         };
 

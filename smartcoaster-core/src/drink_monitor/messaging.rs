@@ -35,6 +35,8 @@ pub enum DrinkMonitoringUpdate {
     TargetMode(MonitoringTargetPeriodOptions),
     UpdateMonitoringSubstate(MonitoringStateSubstates),
     LastHour(bool),
+    /// The scale has failed, and no vessel has been placed normally since
+    ScaleWarning(bool),
 }
 
 const CHANNEL_DEPTH: usize = 10;

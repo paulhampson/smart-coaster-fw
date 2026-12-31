@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 //! CT-MON: the drink monitor over time, with a fake scale and flash. MON-01 to MON-05, MON-07 to MON-09, TGT-01, TGT-05,
-//! NVM-03, WGH-05.
+//! NVM-03, WGH-05, DSP-17.
 //!
 //! Each test begins with `clean_start`, because the log, the settings channel and the time are shared through `static`s.
 
@@ -40,7 +40,7 @@ use smartcoaster_core::storage::historical::{
 use smartcoaster_core::storage::settings::messaging::{
     SETTINGS_CHANNEL, SettingData, SettingsMessage,
 };
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_core::storage::storage_manager::StorageManager;
 use smartcoaster_test_macros::req;
 use std::cell::Cell;
@@ -449,7 +449,6 @@ fn messages_are_read_after_a_scale_error() {
 }
 
 #[test]
-#[should_panic(expected = "issue #14:")]
 #[req("WGH-05")]
 fn messages_are_read_after_a_scale_error_while_settling() {
     let (scale, sent) = (scale(500.0), Sent::default());
@@ -459,10 +458,218 @@ fn messages_are_read_after_a_scale_error_while_settling() {
         scale.0.set(Err(()));
         wait_ms(NOTICED_MS).await;
         assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
-        assert_eq!(
-            messages_taken(40).await,
-            40,
-            "issue #14: the drink monitor stopped reading application messages"
-        );
+        assert_eq!(messages_taken(40).await, 40);
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn messages_are_read_after_a_scale_error_at_the_start() {
+    let (scale, sent) = (Scale(Cell::new(Err(()))), Sent::default());
+    run_slowly(async {
+        clean_start(&RamFlash::new(), morning()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+            assert_eq!(messages_taken(40).await, 40);
+
+            // The first weight after the error is not a vessel being placed
+            put(&scale, 500.0).await;
+            assert_eq!(substates(&sent.take()), []);
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            let updates = sent.take();
+            assert_eq!(
+                substates(&updates),
+                [Substate::VesselRemoved, Substate::VesselPlaced]
+            );
+            assert_last(&updates, Update::TotalConsumed(150.0));
+        })
+        .await;
+    });
+}
+
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_is_counted_after_a_scale_error_while_settling() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        put(&scale, 0.0).await;
+        sent.take();
+        scale.0.set(Ok(350.0));
+        wait_ms(300).await;
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+
+        put(&scale, 350.0).await;
+        let updates = sent.take();
+        assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+        assert_last(&updates, Update::TotalConsumed(150.0));
+    });
+}
+
+/// What is sent once the scale works again, after a fault during which its weight changed
+fn after_a_fault(before: &[f32], after: f32) -> Vec<Update> {
+    let (scale, sent) = (scale(before[0]), Sent::default());
+    let mut updates = Vec::new();
+    monitor(morning(), &scale, &sent, async {
+        for grams in &before[1..] {
+            put(&scale, *grams).await;
+        }
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        sent.take();
+        put(&scale, after).await;
+        updates = sent.take();
+    });
+    updates
+}
+
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_taken_during_a_scale_fault_is_counted() {
+    // With and without a vessel that has been lifted before
+    for before in [&[500.0][..], &[500.0, 0.0, 500.0]] {
+        let updates = after_a_fault(before, 350.0);
+        assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+        assert_last(&updates, Update::Consumption(150.0));
+        assert_last(&updates, Update::TotalConsumed(150.0));
+    }
+}
+
+/// The weight after a spoon is lifted out must not be taken for the empty coaster.
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_during_a_scale_fault_is_counted_after_a_spoon_is_lifted_out() {
+    let updates = after_a_fault(&[500.0, 470.0], 320.0);
+    assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+    // From the weight when the vessel was placed, so with the spoon, as without a fault
+    assert_last(&updates, Update::TotalConsumed(180.0));
+}
+
+#[test]
+#[req("SET-15")]
+fn the_empty_limit_can_be_changed() {
+    let limit = SettingsAccessorId::EmptyCoasterLimitGrams;
+    // Something is taken out of a light cup, leaving 40 g, which is then drunk from during a fault. The stored limit,
+    // the limit chosen while running, and whether the 40 g are taken for the empty coaster
+    let cases = [
+        (None, None, false),
+        (Some(45), None, true),
+        (None, Some(45), true),
+        (Some(45), Some(30), false),
+    ];
+    for (stored, chosen, is_empty) in cases {
+        let (scale, sent) = (scale(60.0), Sent::default());
+        let settings = settings();
+        run_slowly(async {
+            if let Some(grams) = stored {
+                let value = SettingValue::UInt(grams);
+                (&settings).save_setting(limit, value).await.unwrap();
+            }
+            clean_start(&RamFlash::new(), morning()).await;
+            run_monitor(&scale, &settings, &sent, async {
+                wait_ms(START_MS).await;
+                if let Some(grams) = chosen {
+                    let data = SettingData {
+                        setting_id: limit,
+                        value: SettingValue::UInt(grams),
+                    };
+                    let publisher = SETTINGS_CHANNEL.immediate_publisher();
+                    publisher.publish_immediate(SettingsMessage::Change(data));
+                    wait_ms(NOTICED_MS).await;
+                }
+                put(&scale, 40.0).await;
+                scale.0.set(Err(()));
+                wait_ms(NOTICED_MS).await;
+                sent.take();
+                put(&scale, 25.0).await;
+                let expected = match is_empty {
+                    true => Substate::VesselRemoved,
+                    false => Substate::VesselPlaced,
+                };
+                assert_eq!(substates(&sent.take()), [expected], "{stored:?} {chosen:?}");
+            })
+            .await;
+        });
+    }
+}
+
+#[test]
+#[req("WGH-05", "MON-02")]
+fn a_vessel_lifted_during_a_scale_fault_is_not_a_drink() {
+    // The empty coaster reads 0 g, or has drifted
+    for (before, empty) in [(&[500.0][..], 0.0), (&[500.0, 15.0, 500.0], 18.0)] {
+        let updates = after_a_fault(before, empty);
+        assert_eq!(substates(&updates), [Substate::VesselRemoved]);
+        assert!(!updates.iter().any(|u| matches!(u, Update::Consumption(_))));
+    }
+}
+
+#[test]
+#[req("WGH-05", "MON-02")]
+fn a_past_scale_fault_does_not_change_what_a_lift_means() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        put(&scale, 500.0).await;
+        sent.take();
+        // As without a fault, any loss of weight is a vessel being removed
+        put(&scale, 350.0).await;
+        assert_eq!(substates(&sent.take()), [Substate::VesselRemoved]);
+    });
+}
+
+fn warnings(updates: &[Update]) -> Vec<bool> {
+    let warnings = updates.iter().filter_map(|update| match update {
+        Update::ScaleWarning(on) => Some(*on),
+        _ => None,
+    });
+    warnings.collect()
+}
+
+#[test]
+#[req("DSP-17")]
+fn the_scale_warning_stays_until_a_vessel_is_placed_normally() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        for _ in 0..2 {
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            assert_eq!(warnings(&sent.take()), [true]);
+
+            // The first weight after the error, which counts a drink, and a second error change nothing
+            put(&scale, 350.0).await;
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            put(&scale, 350.0).await;
+            put(&scale, 0.0).await;
+            wait_ms(MINUTE_MS).await;
+            assert_eq!(warnings(&sent.take()), []);
+
+            put(&scale, 500.0).await;
+            assert_eq!(warnings(&sent.take()), [false]);
+        }
+        put(&scale, 0.0).await;
+        put(&scale, 500.0).await;
+        assert_eq!(warnings(&sent.take()), []);
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn each_scale_error_is_sent_once() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        for _ in 0..2 {
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            // Each message makes the monitor read the scale again
+            assert_eq!(messages_taken(10).await, 10);
+            assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+            put(&scale, 500.0).await;
+        }
     });
 }

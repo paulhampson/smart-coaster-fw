@@ -35,7 +35,8 @@ use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::logging::{Debug2Format, debug, error, trace, warn};
 use crate::rtc::accessor::RtcAccessor;
 use crate::storage::settings::{
-    DEFAULT_DAILY_TARGET_TIME, SettingValue, SettingsAccessor, SettingsAccessorId,
+    DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
+    SettingsAccessorId,
 };
 use chrono::{NaiveDateTime, NaiveTime};
 use embassy_futures::select::{Either3, select3};
@@ -266,6 +267,25 @@ where
         );
     }
 
+    async fn setup_empty_limit_selection(&mut self) {
+        let accessor_id = SettingsAccessorId::EmptyCoasterLimitGrams;
+        let properties = accessor_id.get_numeric_properties().unwrap();
+        let value = match self.settings.get_setting(accessor_id).await {
+            Some(SettingValue::UInt(grams)) => grams,
+            _ => DEFAULT_EMPTY_COASTER_LIMIT,
+        };
+
+        self.number_setting_screen = SetNumberScreen::new(
+            "Empty up to",
+            "g",
+            value,
+            properties.minimum_value,
+            properties.maximum_value,
+            accessor_id,
+            self.settings,
+        );
+    }
+
     pub async fn set_display_state(&mut self, display_state: ApplicationState) {
         debug!("Display state: {:?}", display_state);
 
@@ -273,6 +293,11 @@ where
             && setting_id == SettingsAccessorId::MonitoringTargetDaily
         {
             self.setup_monitoring_target_value_selection().await
+        }
+        if display_state
+            == ApplicationState::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams)
+        {
+            self.setup_empty_limit_selection().await
         }
         if let ApplicationState::TimeEntry(setting_id) = display_state
             && setting_id == SettingsAccessorId::MonitoringDailyTargetTime

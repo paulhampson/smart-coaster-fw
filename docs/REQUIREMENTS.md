@@ -24,7 +24,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `CORE/weight/weight.rs` |
 | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
 | WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | A scale that stops answering is not reported. See [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). An error from before calibration can make it fail. See [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). |
-| WGH-06 | The device shall recover from a scale error without a restart. | Planned | `TODO - error recovery?` in `drink_monitoring.rs`. Today the user must restart the device. |
+| WGH-06 | The device shall recover from a scale error without a restart. | Planned | While monitoring, drinks are counted again once the scale works, but the message still asks for a restart and stays until a vessel is moved. After an error in calibration or test mode, the user must restart the device. |
 | WGH-07 | Calibration shall not change the consumption total. | Planned | Review. Today, swapping a heavier vessel for the 500 g mass can be counted as a drink. |
 | WGH-08 | The user shall be able to cancel calibration. | Planned | Review. Once started, it can only be completed or powered off. |
 
@@ -82,6 +82,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-14 | The top status bar shall include a cup status icon. | Planned | TN: Display ideas |
 | DSP-15 | The device shall show the consumption history as a graph. | Planned | TN: Historical log |
 | DSP-16 | The user shall be able to build custom screens from standard widgets. | Proposed | TN: Monitoring functionality |
+| DSP-17 | The top status bar shall show a warning icon from when the scale fails until a vessel is next placed with the scale working. | Implemented | `monitoring/top_status_bar.rs`, `drink_monitoring.rs` |
 
 ## 5. Settings and controls (SET)
 
@@ -101,6 +102,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-12 | The About screen shall show the version, commit, release tag, licence and repository address. | Implemented | `settings_screens/about.rs` |
 | SET-13 | The device shall leave the settings menu after a period of inactivity. | Planned | TN: Settings menu |
 | SET-14 | The user shall be able to restore factory settings. | Planned | TN: Sys config, NVM |
+| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 10 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
 
 ## 6. LEDs (LED)
 

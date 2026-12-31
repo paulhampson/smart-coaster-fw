@@ -42,6 +42,7 @@ pub enum StoredSettings {
     MonitoringDailyTargetTime(SettingValue) = 8,
     MonitoringTargetHourly(SettingValue) = 9,
     MonitoringDisplayIndex(SettingValue) = 10,
+    EmptyCoasterLimitGrams(SettingValue) = 11,
 }
 
 impl StoredSettings {
@@ -65,6 +66,7 @@ impl StoredSettings {
             StoredSettings::MonitoringDailyTargetTime(v) => *v,
             StoredSettings::MonitoringTargetHourly(v) => *v,
             StoredSettings::MonitoringDisplayIndex(v) => *v,
+            StoredSettings::EmptyCoasterLimitGrams(v) => *v,
         }
     }
 }

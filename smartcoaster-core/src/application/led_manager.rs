@@ -162,6 +162,7 @@ where
                             self.monitoring_mode = mode;
                         }
                         DrinkMonitoringUpdate::UpdateMonitoringSubstate(_) => {}
+                        DrinkMonitoringUpdate::ScaleWarning(_) => {}
                         DrinkMonitoringUpdate::LastHourConsumptionRate(new_rate) => {
                             // if self.monitoring_mode == MonitoringTargetPeriodOptions::Daily {
                             self.consumption_rate = new_rate;

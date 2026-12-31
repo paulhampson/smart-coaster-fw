@@ -55,6 +55,7 @@ struct MonitoringData {
     target_mode: MonitoringTargetPeriodOptions,
     last_hour_consumption_rate: f32,
     last_hour: bool,
+    scale_warning: bool,
 }
 
 trait MonitoringScreenContent<D>
@@ -128,6 +129,7 @@ where
                 target_mode: MonitoringTargetPeriodOptions::Daily,
                 last_hour_consumption_rate: 0.0,
                 last_hour: false,
+                scale_warning: false,
             },
             state: MonitoringStateSubstates::WaitingForActivity,
             active_screen_index,
@@ -184,6 +186,9 @@ where
                 }
                 DrinkMonitoringUpdate::LastHour(last_hour) => {
                     self.monitoring_data.last_hour = last_hour;
+                }
+                DrinkMonitoringUpdate::ScaleWarning(scale_warning) => {
+                    self.monitoring_data.scale_warning = scale_warning;
                 }
             }
         }
@@ -307,8 +312,12 @@ impl<'a, SA> UiDrawer for MonitoringScreen<'a, SA> {
                 .resized_height(status_bar_height, AnchorY::Top),
         );
 
-        let status_bar =
-            TopStatusBar::new(self.datetime, Point::zero(), status_bar_display_area.size());
+        let status_bar = TopStatusBar::new(
+            self.datetime,
+            self.monitoring_data.scale_warning,
+            Point::zero(),
+            status_bar_display_area.size(),
+        );
         status_bar.draw(&mut status_bar_display_area)?;
 
         let mut content_display = display.cropped(&display.bounding_box().resized_height(

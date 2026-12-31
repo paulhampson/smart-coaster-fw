@@ -119,10 +119,7 @@ where
 
     fn decrease_value(&mut self, element: usize) {
         let position = self.num_elements - element - 1;
-        let mut new_value = self.value - 10u32.pow(position as u32);
-        if new_value > self.max {
-            new_value = 0;
-        }
+        let new_value = self.value.saturating_sub(10u32.pow(position as u32));
         self.value = max(new_value, self.min);
     }
 }
