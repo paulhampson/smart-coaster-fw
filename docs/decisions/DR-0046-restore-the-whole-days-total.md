@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2 and 3 are approved |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2 and 3 are approved. Amendment 4 is not approved yet |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -555,6 +555,84 @@ sector with the start time, from the newest back":
 +4 KB sector, from the newest sector back, until one is before that time. It reads from there to the end, and lets other
 +tasks run after each 4 KB. The time of every
 +entry is checked, because the clock can have been changed. The drink monitor leaves out entries that are more than a day
+```
+
+**Open items:** none.
+
+## Amendment 4: read settings without waiting for the storage
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | |
+| **Requirements** | NVM-02 and NVM-05 |
+
+### The problem
+
+On the test coaster, the version with Amendment 3 stopped at start-up. The 2 MB log was full, and the former log had 654
+records to move. After about 21 seconds, no record had been moved. On a computer, the same data is moved without a
+problem.
+
+- To move records, the storage task first reads the whole new log. If that is full, it uses the storage for about 6 seconds.
+- About 200 ms after the start, the LED and weighing tasks ask for settings. Each one first waits for the storage.
+- The queue for the storage has room for one task. When two wait, each one takes the other's place and wakes it, without
+  end.
+- Both run in an interrupt on the same core as the storage task, so the storage task never carries on.
+
+```mermaid
+sequenceDiagram
+    participant LED as LED task (interrupt)
+    participant W as Weighing task (interrupt)
+    participant ST as Storage task (same core)
+    ST->>ST: Use the storage to read the log
+    LED->>LED: Wait for the storage
+    W->>LED: Wait for the storage, which wakes the LED task
+    LED->>W: Wait again, which wakes the weighing task
+    Note over LED,W: Goes on for ever
+    Note over ST: Never runs again, so the storage is never free
+```
+
+**Who can meet it:** a coaster that goes back to older firmware for a while, and is then updated again when the 2 MB log
+is well filled. The first update finds an empty log and uses the storage for a much shorter time, but the same can
+happen in that time. The first update was tried once on the coaster, see Amendment 3, and it worked.
+
+### Decision
+
+**A task that reads a setting waits only until the settings have been loaded, and not for the storage.** Settings are
+kept in RAM, so the storage is not needed. The check does not use the queue. It looks every 200 ms until the settings
+are loaded, as the architecture says already, and again after 5 ms if another task is using them at that moment.
+
+`FlashSettingsAccessor` then needs no reference to the storage. [DR-0008](DR-0008-hardware-traits.md) considered this
+and did not adopt it, because a setting could then be read while the storage task reads the log, which changes timing.
+That is now what is needed. The rest of DR-0008 stays.
+
+**Effect for the user:** the screen, the LEDs and the scale start while old records are being moved. No screen has a new
+design. The reference images of the simulated coaster do not change.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Leave it as it is | No more change | The coaster can stop at start-up, each time it is switched on |
+| Free the storage often while the log is read | The wait is shorter | Two tasks can still wait at the same moment, and then the coaster stops. The log could change during the read |
+| Move the records after the settings have been read by all tasks | Small change | Depends on the order in which tasks start |
+| A lock with a queue for several tasks | Solves it for every use | A new kind of lock, only for something that does not need the storage |
+
+**Drawback:** a setting can now be read while the log is read. The value is the same, because it comes from RAM.
+
+### Verification
+
+- **CT-STO** (NVM-02, NVM-05), new: `tasks_of_a_higher_priority_do_not_keep_the_storage_task_from_running` has two tasks
+  read a setting while the storage is in use. It fails with the present code, because they keep waking each other.
+- **On a coaster:** the start with a full log and old records to move, before and after this change.
+
+### Changes to grounding documents
+
+**Architecture**, the class diagram in section 3.3:
+
+```diff
+-    FlashSettingsAccessor --> StorageManager
 ```
 
 **Open items:** none.
