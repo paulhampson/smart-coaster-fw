@@ -11,7 +11,6 @@
 //
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
-//! UT-UTIL: text on message screens.
 
 //! Keeps a display that does not answer from stopping the coaster.
 //!

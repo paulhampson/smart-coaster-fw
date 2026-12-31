@@ -11,7 +11,6 @@
 //
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
-//! UT-UTIL: text on message screens.
 //! UT-BUS: protection against a display that does not answer.
 
 use core::convert::Infallible;
@@ -136,8 +135,8 @@ fn assert_let_go(lines: &Lines) {
     assert!(!lines.clock_driven_low, "the clock line is let go");
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn a_held_data_line_is_freed_with_no_more_pulses_than_needed() {
     for needed in 1..=9 {
         let (result, lines) = free(Lines {
@@ -152,8 +151,8 @@ fn a_held_data_line_is_freed_with_no_more_pulses_than_needed() {
     }
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn a_free_data_line_gets_no_pulses() {
     let (result, lines) = free(Lines {
         pulses_to_release: Some(0),
@@ -165,8 +164,8 @@ fn a_free_data_line_gets_no_pulses() {
     assert_let_go(&lines);
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn a_data_line_that_is_never_let_go_is_reported_after_nine_pulses() {
     let (result, lines) = free(Lines::default());
     let lines = lines.borrow();
@@ -175,8 +174,8 @@ fn a_data_line_that_is_never_let_go_is_reported_after_nine_pulses() {
     assert_let_go(&lines);
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn a_held_clock_line_is_reported() {
     for pulses_to_release in [Some(0), None] {
         let (result, lines) = free(Lines {
@@ -247,8 +246,8 @@ impl I2c for Bus {
     }
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn a_write_that_never_finishes_is_given_up() {
     let _clock = clock();
     let mut bus = TimeLimited(Bus::new(None));
@@ -263,8 +262,8 @@ fn a_write_that_never_finishes_is_given_up() {
     assert_eq!(bus.write(DISPLAY_ADDRESS, &[1]), Ok(()));
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn the_longest_write_is_not_given_up() {
     let _clock = clock();
     // The address, a control byte and 128 columns, each of 9 bits at 100 kHz
@@ -278,8 +277,8 @@ fn the_longest_write_is_not_given_up() {
     }
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn an_error_from_the_bus_is_passed_on() {
     let _clock = clock();
     let mut bus = TimeLimited(Bus::new(Some(Duration::from_millis(1))));
@@ -290,8 +289,8 @@ fn an_error_from_the_bus_is_passed_on() {
     );
 }
 
-#[req("BOOT-11")]
 #[test]
+#[req("BOOT-11")]
 fn the_display_driver_carries_on_when_no_write_finishes() {
     let _clock = clock();
     let start = Instant::now();
