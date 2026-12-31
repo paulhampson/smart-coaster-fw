@@ -14,11 +14,11 @@
 
 //! UT-CALC: the drink monitor's calculations. MON-03 to MON-08, TGT-04, SYS-08.
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use proptest::prelude::*;
 use smartcoaster_core::drink_monitor::calculations::{
-    day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
-    total_for_today, total_with_record,
+    day_average_rate, drink_volume, hours_left, is_from_wrong_date, last_hour_start, required_rate,
+    start_of_day, total_for_today, total_with_record,
 };
 use smartcoaster_test_macros::req;
 
@@ -123,6 +123,18 @@ fn total_is_reset_when_the_clock_is_set_to_another_day() {
         on(2027, 1, 30, at(12, 0, 0)),
     ] {
         assert_eq!(total_for_today(800.0, counted_from, now), 0.0, "{now}");
+    }
+}
+
+#[test]
+#[req("MON-07", "MON-08", "SYS-08")]
+fn only_records_more_than_a_day_ahead_are_from_a_wrong_date() {
+    for (now, next_day) in midnights() {
+        let day_later = now + TimeDelta::days(1);
+        for good in [now - TimeDelta::days(30), now, next_day, day_later] {
+            assert!(!is_from_wrong_date(good, now), "{good} at {now}");
+        }
+        assert!(is_from_wrong_date(day_later + TimeDelta::seconds(1), now));
     }
 }
 

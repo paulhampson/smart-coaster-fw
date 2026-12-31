@@ -15,8 +15,8 @@
 use crate::application::application_state::ApplicationState;
 use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
 use crate::drink_monitor::calculations::{
-    day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
-    total_for_today, total_with_record,
+    day_average_rate, drink_volume, hours_left, is_from_wrong_date, last_hour_start, required_rate,
+    start_of_day, total_for_today, total_with_record,
 };
 use crate::drink_monitor::log_data::DrinkMonitorLogData;
 use crate::drink_monitor::messaging::{
@@ -253,6 +253,8 @@ where
                     );
                     break 'process_log_data;
                 }
+                HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
+                }
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
@@ -418,6 +420,8 @@ where
                         F32Ext::round(self.total_consumption)
                     );
                     break 'process_log_data;
+                }
+                HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
                 }
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;

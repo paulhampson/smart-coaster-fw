@@ -147,13 +147,16 @@ impl HistoricalLogManager {
 }
 
 /// Does everything that has been asked of the log.
+///
+/// `LOG_STORE` is locked only to take a request. Using the flash can take a while, and other tasks must be able to make
+/// requests in that time.
 pub async fn process_log_queues(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
-    let mut log_store = LOG_STORE.lock().await;
-    while let Some(request) = log_store.log_write_queue.dequeue() {
+    loop {
+        let request = LOG_STORE.lock().await.log_write_queue.dequeue();
+        let Some(request) = request else { break };
         trace!("Processing log write queue request");
         let result = if request.clear {
-            info!("Clearing log data");
-            erase_log(&request.config, nv_storage).await
+            clear_log(&request.config, nv_storage).await
         } else {
             write_entry(&request, nv_storage).await
         };
@@ -162,7 +165,10 @@ pub async fn process_log_queues(nv_storage: &Mutex<CriticalSectionRawMutex, impl
             break;
         }
     }
-    while let Some(request) = log_store.log_read_queue.dequeue() {
+
+    loop {
+        let request = LOG_STORE.lock().await.log_read_queue.dequeue();
+        let Some(request) = request else { break };
         trace!("Processing log read queue request");
         send_entries(&request, nv_storage).await;
     }
@@ -184,17 +190,41 @@ async fn write_entry(
     Ok(())
 }
 
-/// Sends the first entry with the requested time or a later one, and all the entries after it.
+/// Erases a log. This can take many seconds, so meanwhile it answers read requests, as if the log were empty already.
+async fn clear_log(
+    config: &StoredLogConfig,
+    nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
+) -> Result<(), StorageError> {
+    info!("Clearing log data");
+    let mut sector = 0;
+    while nv_storage
+        .lock()
+        .await
+        .clear_log_sector(config, sector)
+        .await?
+    {
+        sector += 1;
+        yield_now().await;
+        loop {
+            let request = LOG_STORE.lock().await.log_read_queue.dequeue();
+            let Some(request) = request else { break };
+            let publisher = request.log_channel.publisher().unwrap();
+            publisher.publish(HistoricalLogMessage::EndOfRead()).await;
+        }
+    }
+    Ok(())
+}
+
+/// Sends the entries from the requested time on. The clock can have been changed, so the entries need not be in order of
+/// time, and each is checked.
 async fn send_entries(
     request: &ReadLogQueueEntry,
     nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
 ) {
     let publisher: HistoricalLogChannelPublisher<'_> = request.log_channel.publisher().unwrap();
-    let mut started = false;
     let send = async |record: &LogRecord| {
         match RetrievedLogEntry::from_buffer(record.buffer()) {
-            Ok(entry) if started || entry.timestamp >= request.start_timestamp => {
-                started = true;
+            Ok(entry) if entry.timestamp >= request.start_timestamp => {
                 publisher.publish(HistoricalLogMessage::Record(entry)).await;
             }
             Ok(_) => {}
