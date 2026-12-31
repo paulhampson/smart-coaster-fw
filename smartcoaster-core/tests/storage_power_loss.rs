@@ -22,8 +22,9 @@ mod common;
 use common::{LOG_RANGE, RamFlash, run_slowly, storage_after_restart};
 use smartcoaster_core::storage::StoredDataValue;
 use smartcoaster_core::storage::historical::DATA_BUFFER_SIZE;
-use smartcoaster_core::storage::storage_manager::{StorageManager, StoredLogConfig};
+use smartcoaster_core::storage::storage_manager::{LogRecord, StorageManager, StoredLogConfig};
 use smartcoaster_test_macros::req;
+use std::ops::ControlFlow;
 
 const LOG: StoredLogConfig = StoredLogConfig {
     storage_range: LOG_RANGE,
@@ -72,6 +73,13 @@ async fn entries(flash: &RamFlash) -> Vec<u32> {
     let mut storage = storage_after_restart(flash).await;
     let count = storage.get_log_items(&LOG, 0, buffer.len(), &mut buffer);
     let count = count.await.expect("the log cannot be read");
+    let mut records = Vec::new();
+    let read = async |record: &LogRecord| {
+        records.push(*record.buffer());
+        ControlFlow::Continue(())
+    };
+    storage.read_log(&LOG, read).await.unwrap();
+    assert_eq!(records, buffer[..count], "the two ways to read differ");
     let numbers = buffer[..count].iter().map(|bytes| {
         let n = u32::from_le_bytes([bytes[0], bytes[1] ^ 1, bytes[2] ^ 2, bytes[3] ^ 3]);
         assert_eq!(bytes[..ENTRY_SIZE], entry(n), "damaged entry");
