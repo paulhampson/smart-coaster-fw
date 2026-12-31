@@ -8,7 +8,9 @@ https://github.com/paulhampson/smart-coaster-hw
 For devices with the bootloader installed the firmware can be loaded using
 the [Web Interface](https://paulhampson.github.io/smart-coaster-fw/).
 
-To enter firmware update mode, press and hold the encoder button for more than 2 seconds when powering on the device.
+To enter firmware update mode, press and hold the encoder button when powering on the device. Keep holding it
+until the screen shows `Waiting for new firmware transfer`. This takes 2 seconds, or about 4.6 seconds with the bootloader
+of release v2026.1.0.
 
 To load firmware using the CLI follow the steps in [Running from CLI](#running-from-cli).
 

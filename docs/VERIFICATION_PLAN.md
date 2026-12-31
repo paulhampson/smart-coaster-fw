@@ -204,7 +204,7 @@ and start-up swap, with its flash in memory. After each transfer, the tests chec
 
 | ID | Subject | Main cases |
 |---|---|---|
-| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin |
+| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin, with a screen that takes time to draw |
 | CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; no port found; options |
 | WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
 

@@ -353,7 +353,8 @@ Both error screens ignore all input. The coaster must be restarted.
 
 ### 9.1 On the coaster
 
-Hold the button while powering on, and keep holding it for 2 s (BOOT-01).
+Hold the button while powering on, and keep holding it until `Waiting for new firmware transfer` is shown. That takes 2 s
+(BOOT-01). Coasters with the bootloader of release v2026.1.0 need about 4.6 s.
 
 | Step | Screen | Shown |
 |---|---|---|

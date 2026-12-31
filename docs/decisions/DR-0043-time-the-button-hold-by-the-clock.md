@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | BOOT-01. Its status does not change |
 | **Related** | Issue [#67](https://github.com/paulhampson/smart-coaster-fw/issues/67), found in [DR-0020](DR-0020-encoder-input-override.md). The button check came from [DR-0016](DR-0016-requirement-coverage-check.md) |
 
@@ -22,13 +22,13 @@ coaster with a debug probe, which held the button's line low from start-up. The 
 | Let go after 2.5 s | The application started |
 | Let go after 1.0 s | The application started |
 
-**The cause.** The check waits 50 ms, asks for the hold message and reads the button, 40 times over. 40 waits of 50 ms are
-2 s only if nothing else takes time. But each request redraws the whole screen, and the drawing blocks the processor. It
-sends about 1,080 bytes over a 100 kHz bus, which takes at least 97 ms. The next check has to wait for it, so each of the
-40 steps takes as long as one drawing. 4.56 s divided by 40 is 114 ms.
+**The cause.** The check waits 50 ms, asks for the hold message and reads the button, 40 times over. 40 waits of 50 ms
+are 2 s only if nothing else takes time. But each request redraws the whole screen, and the drawing blocks the
+processor. It sends about 1,080 bytes over a 100 kHz bus, which takes at least 97 ms. The next check has to wait for it,
+so each of the 40 steps takes as long as one drawing. 4.56 s divided by 40 is 114 ms.
 
-This explains the measured time, but the time of one drawing was not measured by itself. The repeat on a coaster, with the
-fix, will confirm the cause.
+This explains the measured time, but the time of one drawing was not measured by itself. The repeat on a coaster, with
+the fix, will confirm the cause.
 
 The test of the check did not find this, because drawing takes no time in it.
 
@@ -55,7 +55,8 @@ flowchart TD
 
 ## User interface
 
-No screen looks different. Only the time that the second one stays changes. These pictures come from the real screen code.
+No screen looks different. Only the time that the second one stays changes. These pictures come from the real screen
+code.
 
 | | Button pressed at power-on | Update mode |
 |---|---|---|
@@ -104,8 +105,8 @@ Letting go before that starts the application, as today. The LEDs, the web page 
 
 ## Verification
 
-**XFR** (BOOT-01), in `tests/button_check.rs`. The fake display will take 114 ms of the test's clock for each drawing, as a
-coaster does. These are written first:
+**XFR** (BOOT-01), in `tests/button_check.rs`. The fake display will take 114 ms of the test's clock for each drawing,
+as a coaster does. These are written first:
 
 - Holding for 2 s starts update mode at 2 s. With the present code this should take 4.56 s, and so fail.
 - Letting go after 2.5 s is too late to stop it. With the present code the application starts, and so this fails.
@@ -115,8 +116,8 @@ coaster does. These are written first:
 **On a coaster:** the measurement above is repeated with the fixed bootloader, held and let go early, through a debug
 probe.
 
-**Not covered:** a finger on the button, power switched on instead of a reset, and what the panel shows. RT-03 will compare
-the screens.
+**Not covered:** a finger on the button, power switched on instead of a reset, and what the panel shows. RT-03 will
+compare the screens.
 
 ## Changes to grounding documents
 
