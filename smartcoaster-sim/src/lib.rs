@@ -150,8 +150,14 @@ pub struct Coaster {
 impl Coaster {
     /// Turns on a new coaster. `folder` is emptied, and keeps its files.
     pub fn start(program: &str, folder: &Path) -> Self {
+        Self::start_with_flash(program, folder, &[])
+    }
+
+    /// Like `start`, with these bytes at the start of its flash.
+    pub fn start_with_flash(program: &str, folder: &Path, flash: &[u8]) -> Self {
         let _ = fs::remove_dir_all(folder);
         fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("flash"), flash).unwrap();
         let process = Command::new(program)
             .arg(folder)
             .stdin(Stdio::null())

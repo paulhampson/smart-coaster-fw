@@ -20,9 +20,15 @@ mod common;
 
 use chrono::{NaiveDate, NaiveDateTime};
 use common::drink_monitor::{STORAGE, Scale, Sent, assert_last, run_monitor};
-use common::{MemorySettings, RamFlash, SETTINGS_RANGE, catch_known_panic, run_slowly, wait_ms};
+use common::{MemorySettings, RamFlash, SETTINGS_RANGE, run_slowly, wait_ms};
 use smartcoaster_core::drink_monitor::messaging::DrinkMonitoringUpdate as Update;
+use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions::{
+    Daily, Hourly,
+};
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
+use smartcoaster_core::storage::settings::messaging::{
+    SETTINGS_CHANNEL, SettingData, SettingsMessage,
+};
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_test_macros::req;
 use std::cell::Cell;
@@ -33,7 +39,6 @@ fn time(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
 }
 
 #[test]
-#[should_panic(expected = "issue #42:")]
 #[req("TGT-01")]
 fn unknown_target_type_is_daily() {
     let settings = MemorySettings::with(&[
@@ -49,18 +54,36 @@ fn unknown_target_type_is_daily() {
     let scale = Scale(Cell::new(Ok(0.0)));
     let sent = Sent::default();
 
-    let run = || {
-        run_slowly(async {
-            let flash = RamFlash::new();
-            STORAGE.lock().await.initialise(flash, SETTINGS_RANGE).await;
-            RTC_TIME_UPDATE.sender().send(time(30, 10, 0));
-            run_monitor(&scale, &settings, &sent, wait_ms(5000)).await;
-        })
-    };
-    let result = catch_known_panic("Invalid monitoring target period", run);
-    assert!(
-        result.is_some(),
-        "issue #42: an unknown target type caused a panic"
-    );
-    assert_last(&sent.take(), Update::TargetConsumption(2000.0));
+    run_slowly(async {
+        let flash = RamFlash::new();
+        STORAGE.lock().await.initialise(flash, SETTINGS_RANGE).await;
+        RTC_TIME_UPDATE.sender().send(time(30, 10, 0));
+
+        let change_type = |id| {
+            let data = SettingData {
+                setting_id: SettingsAccessorId::MonitoringTargetType,
+                value: SettingValue::SmallUInt(id),
+            };
+            SETTINGS_CHANNEL
+                .immediate_publisher()
+                .publish_immediate(SettingsMessage::Change(data));
+        };
+        let script = async {
+            wait_ms(5000).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::TargetMode(Daily));
+            assert_last(&updates, Update::TargetConsumption(2000.0));
+
+            // The same when the setting changes
+            change_type(1);
+            wait_ms(1000).await;
+            assert_last(&sent.take(), Update::TargetMode(Hourly));
+            change_type(2);
+            wait_ms(1000).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::TargetMode(Daily));
+            assert_last(&updates, Update::TargetConsumption(2000.0));
+        };
+        run_monitor(&scale, &settings, &sent, script).await;
+    });
 }

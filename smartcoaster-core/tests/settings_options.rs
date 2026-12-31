@@ -19,7 +19,7 @@ use smartcoaster_core::hmi::screens::settings_menu::display_options::{
 };
 use smartcoaster_core::hmi::screens::settings_menu::led_brightness_options::LedBrightnessOptions;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use smartcoaster_core::storage::settings::SettingsAccessorId;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_test_macros::req;
 
 #[test]
@@ -106,6 +106,23 @@ fn target_types_convert_to_stored_value_and_back() {
             MonitoringTargetPeriodOptions::try_from(stored as usize),
             Ok(option)
         );
+    }
+}
+
+#[test]
+#[req("TGT-01")]
+fn a_target_type_that_is_missing_or_not_known_is_daily() {
+    use MonitoringTargetPeriodOptions::{Daily, Hourly};
+    let hourly = Some(SettingValue::SmallUInt(1));
+    assert_eq!(MonitoringTargetPeriodOptions::from_setting(hourly), Hourly);
+    for setting in [
+        None,
+        Some(SettingValue::SmallUInt(2)),
+        Some(SettingValue::SmallUInt(255)),
+        Some(SettingValue::UInt(1)),
+    ] {
+        let option = MonitoringTargetPeriodOptions::from_setting(setting);
+        assert_eq!(option, Daily, "{setting:?}");
     }
 }
 

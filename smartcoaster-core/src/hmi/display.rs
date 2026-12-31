@@ -227,18 +227,11 @@ where
     }
 
     async fn setup_monitoring_target_value_selection(&mut self) {
-        let monitoring_target_id = if let SettingValue::SmallUInt(value) = self
+        let target_type = self
             .settings
             .get_setting(SettingsAccessorId::MonitoringTargetType)
-            .await
-            .unwrap_or(SettingValue::SmallUInt(0))
-        {
-            value
-        } else {
-            0u8
-        };
-        let monitoring_target =
-            MonitoringTargetPeriodOptions::try_from(monitoring_target_id as usize).unwrap();
+            .await;
+        let monitoring_target = MonitoringTargetPeriodOptions::from_setting(target_type);
 
         let accessor_id = match monitoring_target {
             MonitoringTargetPeriodOptions::Daily => SettingsAccessorId::MonitoringTargetDaily,

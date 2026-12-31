@@ -12,6 +12,9 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use crate::logging::{Debug2Format, warn};
+use crate::storage::settings::SettingValue;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MonitoringTargetPeriodOptions {
     Daily,
@@ -22,6 +25,23 @@ pub enum MonitoringTargetPeriodOptions {
 impl MonitoringTargetPeriodOptions {
     pub fn option_strings() -> &'static [&'static str] {
         &["Daily", "Hourly"]
+    }
+
+    /// The target type for the stored setting. It is daily if none is stored, or one that is not known, such as from a later
+    /// firmware version.
+    pub fn from_setting(setting: Option<SettingValue>) -> Self {
+        let option = match setting {
+            None => return Self::Daily,
+            Some(SettingValue::SmallUInt(id)) => Self::try_from(id).ok(),
+            Some(_) => None,
+        };
+        option.unwrap_or_else(|| {
+            warn!(
+                "Unknown target type, using daily: {}",
+                Debug2Format(&setting)
+            );
+            Self::Daily
+        })
     }
 
     pub fn units(&self) -> &'static str {
@@ -45,7 +65,7 @@ impl TryFrom<usize> for MonitoringTargetPeriodOptions {
         match value {
             0 => Ok(Self::Daily),
             1 => Ok(Self::Hourly),
-            _ => panic!("Invalid monitoring target period"),
+            _ => Err(()),
         }
     }
 }
@@ -57,7 +77,7 @@ impl TryFrom<u8> for MonitoringTargetPeriodOptions {
         match value {
             0 => Ok(Self::Daily),
             1 => Ok(Self::Hourly),
-            _ => panic!("Invalid monitoring target period"),
+            _ => Err(()),
         }
     }
 }
