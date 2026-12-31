@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | None. The published web page (HOST-03) does not change |
 | **Related** | Fixes [#70](https://github.com/paulhampson/smart-coaster-fw/issues/70). The web page tests come from [DR-0013](DR-0013-host-tool-tests.md) |
 

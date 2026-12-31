@@ -254,7 +254,7 @@ jobs:
         run: cargo install wasm-pack --force
 
       - name: Build WASM using xtask
-        run: cargo xtask wasm --release --output $GITHUB_WORKSPACE/web-interface/pkg
+        run: cargo xtask wasm --release
 
       - name: Create pages output directory
         run: mkdir -p pages-build
