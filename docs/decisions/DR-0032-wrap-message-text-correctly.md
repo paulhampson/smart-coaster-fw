@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | None change. The tests that show the bug on screens check WGH-02, SET-10 and BOOT-02 |
 | **Related** | Fixes [#32](https://github.com/paulhampson/smart-coaster-fw/issues/32). Tests from [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0010](DR-0010-display-recorder-and-golden-images.md) |
 
