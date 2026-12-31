@@ -50,7 +50,7 @@ async function openPage(t, {beforeScript, ...options} = {}) {
     const page = await browser.newPage();
     t.after(() => page.close());
     page.setDefaultTimeout(TIME_LIMIT_MS);
-    const flashAfterRestart = await connectCoaster(t, page, options);
+    const coaster = await connectCoaster(t, page, options);
     const url = `http://127.0.0.1:${server.address().port}/`;
     if (beforeScript) {
         let release;
@@ -68,7 +68,7 @@ async function openPage(t, {beforeScript, ...options} = {}) {
         await page.goto(url);
     }
     await page.locator('#log', {hasText: 'Firmware Loader Ready'}).waitFor();
-    return {page, flashAfterRestart};
+    return {page, ...coaster};
 }
 
 const chooseFile = (page, buffer) =>
@@ -80,11 +80,6 @@ const waitForLog = (page, text) => page.locator('#log', {hasText: text}).waitFor
 
 const assertStarts = (flash, firmware) =>
     assert.ok(flash.subarray(0, firmware.length).equals(firmware), 'the wrong firmware starts');
-
-/** A test for a known bug (verification plan, section 8.3). Fails if `check` passes, or fails for another reason. */
-const knownBug = (issue, name, check) =>
-    test(`${name} (expected failure, issue #${issue})`, {timeout: 2 * TIME_LIMIT_MS}, (t) =>
-        assert.rejects(check(t), new RegExp(`issue #${issue}:`)));
 
 const check = (name, run) => test(name, {timeout: 2 * TIME_LIMIT_MS}, run);
 
@@ -264,25 +259,50 @@ check('HOST-04: reports a coaster that is unplugged', async (t) => {
     assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
 });
 
-knownBug(52, 'HOST-03: can connect again after the coaster is unplugged', async (t) => {
-    const {page} = await openPage(t, {unpluggedAtMessage: 5});
+/** Checks that the page offers to connect again without being asked to disconnect, and that the update then works. */
+async function assertCanTryAgain(page, {flashAfterRestart, startAgain}, firmware) {
+    await waitForLog(page, 'To try again, restart the coaster in update mode, then connect again');
+    assert.ok(await page.locator('#connect-btn').isEnabled(), 'the page does not let the user connect again');
+    assert.ok(await page.locator('#disconnect-btn').isDisabled(), 'the page offers to disconnect, but is not connected');
+    assert.ok(await page.locator('#firmware-file').isEnabled(), 'the page does not let the user choose another file');
+    await page.getByText('Status: Upload Failed').waitFor();
+
+    await startAgain();
+    // The firmware file is still loaded
+    await connect(page);
+    await waitForLog(page, 'Firmware transfer completed');
+    assertStarts(await flashAfterRestart(), firmware);
+}
+
+check('HOST-03: can connect again after the coaster is unplugged', async (t) => {
+    const {page, ...coaster} = await openPage(t, {unpluggedAtMessage: 5});
     await chooseFile(page, image(3000));
     await connect(page);
     await page.getByText('Status: Upload Failed').waitFor();
 
-    const connectAgain = page.locator('#connect-btn:enabled');
-    if (await connectAgain.count() === 0) {
-        await page.click('#disconnect-btn');
-        await connectAgain.or(page.getByText('Disconnection error')).first().waitFor();
-    }
-    assert.equal(await connectAgain.count(), 1, 'issue #52: the page does not let the user connect again');
+    await assertCanTryAgain(page, coaster, image(3000));
+});
 
+check('HOST-03: can connect again after a rejected image', async (t) => {
+    const {page, ...coaster} = await openPage(t, {rejectsImage: true});
+    await chooseFile(page, image(700));
     await connect(page);
-    await page.waitForFunction(() =>
-        window.fakePort.timesOpened === 2 || document.getElementById('log').textContent.includes('Connection error'));
-    assert.equal(
-        await page.evaluate(() => window.fakePort.timesOpened), 2,
-        'issue #52: the port does not open again');
+    await page.getByText('Status: Upload Failed').waitFor();
+
+    await assertCanTryAgain(page, coaster, image(700));
+});
+
+check('HOST-03: can disconnect from a coaster that has stopped reading', async (t) => {
+    const {page} = await openPage(t, {stopsReadingAtMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+    // The third chunk is sent in message 5
+    await page.getByText('3/12 chunks', {exact: true}).waitFor();
+    await page.click('#disconnect-btn');
+
+    await page.getByText('Status: Disconnected').waitFor();
+    assert.ok(await page.locator('#connect-btn').isEnabled(), 'the page does not let the user connect again');
+    assert.equal(await page.getByText('To try again').count(), 0, 'advice for a failure, but the user chose to stop');
 });
 
 check('HOST-05: shows its own version and the latest firmware version', async (t) => {

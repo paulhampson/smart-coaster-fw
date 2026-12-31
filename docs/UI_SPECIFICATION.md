@@ -387,13 +387,16 @@ The page needs a browser with Web Serial, such as Chrome, Edge or Opera.
 | `Download Failed` | The release could not be fetched |
 | `Connected`, `Initializing...`, `Uploading...` | Upload stages. A progress bar and chunk count are shown. |
 | `Complete` | The session ended. Changes to `Disconnected` after about 0.5 s. |
-| `Upload Failed` | The upload stopped. Choose Disconnect before trying again. |
+| `Upload Failed` | The upload stopped, and the connection is closed. The user can connect again. |
 | `Connection Failed` | The port could not be opened, no port was chosen, or the browser has no Web Serial |
 | `Disconnected` | The connection is closed |
 
 The log shows successes in green, information in blue and errors in red, each with a time. After an upload, it tells the
 user to wait while the coaster installs the firmware and starts. Choosing Connect with no firmware loaded only adds an
 error to the log. An upload stops with an error after 120 s.
+
+After a failed upload, the log says "To try again, restart the coaster in update mode, then connect again". The firmware
+file stays loaded.
 
 Debug messages are grey, and hidden unless **Show debug messages** is ticked. There are several for each chunk.
 
