@@ -39,7 +39,7 @@ async fn add_page(golden: &mut Golden, screens: &Screens, page: &str, items: &[(
 }
 
 #[test]
-#[req("SET-03", "SET-04", "SET-05")]
+#[req("SET-03", "SET-04", "SET-05", "SET-15")]
 fn menu_screens_match_their_references() {
     let mut golden = Golden::new("menu");
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {

@@ -228,7 +228,7 @@ fn step(step: Step) -> Message {
 }
 
 #[test]
-#[req("SET-02", "SET-09", "SET-10", "SYS-02")]
+#[req("SET-02", "SET-09", "SET-10", "SYS-02", "SET-15")]
 fn every_screen_is_entered_and_left_on_request() {
     with_application(&FakeScale::default(), async |application, _| {
         for screen in SCREENS {
