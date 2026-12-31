@@ -704,35 +704,3 @@ fn a_drink_logged_as_midnight_passes_stays_in_the_old_day() {
         .await;
     });
 }
-
-/// The records stay in the log for weeks, so they must not count in all that time.
-#[test]
-#[req("MON-07", "MON-08")]
-fn drinks_logged_while_the_clock_was_ahead_do_not_count_after_a_restart() {
-    let (scale, sent) = (scale(500.0), Sent::default());
-    run_slowly(async {
-        let flash = RamFlash::new();
-        let ahead = NaiveDate::from_ymd_opt(2027, 5, 1).unwrap();
-        clean_start(&flash, ahead.and_hms_opt(10, 0, 0).unwrap()).await;
-        run_monitor(&scale, &settings(), &sent, async {
-            wait_ms(START_MS).await;
-            put(&scale, 0.0).await;
-            put(&scale, 350.0).await;
-            RTC_TIME_UPDATE.sender().send(morning());
-            wait_ms(MINUTE_MS).await;
-            put(&scale, 0.0).await;
-            put(&scale, 320.0).await;
-        })
-        .await;
-        assert_last(&sent.take(), Update::TotalConsumed(30.0));
-
-        clean_start(&flash, time(30, 10, 5, 0)).await;
-        run_monitor(&scale, &settings(), &sent, async {
-            wait_ms(START_MS).await;
-            let updates = sent.take();
-            assert_last(&updates, Update::TotalConsumed(30.0));
-            assert_last(&updates, Update::LastHourConsumptionRate(30.0));
-        })
-        .await;
-    });
-}

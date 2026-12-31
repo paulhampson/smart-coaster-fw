@@ -253,8 +253,6 @@ where
                     );
                     break 'process_log_data;
                 }
-                // From when the clock was set to a later time
-                HistoricalLogMessage::Record(entry) if entry.timestamp > now => {}
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
@@ -421,8 +419,6 @@ where
                     );
                     break 'process_log_data;
                 }
-                // From when the clock was set to a later time
-                HistoricalLogMessage::Record(entry) if entry.timestamp > now => {}
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)

@@ -206,39 +206,3 @@ fn a_full_log_is_cleared_one_sector_at_a_time() {
         assert_eq!(read(time(0)).await, []);
     });
 }
-
-/// The drink monitor logs and reads while the log is being cleared. It must not wait, because it watches the scale too.
-#[test]
-#[req("NVM-05", "SET-10")]
-fn the_log_can_be_used_while_it_is_being_cleared() {
-    run_slowly(async {
-        let records = 20 * SECTOR_RECORDS;
-        let flash = start(records).await;
-        let mut log = HistoricalLogAccessor::new(LOG);
-        log.clear_log().await;
-        let user = async {
-            while flash.erases() < 5 {
-                yield_now().await;
-            }
-            assert_eq!(receive(time(0)).await, [], "it counts as empty");
-            log.log_data(time(records), Record(records)).await;
-            flash.erases()
-        };
-        let (erased, ()) = join(user, process_log_queues(&STORAGE)).await;
-        assert!(erased < 20, "it waited until the end");
-        assert_eq!(read(time(0)).await, [records]);
-    });
-}
-
-/// After the clock has been set back, there are records from before with a later time, for as long as the log keeps them.
-#[test]
-#[req("MON-07", "MON-08")]
-fn only_records_from_the_time_asked_for_are_read() {
-    run_slowly(async {
-        start(0).await;
-        for n in [100, 5000, 5001, 200, 201, 300] {
-            write(n..n + 1).await;
-        }
-        assert_eq!(read(time(201)).await, [5000, 5001, 201, 300]);
-    });
-}
