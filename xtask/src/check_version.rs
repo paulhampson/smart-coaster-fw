@@ -40,6 +40,8 @@ struct Part {
     released: Option<String>,
     /// Whether its files, or those of a crate that it uses, differ from the last full release
     changed: bool,
+    /// The tag of an alpha, beta or release candidate that had this version of the part, but with other files
+    used_by: Option<String>,
 }
 
 struct Versions<'a> {
@@ -61,20 +63,23 @@ pub fn run(tag: Option<&str>) -> Result<(), String> {
             "{PACKAGE_VERSION_PATH} does not hold a version: {package}"
         ));
     }
-    let last_release = last_full_release(&git(&["tag", "--list", "v*"])?, &package)
+    let tags = git(&["tag", "--list", "v*"])?;
+    let last_release = last_full_release(&tags, &package)
         .ok_or("No tag of an earlier full release was found. Fetch the tags: git fetch --tags")?;
 
     let mut parts = Vec::new();
     for name in PARTS {
         let manifest = format!("{name}/Cargo.toml");
         let released = git(&["show", &format!("{last_release}:{manifest}")]).ok();
+        let version = manifest_version(&read(&manifest)?)?;
         parts.push(Part {
             name,
-            version: manifest_version(&read(&manifest)?)?,
             released: released
                 .map(|manifest| manifest_version(&manifest))
                 .transpose()?,
             changed: has_changed(name, &last_release)?,
+            used_by: tag_with_other_files(name, &version, tags_before_final(&tags))?,
+            version,
         });
     }
 
@@ -172,6 +177,12 @@ fn problems(versions: &Versions) -> Vec<String> {
                 part.name, part.version
             ));
         }
+        if let Some(tag) = &part.used_by {
+            problems.push(format!(
+                "{} has changed since {tag}, but still has version {}",
+                part.name, part.version
+            ));
+        }
     }
 
     if let Some(tag) = versions.tag {
@@ -256,6 +267,33 @@ fn is_tag_of_another_commit(tag: &str) -> Result<bool, String> {
     }
 }
 
+/// The tags of alphas, betas and release candidates, from a list with one tag on each line.
+fn tags_before_final(tags: &str) -> impl Iterator<Item = &str> {
+    tags.lines().filter(|tag| {
+        tag.strip_prefix('v').is_some_and(|version| {
+            has_right_form(version) && version.contains('-') && !is_development(version)
+        })
+    })
+}
+
+/// The first of these tags at which a part had this version, but other files than now.
+fn tag_with_other_files<'a>(
+    part: &str,
+    version: &str,
+    tags: impl Iterator<Item = &'a str>,
+) -> Result<Option<String>, String> {
+    for tag in tags {
+        // A part that did not exist yet had no version
+        let Ok(manifest) = git(&["show", &format!("{tag}:{part}/Cargo.toml")]) else {
+            continue;
+        };
+        if manifest_version(&manifest)? == version && has_changed(part, tag)? {
+            return Ok(Some(tag.to_string()));
+        }
+    }
+    Ok(None)
+}
+
 /// The tag of the last full release, from a list with one tag on each line: the newest one for a development version,
 /// and the newest one before a release version, so that an older release can still get a fix.
 fn last_full_release(tags: &str, package: &str) -> Option<String> {
@@ -317,6 +355,7 @@ mod tests {
             version: version.into(),
             released: Some("0.4.0".into()),
             changed: true,
+            used_by: None,
         }
     }
 
@@ -432,6 +471,27 @@ mod tests {
     fn refuses_a_changed_part_with_its_released_version() {
         let parts = [part("app", "0.5.0"), part("bootloader", "0.4.0")];
         assert_one_problem(check("2026.2.0", &parts, None), "bootloader");
+    }
+
+    #[test]
+    fn refuses_a_version_that_a_release_before_the_final_one_used_for_other_code() {
+        for (package, version) in [("2026.2.0-rc2", "0.5.0-rc1"), ("2026.2.0", "0.5.0")] {
+            let used = Part {
+                used_by: Some("v2026.2.0-rc1".into()),
+                ..part("app", version)
+            };
+            assert_one_problem(check(package, &[used], None), "v2026.2.0-rc1");
+        }
+    }
+
+    #[test]
+    fn finds_the_tags_from_before_a_final_release() {
+        let tags = "v0.3.0\nv2026.2.0-alpha\nv2026.2.0-beta\nv2026.2.0-rc12\nv2026.2.0\n\
+                    v2026.2.999-dev\nv2026.3.0-test\nvnext\n";
+        assert_eq!(
+            Vec::from_iter(tags_before_final(tags)),
+            ["v2026.2.0-alpha", "v2026.2.0-beta", "v2026.2.0-rc12"]
+        );
     }
 
     #[test]

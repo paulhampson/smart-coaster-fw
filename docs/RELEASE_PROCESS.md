@@ -26,6 +26,7 @@ How to make a firmware release or publish the web page, and what is checked on t
    - The application, bootloader and command-line tool each get a new one if they, or a crate that they use, changed
      since the last full release. Look at `Cargo.lock` for changed dependencies too, because no check does. If
      nothing changed, use the version from that release.
+   - A part that changed after an alpha, beta or release candidate also gets a new one, such as `-rc2` after `-rc1`.
 2. **Merge a pull request** that sets the four versions and updates `Cargo.lock`.
 3. **Push the tag** for that commit on `main`: `v` and the package version. CI makes a draft release.
 4. **Complete the release notes.** List the four versions, and say whether the bootloader changed.
@@ -49,6 +50,7 @@ application from the latest full release.
 | Same | It also checks that no version is behind the last full release | Raise the version |
 | Same | It also checks that the package version was not released from another commit | Merge the development versions |
 | Same | It also checks that a part with the version of the last full release has not changed since | Raise its version |
+| Same | It also checks that a part with the version that it had in an alpha, beta or release candidate has not changed since | Raise its version |
 | Same | `cargo xtask build`: the `.bin` files of the application and bootloader hold their versions | Correct the build |
 | Same | All the other CI jobs (verification plan, section 8.1) | Correct the fault |
 | `v*` tag | The tag is `v` and the package version, which is not for development | No release is made. Delete the tag, correct the version, and tag again |
