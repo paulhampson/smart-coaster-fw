@@ -690,8 +690,8 @@ stateDiagram-v2
     WaitingForActivity --> Error: scale error
     VesselPlaced --> Error: scale error
     VesselRemoved --> Error: scale error
-    Error --> VesselPlaced: scale works, stable gain over 10 g
-    Error --> VesselRemoved: scale works, stable loss over 10 g
+    Error --> VesselPlaced: scale works, stable gain over 10 g,<br/>or loss over 10 g with a vessel on
+    Error --> VesselRemoved: scale works, stable loss over 10 g,<br/>nothing on
 ```
 
 A weight is stable when four readings in a row are within 5 g.
@@ -702,7 +702,9 @@ arrives, so a change at that moment is not missed.
 When the scale fails, the drink monitor sends the error once. It must not stop reading its messages, because a full
 `APP_CHANNEL` stops the button and encoder. So it returns to its main loop and keeps trying the scale:
 
-- Once the scale works, it compares the weight with the last stable one, so a drink taken meanwhile is counted.
+- Once the scale works, it waits for a stable weight and compares it with the last one. If the weight is over 10 g lower,
+  but still over 10 g more than the empty coaster, the vessel was lifted and put back unseen. The loss counts as a drink.
+  The empty coaster is the weight when a vessel was last removed, or 0 g before that.
 - The error message asks the user to restart the coaster. It stays on the screen until a vessel is next moved, even if the
   scale works before that.
 

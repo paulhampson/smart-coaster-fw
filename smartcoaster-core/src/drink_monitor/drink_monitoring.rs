@@ -57,6 +57,8 @@ pub struct DrinkMonitoring<WS> {
     last_hour_consumption: f32,
     /// The last reading failed, and the user has been told
     scale_failed: bool,
+    /// The scale has failed since the last stable weight, so a vessel may have been moved unseen
+    failed_since_stable: bool,
 }
 
 struct ScaleFailed;
@@ -87,6 +89,7 @@ where
             monitoring_log,
             last_hour_consumption: 0.0,
             scale_failed: false,
+            failed_since_stable: false,
         }
     }
 
@@ -105,6 +108,7 @@ where
             self.scale_failed = false;
             return Ok(weight);
         }
+        self.failed_since_stable = true;
         if !self.scale_failed {
             let message = "Scale reading failed. Restart device";
             error!("{}", message);
@@ -116,7 +120,7 @@ where
     }
 
     /// Waits for a reading that differs from the one before, or for any reading if there is none before. Keeps trying
-    /// while the scale fails.
+    /// while the scale fails, and returns once it works again.
     ///
     /// Any message to the drink monitor cancels this, and it is then called again. The caller keeps the last reading, so
     /// that a change in between is not missed.
@@ -131,6 +135,8 @@ where
                 if is_activity {
                     return;
                 }
+            } else {
+                *last_reading = None;
             }
             weight_reading_tick.next().await;
         }
@@ -429,6 +435,8 @@ where
         let mut last_stable_weight = self.get_stabilised_weight().await.ok();
         let mut vessel_placed_weight = last_stable_weight.unwrap_or_default();
         let mut last_reading = last_stable_weight;
+        // What the scale shows with nothing on it. Tare makes that 0, but it can drift
+        let mut empty_weight = 0.0;
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
         let mut settings_monitor = FlashSettingsMonitor::new();
 
@@ -466,10 +474,11 @@ where
             match weight_update_or_consumption_tick_or_app_data {
                 Either4::First(_) => {
                     let Ok(new_stable_weight) = self.get_stabilised_weight().await else {
-                        // Notice the same change again once the scale works
-                        last_reading = last_stable_weight;
+                        // Weigh again once the scale works
+                        last_reading = None;
                         continue;
                     };
+                    let failed_since_stable = core::mem::take(&mut self.failed_since_stable);
                     let Some(previous_stable_weight) = last_stable_weight else {
                         // The scale had failed since the start, so there is nothing to compare with yet
                         vessel_placed_weight = new_stable_weight;
@@ -479,7 +488,12 @@ where
                     };
                     let stable_delta = new_stable_weight - previous_stable_weight;
 
-                    if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE {
+                    // Lifted and put back lighter while the scale failed. At any other time a loss is a vessel being lifted
+                    let is_back_after_drink = failed_since_stable
+                        && stable_delta < -MINIMUM_DELTA_FOR_STATE_CHANGE
+                        && new_stable_weight - empty_weight > MINIMUM_DELTA_FOR_STATE_CHANGE;
+
+                    if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE || is_back_after_drink {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselPlaced)
                             .await;
                         let consumption = drink_volume(vessel_placed_weight, new_stable_weight);
@@ -513,6 +527,7 @@ where
                     } else if stable_delta < -MINIMUM_DELTA_FOR_STATE_CHANGE {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselRemoved)
                             .await;
+                        empty_weight = new_stable_weight;
                         trace!("New removed weight {}", new_stable_weight);
                     }
                     last_stable_weight = Some(new_stable_weight);

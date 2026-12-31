@@ -509,6 +509,61 @@ fn a_drink_is_counted_after_a_scale_error_while_settling() {
     });
 }
 
+/// What is sent once the scale works again, after a fault during which its weight changed
+fn after_a_fault(before: &[f32], after: f32) -> Vec<Update> {
+    let (scale, sent) = (scale(before[0]), Sent::default());
+    let mut updates = Vec::new();
+    monitor(morning(), &scale, &sent, async {
+        for grams in &before[1..] {
+            put(&scale, *grams).await;
+        }
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        sent.take();
+        put(&scale, after).await;
+        updates = sent.take();
+    });
+    updates
+}
+
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_taken_during_a_scale_fault_is_counted() {
+    // With and without a vessel that has been lifted before
+    for before in [&[500.0][..], &[500.0, 0.0, 500.0]] {
+        let updates = after_a_fault(before, 350.0);
+        assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+        assert_last(&updates, Update::Consumption(150.0));
+        assert_last(&updates, Update::TotalConsumed(150.0));
+    }
+}
+
+#[test]
+#[req("WGH-05", "MON-02")]
+fn a_vessel_lifted_during_a_scale_fault_is_not_a_drink() {
+    // The empty coaster reads 0 g, or has drifted
+    for (before, empty) in [(&[500.0][..], 0.0), (&[500.0, 15.0, 500.0], 18.0)] {
+        let updates = after_a_fault(before, empty);
+        assert_eq!(substates(&updates), [Substate::VesselRemoved]);
+        assert!(!updates.iter().any(|u| matches!(u, Update::Consumption(_))));
+    }
+}
+
+#[test]
+#[req("WGH-05", "MON-02")]
+fn a_past_scale_fault_does_not_change_what_a_lift_means() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        put(&scale, 500.0).await;
+        sent.take();
+        // As without a fault, any loss of weight is a vessel being removed
+        put(&scale, 350.0).await;
+        assert_eq!(substates(&sent.take()), [Substate::VesselRemoved]);
+    });
+}
+
 #[test]
 #[req("WGH-05")]
 fn each_scale_error_is_sent_once() {

@@ -5,7 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31 |
-| **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Proposed, 2026-12-31 |
+| **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Approved, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -164,9 +164,9 @@ Applied after approval. The UI specification does not change.
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | WGH-05, MON-02 and MON-03, whose statuses do not change |
 | **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14) |
 

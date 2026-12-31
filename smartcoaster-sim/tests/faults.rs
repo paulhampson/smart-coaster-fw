@@ -101,6 +101,26 @@ fn scale_fault_as_a_vessel_is_lifted() {
 }
 
 #[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_during_a_scale_fault() {
+    let mut coaster = calibrated_coaster("scale-drink");
+    load(&mut coaster, 400.0);
+    coaster.send("fault scale on");
+    coaster.advance(5.0);
+    load(&mut coaster, 0.0);
+    load(&mut coaster, 250.0);
+    assert_eq!(coaster.value("status", "substate"), "Error");
+    coaster.send("fault scale off");
+    coaster.advance(5.0);
+    if let Ok(path) = std::env::var("SHOT") {
+        std::fs::write(path, common::golden::to_png(&coaster.screen())).unwrap();
+    }
+    assert_eq!(coaster.value("status", "substate"), "VesselPlaced");
+    let total = number(&coaster.value("status", "total"));
+    assert_near("the drink", total, 150.0, 0.5);
+}
+
+#[test]
 #[req("WGH-05")]
 fn scale_fault_in_settings() {
     let mut coaster = calibrated_coaster("scale-settings");

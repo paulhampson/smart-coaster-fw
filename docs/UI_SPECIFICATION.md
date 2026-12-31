@@ -152,7 +152,7 @@ time on the right (DSP-01).
 | State | Shown when | Encoder | Button |
 |---|---|---|---|
 | Waiting for activity | From start-up until the first stable weight change of more than 10 g | No effect | Opens settings |
-| Vessel placed | A stable increase of more than 10 g | Changes layout | Opens settings |
+| Vessel placed | A stable increase of more than 10 g. After a scale error, also a decrease that leaves a vessel on the coaster | Changes layout | Opens settings |
 | Vessel removed | A stable decrease of more than 10 g | Changes layout | Opens settings |
 | Scale error | The scale cannot be read. A restart is needed. | No effect | Opens settings |
 
