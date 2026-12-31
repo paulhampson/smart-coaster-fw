@@ -112,9 +112,6 @@ fn a_drink_during_a_scale_fault() {
     assert_eq!(coaster.value("status", "substate"), "Error");
     coaster.send("fault scale off");
     coaster.advance(5.0);
-    if let Ok(path) = std::env::var("SHOT") {
-        std::fs::write(path, common::golden::to_png(&coaster.screen())).unwrap();
-    }
     assert_eq!(coaster.value("status", "substate"), "VesselPlaced");
     let total = number(&coaster.value("status", "total"));
     assert_near("the drink", total, 150.0, 0.5);
