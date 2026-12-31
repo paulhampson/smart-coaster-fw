@@ -23,6 +23,7 @@ pub mod golden;
 pub mod hx711;
 pub mod leds;
 pub mod png;
+pub mod screen_png;
 pub mod screens;
 
 use core::cell::Cell;

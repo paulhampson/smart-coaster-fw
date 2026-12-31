@@ -1,0 +1,19 @@
+[package]
+name = "smartcoaster-on-target"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Runs tests on a real coaster, through a debug probe and USB"
+
+[dependencies]
+chrono = { version = "0.4.41", default-features = false }
+# 1.0.0 goes with the `defmt` in the firmware. A newer one would make Cargo update that too
+defmt-decoder = "=1.0.0"
+object = { version = "0.39", default-features = false, features = ["elf", "read_core"] }
+probe-rs = { version = "0.32.0", default-features = false, features = ["builtin-formats", "builtin-targets", "cmsisdap_v1"] }
+serialport = { version = "4.10.1", default-features = false }
+smartcoaster-core = { path = "../smartcoaster-core", features = ["test-cli"] }
+smartcoaster-sim = { path = "../smartcoaster-sim" }
+
+[lints.clippy]
+should_panic_without_expect = "warn"

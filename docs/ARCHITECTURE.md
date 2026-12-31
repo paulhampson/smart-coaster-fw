@@ -132,6 +132,7 @@ flowchart TD
     tm["smartcoaster-test-macros<br/>requirement tags on tests"]
     blsim["smartcoaster-bootloader-sim<br/>simulated coaster in update mode, for tests"]
     appsim["smartcoaster-sim<br/>simulated coaster that runs the application, for tests"]
+    ot["smartcoaster-on-target<br/>tests on a real coaster"]
 
     app --> appcore
     app -- "image version" --> msgs
@@ -143,6 +144,8 @@ flowchart TD
     blcore --> msgs
     blsim --> blcore
     appsim --> appcore
+    ot --> appcore
+    ot -- "test commands" --> appsim
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -167,6 +170,9 @@ without a coaster.
 `smartcoaster-sim` runs every task of the application on a computer, with a fake scale, clock chip, LED ring, display and
 flash. Tests control it through a serial port, with the commands in section 4 of the
 [verification plan](VERIFICATION_PLAN.md). It connects the tasks as `APP/main.rs` does, so keep the two in step.
+
+`smartcoaster-on-target` runs tests on a real coaster, through a debug probe and USB (section 6 of the verification plan).
+It shares the host's end of the test commands with `smartcoaster-sim`.
 
 ### 3.2 Application modules
 
@@ -1102,7 +1108,8 @@ update tools send. `cargo xtask size` checks the built firmware against its flas
 `cargo xtask test-code` checks that a release has none of it. The test image is never released.
 `cargo xtask update-golden` rewrites the reference images of the screens. `cargo xtask coverage` checks that every
 requirement that is built has a test. `cargo xtask check-version` checks the versions of the released parts.
-[RELEASE_PROCESS.md](RELEASE_PROCESS.md) describes the versions, and how to make a release.
+`cargo xtask on-target` tests a real coaster. [RELEASE_PROCESS.md](RELEASE_PROCESS.md) describes the versions, and how to
+make a release.
 
 ```mermaid
 flowchart TD
@@ -1155,7 +1162,8 @@ release tag of that package version.
   - Display, clock and storage errors are logged, and the device carries on.
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
-  module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
+  module. A value in the shell comes first, except in the firmware that `cargo xtask` builds to test a coaster, which
+  always has level `info`. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
   It runs each task of the application by itself with a virtual clock, and stops the storage part-way

@@ -30,6 +30,10 @@ const GOLDEN_TESTS: [&str; 4] = [
     "golden_bootloader",
 ];
 
+/// The computer that a coaster under test is connected to can be a Raspberry Pi. This target needs no C compiler and no
+/// system library, so any computer can build for it
+const ON_TARGET_COMPUTER: &str = "aarch64-unknown-linux-musl";
+
 /// Where `web-interface/index.html` loads the web module from, in the repository
 const WASM_OUTPUT: &str = "web-interface/pkg";
 
@@ -52,6 +56,9 @@ static TEST_IMAGE_CODE: test_code::Image = test_code::Image {
     for_tests: true,
 };
 
+/// For firmware that is tested on a coaster. Tests look for errors in its log, so a level in the shell must not remove them
+const LOG_LEVEL: (&str, &str) = ("DEFMT_LOG", "info");
+
 #[derive(Debug)]
 enum BuildTarget {
     Bootloader,
@@ -59,6 +66,7 @@ enum BuildTarget {
     TestImage,
     FirmwareLoaderCli,
     HostCore,
+    OnTarget,
     Both,
 }
 
@@ -83,6 +91,8 @@ enum Command_ {
     CheckVersion {
         tag: Option<String>,
     },
+    /// With the options for the test program
+    OnTarget(Vec<String>),
 }
 
 fn main() {
@@ -221,6 +231,7 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
             }),
             _ => Err("check-version takes one tag at most".to_string()),
         },
+        "on-target" => Ok(Command_::OnTarget(args[1..].to_vec())),
         "help" => Ok(Command_::Help),
         _ => Err(format!("Unknown command: {}", args[0])),
     }
@@ -233,6 +244,7 @@ fn parse_build_target(target: &str) -> Result<BuildTarget, String> {
         "test-image" => Ok(BuildTarget::TestImage),
         "firmware-loader-cli" => Ok(BuildTarget::FirmwareLoaderCli),
         "host-core" => Ok(BuildTarget::HostCore),
+        "on-target" => Ok(BuildTarget::OnTarget),
         "both" => Ok(BuildTarget::Both),
         _ => Err(format!("Unknown target: {}", target)),
     }
@@ -250,6 +262,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::UpdateGolden => update_golden(),
         Command_::Coverage => coverage::run(),
         Command_::CheckVersion { tag } => check_version::run(tag.as_deref()),
+        Command_::OnTarget(args) => test_on_target(args),
         Command_::Help => {
             print_usage();
             Ok(())
@@ -287,6 +300,10 @@ fn build(target: &BuildTarget) -> Result<(), String> {
             run_cargo_build("smartcoaster-host-core", "x86_64-unknown-linux-gnu")?;
             println!("✓ Host-core built successfully");
         }
+        BuildTarget::OnTarget => {
+            println!("Building the on-target test program for 64-bit ARM Linux...");
+            build_on_target_program()?;
+        }
         BuildTarget::Both => {
             println!("Building bootloader...");
             run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi")?;
@@ -306,7 +323,10 @@ fn check_size(target: &BuildTarget, update: bool) -> Result<(), String> {
         BuildTarget::Bootloader => size::run(&[size::BOOTLOADER], update),
         BuildTarget::Application => size::run(&[size::APPLICATION], update),
         BuildTarget::Both => size::run(&[size::BOOTLOADER, size::APPLICATION], update),
-        BuildTarget::TestImage | BuildTarget::FirmwareLoaderCli | BuildTarget::HostCore => {
+        BuildTarget::TestImage
+        | BuildTarget::FirmwareLoaderCli
+        | BuildTarget::HostCore
+        | BuildTarget::OnTarget => {
             unreachable!("Other targets should have been rejected in parse_command")
         }
     }
@@ -348,6 +368,9 @@ fn flash(target: &BuildTarget) -> Result<(), String> {
             println!("✓ Application flashed successfully");
         }
         BuildTarget::TestImage => return Err("the test image can only be built".to_string()),
+        BuildTarget::OnTarget => {
+            return Err("use `cargo xtask on-target` to test a coaster".to_string());
+        }
         BuildTarget::FirmwareLoaderCli => {
             println!("Error: Cannot flash firmware-loader-cli (it's a host tool, not firmware)");
             return Err("firmware-loader-cli cannot be flashed".to_string());
@@ -383,6 +406,9 @@ fn run(target: &BuildTarget, extra_args: Vec<String>) -> Result<(), String> {
             println!("✓ Application run completed");
         }
         BuildTarget::TestImage => return Err("the test image can only be built".to_string()),
+        BuildTarget::OnTarget => {
+            return Err("use `cargo xtask on-target` to test a coaster".to_string());
+        }
         BuildTarget::FirmwareLoaderCli => {
             println!("Building and running firmware-loader-cli...");
             if extra_args.is_empty() {
@@ -425,6 +451,9 @@ fn attach(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::FirmwareLoaderCli => {
             unreachable!("FirmwareLoaderCli should have been rejected in parse_command")
         }
+        BuildTarget::OnTarget => {
+            unreachable!("OnTarget should have been rejected in parse_command")
+        }
         BuildTarget::HostCore => {
             unreachable!("HostCore should have been rejected in parse_command")
         }
@@ -436,38 +465,101 @@ fn attach(target: &BuildTarget) -> Result<(), String> {
 }
 
 fn run_cargo_build(package: &str, target: &str) -> Result<(), String> {
-    let output = Command::new("cargo")
-        .args([
-            "build",
-            "--release",
-            "--package",
-            package,
-            "--target",
-            target,
-        ])
+    run_build(release_build(package, target), package)
+}
+
+fn run_build(mut build: Command, name: &str) -> Result<(), String> {
+    let status = build
         .status()
         .map_err(|e| format!("Failed to run cargo build: {}", e))?;
 
-    if !output.success() {
-        return Err(format!("Build failed for {}", package));
+    if !status.success() {
+        return Err(format!("Build failed for {name}"));
     }
 
     Ok(())
 }
 
-fn run_test_image_build() -> Result<(), String> {
-    let status = Command::new("cargo")
+fn release_build(package: &str, target: &str) -> Command {
+    let mut build = Command::new("cargo");
+    build
+        .args(["build", "--release"])
+        .args(["--package", package])
+        .args(["--target", target]);
+    build
+}
+
+/// The release bootloader, for a test on a real coaster.
+fn bootloader_build_for_tests() -> Command {
+    let mut build = release_build("smartcoaster-bootloader", "thumbv6m-none-eabi");
+    build.env(LOG_LEVEL.0, LOG_LEVEL.1);
+    build
+}
+
+fn test_image_build() -> Command {
+    let mut build = Command::new("cargo");
+    build
         .args(["build", "--profile", "test-image"])
         .args(["--package", "smartcoaster-application"])
         .args(["--features", "test-cli"])
         .args(["--target", "thumbv6m-none-eabi"])
+        .env(LOG_LEVEL.0, LOG_LEVEL.1);
+    build
+}
+
+fn run_test_image_build() -> Result<(), String> {
+    run_build(test_image_build(), "the test image")
+}
+
+fn build_on_target_program() -> Result<(), String> {
+    let status = Command::new("cargo")
+        .args(["build", "--profile", "sim"])
+        .args(["--package", "smartcoaster-on-target"])
+        .args(["--target", ON_TARGET_COMPUTER])
         .status()
         .map_err(|e| format!("Failed to run cargo build: {}", e))?;
-
     if !status.success() {
-        return Err("Build failed for the test image".to_string());
+        return Err(format!(
+            "Build failed. It needs `rustup target add {ON_TARGET_COMPUTER}`"
+        ));
     }
+    println!("✓ Built target/{ON_TARGET_COMPUTER}/sim/smartcoaster-on-target");
+    Ok(())
+}
 
+type FirmwareBuild = fn() -> Result<(), String>;
+
+/// The firmware files that the test program needs and was not given: its option for the file, and the file.
+fn missing_images(args: &[String]) -> Vec<(&'static str, (&'static str, FirmwareBuild))> {
+    let has = |option: &str| args.iter().any(|arg| arg == option);
+    if has("--list") || has("--help") {
+        return Vec::new();
+    }
+    let build_bootloader: FirmwareBuild =
+        || run_build(bootloader_build_for_tests(), "smartcoaster-bootloader");
+    let images = [
+        ("--bootloader", (BOOTLOADER_CODE.elf_path, build_bootloader)),
+        ("--image", (TEST_IMAGE_CODE.elf_path, run_test_image_build)),
+    ];
+    let images = images.into_iter();
+    images.filter(|(option, _)| !has(option)).collect()
+}
+
+/// Tests the coaster that is connected. Ends with the exit code of the test program, which has said what is wrong.
+fn test_on_target(mut args: Vec<String>) -> Result<(), String> {
+    for (option, (elf_path, build)) in missing_images(&args) {
+        build()?;
+        args.extend([option.to_string(), elf_path.to_string()]);
+    }
+    let status = Command::new("cargo")
+        .args(["run", "--quiet", "--profile", "sim"])
+        .args(["--package", "smartcoaster-on-target", "--"])
+        .args(args)
+        .status()
+        .map_err(|e| format!("Failed to run cargo run: {}", e))?;
+    if !status.success() {
+        std::process::exit(status.code().unwrap_or(1));
+    }
     Ok(())
 }
 
@@ -705,6 +797,7 @@ fn print_usage() {
          \tattach      Attach to the specified target with probe-rs (bootloader or application)\n\
          \tsize        Check the built firmware against its flash limits and static RAM baseline\n\
          \ttest-code   Check that the built bootloader or application has no test commands, or that the test image has\n\
+         \ton-target   Test the coaster that is connected. It erases the coaster's settings and history\n\
          \tcoverage    Check that every requirement that is built has a test\n\
          \tcheck-version [TAG]  Check the versions of the package and its parts, and a release tag\n\
          \tupdate-golden  Accept the current screens as the reference images\n\
@@ -715,6 +808,7 @@ fn print_usage() {
          \tapplication             Build/flash/run/attach the application\n\
          \ttest-image              Build the application with the test commands. Never release it\n\
          \tfirmware-loader-cli     Build/run the firmware-loader-cli (x86_64)\n\
+         \ton-target               Build the on-target test program for 64-bit ARM Linux, such as a Raspberry Pi\n\
          \tboth                    Build/flash both (bootloader and application, default if target not specified for build/flash)\n\
          \n\
          Examples:\n\
@@ -735,6 +829,8 @@ fn print_usage() {
          \tcargo xtask size                                     # Check the size of both, after building\n\
          \tcargo xtask size --update                            # Accept the current static RAM as the baseline\n\
          \tcargo xtask test-code application                    # Check that a release has no test commands, after building\n\
+         \tcargo xtask on-target                                # Build the firmware and run all tests on the coaster\n\
+         \tcargo xtask on-target --help                         # Show the options for tests on the coaster\n\
          \nWASM/WEB EXAMPLES:\n\
          \tcargo xtask wasm                                     # Build WASM (dev mode)\n\
          \tcargo xtask wasm --release                           # Build WASM (release/optimized)\n\
@@ -872,6 +968,49 @@ mod tests {
         assert!(parse(&["test-code"]).is_err());
         assert!(parse(&["test-code", "both"]).is_err());
         assert!(parse(&["test-code", "host-core"]).is_err());
+    }
+
+    fn missing_firmware(args: &[&str]) -> Vec<&'static str> {
+        let Ok(Command_::OnTarget(args)) = parse(args) else {
+            panic!("{args:?} was refused");
+        };
+        let images = missing_images(&args).into_iter();
+        images.map(|(option, _)| option).collect()
+    }
+
+    #[test]
+    fn on_target_builds_only_the_firmware_that_it_needs() {
+        let both = ["--bootloader", "--image"];
+        assert_eq!(missing_firmware(&["on-target"]), both);
+        assert_eq!(missing_firmware(&["on-target", "--self-check"]), both);
+        let given = ["on-target", "--image", "app.elf"];
+        assert_eq!(missing_firmware(&given), ["--bootloader"]);
+        let given = ["on-target", "--bootloader", "b.elf", "--image", "app.elf"];
+        assert_eq!(missing_firmware(&given), [""; 0]);
+        for option in ["--list", "--help"] {
+            assert_eq!(missing_firmware(&["on-target", option]), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn a_log_level_in_the_shell_does_not_silence_the_firmware_under_test() {
+        for build in [test_image_build(), bootloader_build_for_tests()] {
+            let level = build.get_envs().find(|(name, _)| *name == "DEFMT_LOG");
+            let level = level.and_then(|(_, value)| value);
+            assert_eq!(level, Some("info".as_ref()), "{build:?}");
+        }
+    }
+
+    #[test]
+    fn the_on_target_program_can_only_be_built() {
+        assert!(matches!(
+            parse(&["build", "on-target"]),
+            Ok(Command_::Build(BuildTarget::OnTarget))
+        ));
+        assert!(parse(&["size", "on-target"]).is_err());
+        assert!(parse(&["attach", "on-target"]).is_err());
+        assert!(execute_command(Command_::Flash(BuildTarget::OnTarget)).is_err());
+        assert!(execute_command(Command_::Run(BuildTarget::OnTarget, vec![])).is_err());
     }
 
     #[test]

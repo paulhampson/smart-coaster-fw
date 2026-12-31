@@ -140,6 +140,16 @@ jobs:
         run: cargo test --no-fail-fast --package firmware-loader-cli
       - name: Test the whole application in a simulated coaster
         run: cargo test --no-fail-fast --profile sim --package smartcoaster-sim
+      - name: Test the on-target test program
+        run: cargo test --no-fail-fast --profile sim --package smartcoaster-on-target
+      - name: Build the on-target test program for ARM Linux
+        run: rustup target add aarch64-unknown-linux-musl && cargo xtask build on-target
+      - name: Upload the on-target test program
+        uses: actions/upload-artifact@v4
+        with:
+          name: smartcoaster-on-target-arm64
+          path: target/aarch64-unknown-linux-musl/sim/smartcoaster-on-target
+          if-no-files-found: error
       - name: Upload screens that differ from their reference images
         if: failure()
         uses: actions/upload-artifact@v4

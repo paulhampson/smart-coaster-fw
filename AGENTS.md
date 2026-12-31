@@ -135,8 +135,11 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Task | Command |
 |---|---|
 | Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-bootloader-core`, `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
+| Test the on-target test program, without a coaster | `cargo test --profile sim -p smartcoaster-on-target`, on Linux |
 | Test the command-line tool | `cargo test -p firmware-loader-cli`, on Linux |
 | Test the whole application in a simulated coaster | `cargo test --profile sim -p smartcoaster-sim`, on Linux. The soak test takes about 5 minutes. To leave it out, add `-- --skip soak` |
+| Test a real coaster, when the developer asks | `cargo xtask on-target`. It erases the coaster's settings and history |
+| Build the on-target test program for a Raspberry Pi | `rustup target add aarch64-unknown-linux-musl`, then `cargo xtask build on-target` |
 | Test the web page | `cargo xtask wasm --release` and `cargo build -p smartcoaster-bootloader-sim`. Then, in `web-interface-tests`, `npm ci`, `npx playwright-core install chromium-headless-shell` and `npm test` |
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
 | Build the application with the test commands | `cargo xtask build test-image`. Never release it |

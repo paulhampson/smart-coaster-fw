@@ -21,6 +21,8 @@
 pub mod golden;
 #[path = "../../../smartcoaster-core/tests/common/png.rs"]
 pub mod png;
+#[path = "../../../smartcoaster-core/tests/common/screen_png.rs"]
+pub mod screen_png;
 
 use smartcoaster_sim::Coaster;
 use std::path::Path;
