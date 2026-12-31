@@ -232,11 +232,15 @@ async fn send_entries(
         }
         ControlFlow::Continue(())
     };
-    let result = nv_storage
-        .lock()
-        .await
-        .read_log(&request.config, send)
+    let is_before = |record: &LogRecord| {
+        RetrievedLogEntry::from_buffer(record.buffer())
+            .is_ok_and(|entry| entry.timestamp < request.start_timestamp)
+    };
+    let mut storage = nv_storage.lock().await;
+    let result = storage
+        .read_log_from(&request.config, is_before, send)
         .await;
+    drop(storage);
     let end = match result {
         Ok(()) => HistoricalLogMessage::EndOfRead(),
         Err(e) => {

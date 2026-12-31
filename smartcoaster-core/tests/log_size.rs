@@ -158,18 +158,36 @@ fn a_full_log_keeps_the_newest_28_days() {
     });
 }
 
-/// One read for the length of each record, one for its data, and some for each sector.
+/// Each read takes about 70 µs on a coaster, so this is well under half a second.
 #[test]
 #[req("MON-07", "NVM-05")]
-fn the_last_hour_of_a_full_log_is_found_in_one_pass() {
+fn the_last_hour_of_a_full_log_is_found_quickly() {
     run_slowly(async {
         let flash = start_full().await;
-        flash.take_reads();
-        let hour = FULL - 60;
-        assert_eq!(read(time(hour)).await, (hour..FULL).collect::<Vec<_>>());
-        let reads = flash.take_reads();
-        let limit = 2 * FULL + 8 * SECTORS;
-        assert!(reads <= limit as usize, "{reads} reads, limit {limit}");
+        // The hour ends in the first sector, and begins in the last
+        write(FULL..FULL + 30).await;
+        for minutes in [60, 1440] {
+            flash.take_reads();
+            let first = FULL + 30 - minutes;
+            let expected: Vec<_> = (first..FULL + 30).collect();
+            assert_eq!(read(time(first)).await, expected);
+            let reads = flash.take_reads() as u32;
+            // Two for each record, with those of the sector that it starts in, and some for each sector
+            let limit = 5 * SECTORS + 2 * (minutes + 2 * SECTOR_RECORDS) + 200;
+            assert!(reads <= limit, "{reads} reads, limit {limit}");
+        }
+    });
+}
+
+/// These would otherwise count for as long as the log keeps them, which is a month.
+#[test]
+#[req("MON-07", "MON-08")]
+fn records_from_a_wrong_date_are_not_found_later() {
+    run_slowly(async {
+        start(100).await;
+        write(50_000..50_010).await;
+        write(100..500).await;
+        assert_eq!(read(time(440)).await, (440..500).collect::<Vec<_>>());
     });
 }
 

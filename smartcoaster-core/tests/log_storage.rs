@@ -139,6 +139,13 @@ fn history_is_kept_read_back_and_cleared() {
         assert_eq!(kept, (first..=last).collect::<Vec<u32>>());
         assert!(kept.len() > 200, "only {} entries kept", kept.len());
 
+        // Reading from any entry, in every sector, also those that are before the newest one in flash
+        for from in first..=last {
+            let expected: Vec<u32> = (from..=last).collect();
+            assert_eq!(read(&log, time(from)).await, expected);
+        }
+        assert_eq!(read(&log, time(last + 1)).await, []);
+
         log.clear_log().await;
         assert_eq!(read(&log, start()).await, []);
         write(&mut log, 1).await;

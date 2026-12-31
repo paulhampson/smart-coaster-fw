@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendment 2 is approved. Amendment 3 is not approved yet |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2 and 3 are approved |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -468,9 +468,9 @@ request":
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | MON-07, MON-08 and NVM-05 |
 
 ### Measured on a coaster
@@ -541,7 +541,7 @@ A test compares this reader with the library's own.
   every step of a write or a clear. Reading from each entry of a log that has wrapped gives the right ones.
 - **On a coaster:** the time to find the last hour in a full log, and to restore the total.
 
-A trial version passes these, all other `smartcoaster-core` tests and the simulated coaster with its soak test. It is not part of the change until this is approved.
+A trial version passes these, all other `smartcoaster-core` tests and the simulated coaster with its soak test.
 
 ### Changes to grounding documents
 
