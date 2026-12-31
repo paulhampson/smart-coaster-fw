@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendments 5, 6 and 7 are proposed |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3, 4 and 5 are approved. Amendments 6 and 7 are proposed |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -675,9 +675,9 @@ such an update, the day's total is shown about 15 seconds after the start, once.
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | - |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | NVM-01, NVM-05, DSP-02 and SET-10, whose statuses do not change |
 
 ### The problem
@@ -737,7 +737,8 @@ other time. After an update, the day's total is still shown about 15 seconds aft
 
 **Drawbacks:**
 
-- 12 waiting values need more static RAM than the queue, estimated at 100 to 200 bytes. This is to be measured.
+- 12 waiting values need more static RAM than the queue, estimated at 100 to 200 bytes. Measured after the
+  approval: 152 bytes.
 - The monitoring screen tries again if its layout cannot be saved ([DR-0022](DR-0022-retry-saving-the-monitoring-layout.md)).
   It no longer needs to, because no change is refused. That code stays, because the interface for settings can still give
   an error.

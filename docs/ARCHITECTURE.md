@@ -424,7 +424,7 @@ flowchart LR
         hla["HistoricalLogAccessor"]
     end
     subgraph stores["Static stores, async mutex"]
-        ss["SETTINGS_STORE<br/>cache + save queue (4)"]
+        ss["SETTINGS_STORE<br/>cache + one waiting value for each setting"]
         ls["LOG_STORE<br/>write queue (7)<br/>read queue (3)"]
         nv["NV_STORAGE<br/>sequential-storage"]
     end
@@ -792,6 +792,10 @@ sequenceDiagram
 
 The storage task cannot save settings or write to the log while it is sending entries.
 
+At the start, the drink monitor waits for the log until the entries of older firmware have been moved, which can take 15
+seconds. It keeps reading its messages in that time, because a full `APP_CHANNEL` stops the button and encoder. A request
+to clear the log, and changed settings, are dealt with when the wait is over.
+
 How the target rate is set:
 
 | Mode | Target rate |
@@ -831,19 +835,18 @@ sequenceDiagram
     participant FL as Flash
 
     UI->>SS: save_setting(id, value)
-    SS->>SS: Add to save queue
+    SS->>SS: Keep as the waiting value
     SS-->>DM: SETTINGS_CHANNEL Change(id, value)
     DM->>DM: Apply value, recalculate targets
     Note over ST: Up to 200 ms later
-    ST->>SS: Process save queue
+    ST->>SS: Save waiting values
     SS->>FL: Write key and value
     SS->>SS: Update cache
 ```
 
-- `save_setting` returns before the value is in flash or in the cache. Use the value in the message; reading it
-  back straight away can return the old one.
-- The queue has four free slots. When it is full, `save_setting` returns `SaveQueueFull` and sends no message.
-  Callers must not panic. Most log it and drop the change. The monitoring screen tries again until its layout is saved.
+- `save_setting` returns before the value is in flash. Reading it back gives the new value straight away.
+- There is one waiting value for each setting, and a newer one replaces it. A change is therefore never refused, however
+  long the storage is busy. If a value cannot be written to flash, it is dropped and the saved one counts again.
 
 ### 7.7 Setting the clock and clearing the log
 

@@ -13,16 +13,23 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 //! CT-APP: the application state machine, with fake input, screens, scale and drink monitor. WGH-02, WGH-05, MON-09,
-//! DSP-02, DSP-10, SET-02, SET-09, SET-10, SYS-02.
+//! DSP-02, DSP-10, NVM-05, SET-02, SET-09, SET-10, SYS-02.
 //!
-//! Each test has its own channels. The one that also runs the real drink monitor begins with `clean_start`.
+//! Each test has its own channels. The ones that also run the real drink monitor begin with `clean_start`.
 
 mod common;
 
-use chrono::NaiveDate;
-use common::drink_monitor::{self, Sent, clean_start, run_monitor, substates};
-use common::{MemorySettings, RamFlash, leak, run_in_steps, run_slowly, wait_ms};
+use chrono::{NaiveDate, NaiveTime, TimeDelta};
+use common::drink_monitor::{
+    self, STORAGE, Sent, assert_last, clean_start, log_config, run_monitor,
+    run_monitor_with_storage, substates,
+};
+use common::{
+    LOG_RANGE, MemorySettings, RamFlash, SETTINGS_RANGE, leak, run_in_steps, run_slowly, wait_ms,
+    with_pauses,
+};
 use core::alloc::{GlobalAlloc, Layout};
+use core::ops::ControlFlow;
 use embassy_futures::select::{Either3, select3};
 use embassy_sync::pubsub::PubSubChannel;
 use embassy_time::Duration;
@@ -34,6 +41,7 @@ use smartcoaster_core::application::application_state::{
 use smartcoaster_core::application::messaging::{
     ApplicationChannel, ApplicationData as Data, ApplicationMessage as Message,
 };
+use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::drink_monitor::messaging::{
     DrinkMonitorChannel, DrinkMonitoringUpdate as Update, MonitoringStateSubstates as Substate,
 };
@@ -43,7 +51,14 @@ use smartcoaster_core::hmi::messaging::{
 };
 use smartcoaster_core::hmi::rotary_encoder::Direction;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
-use smartcoaster_core::storage::settings::SettingsAccessorId;
+use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
+use smartcoaster_core::storage::historical::manager::{move_former_log, process_log_queues};
+use smartcoaster_core::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
+use smartcoaster_core::storage::settings::messaging::{
+    SETTINGS_CHANNEL, SettingData, SettingsMessage,
+};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use smartcoaster_core::storage::storage_manager::{LogRecord, StorageManager, StoredLogConfig};
 use smartcoaster_core::weight::WeighingSystem;
 use smartcoaster_test_macros::req;
 use std::cell::{Cell, RefCell};
@@ -426,6 +441,123 @@ fn monitoring_and_input_carry_on_during_30_minutes_in_settings() {
         );
         run_monitor(&scale, &settings, &sent, script).await;
     });
+}
+
+/// At the first start after an update, the drink monitor waits for its log until the old records have been moved.
+#[test]
+#[req("DSP-02", "NVM-05", "SET-10", "MON-08")]
+fn input_carries_on_while_old_records_are_moved() {
+    const RECORDS: u32 = 300;
+    let former = StoredLogConfig {
+        storage_range: SETTINGS_RANGE.end..SETTINGS_RANGE.end + LOG_RANGE.end,
+        allow_overwrite_old: true,
+    };
+    let date = NaiveDate::from_ymd_opt(2026, 12, 30).unwrap();
+    let midnight = date.and_hms_opt(0, 0, 0).unwrap();
+
+    for is_cleared in [false, true] {
+        let sent = Sent::default();
+        let scale = drink_monitor::Scale(Cell::new(Ok(500.0)));
+        let app_scale = FakeScale::default();
+        let target = SettingsAccessorId::MonitoringTargetDaily;
+        let settings = MemorySettings::with(&[(target, SettingValue::UInt(2000))]);
+        let is_moved = Cell::new(false);
+
+        run_in_steps(Duration::from_millis(5), async {
+            let flash = RamFlash::with_size(former.storage_range.end);
+            clean_start(&flash, midnight + TimeDelta::hours(10)).await;
+            let mut log = HistoricalLogAccessor::new(former.clone());
+            for n in 1..=RECORDS {
+                let mode = MonitoringTargetPeriodOptions::Daily;
+                let time = NaiveTime::default();
+                let record = DrinkMonitorLogData::new(0.0, 0, mode, n as f32, time, 1.0);
+                log.log_data(midnight + TimeDelta::minutes(n.into()), record)
+                    .await;
+                process_log_queues(&STORAGE).await;
+            }
+
+            let storage_task = async {
+                let log = log_config();
+                let moving = move_former_log(&STORAGE, &former, &log);
+                with_pauses(&Cell::new(200), moving).await.unwrap();
+                is_moved.set(true);
+                loop {
+                    wait_ms(200).await;
+                    process_log_queues(&STORAGE).await;
+                }
+            };
+            let script = async |application: Application<'_>| {
+                wait_ms(1000).await;
+                application.seen().await;
+                for n in 0..100 {
+                    let input = INPUTS[n % INPUTS.len()];
+                    application.input(input);
+                    wait_ms(30).await;
+                    let seen = application.seen().await;
+                    assert!(
+                        seen.contains(&Message::HmiInput(input)),
+                        "input {n} is lost"
+                    );
+                }
+                application.go_to(State::Settings).await;
+
+                // More changes than the settings channel holds
+                (&settings)
+                    .save_setting(target, SettingValue::UInt(3000))
+                    .await
+                    .unwrap();
+                let layout = SettingsAccessorId::MonitoringDisplayIndex;
+                let changes = [(target, SettingValue::UInt(3000))]
+                    .into_iter()
+                    .chain((0..15).map(|n| (layout, SettingValue::SmallUInt(n))));
+                for (setting_id, value) in changes {
+                    let change = SettingsMessage::Change(SettingData { setting_id, value });
+                    SETTINGS_CHANNEL
+                        .immediate_publisher()
+                        .publish_immediate(change);
+                    wait_ms(20).await;
+                }
+                if is_cleared {
+                    let clear = ConfirmationId::ClearHistoricalConsumptionLog;
+                    application.go_to(State::ConfirmationScreen(clear)).await;
+                    application.request(Request::ClearHistoricalConsumptionLog());
+                    application.request(Request::ChangeState(State::Settings));
+                    let settings_open = Message::ApplicationStateUpdate(State::Settings);
+                    assert!(application.seen().await.contains(&settings_open));
+                }
+                assert!(!is_moved.get(), "the move was over too soon");
+
+                while !is_moved.get() {
+                    wait_ms(100).await;
+                }
+                wait_ms(5000).await;
+                let updates = sent.take();
+                let total = if is_cleared { 0.0 } else { RECORDS as f32 };
+                assert_last(&updates, Update::TotalConsumed(total));
+                assert_last(&updates, Update::TargetConsumption(3000.0));
+                let old_total = Update::TotalConsumed(RECORDS as f32);
+                assert_eq!(updates.contains(&old_total), !is_cleared);
+                assert_last(&updates, Update::LastHourConsumptionRate(0.0));
+                let mut count = 0;
+                let count_drinks = async |record: &LogRecord| {
+                    let entry = RetrievedLogEntry::from_buffer(record.buffer()).unwrap();
+                    let entry = DrinkMonitorLogData::from_bytes(&entry.data).unwrap();
+                    count += u32::from(entry.get_last_consumption() > 0.0);
+                    ControlFlow::Continue(())
+                };
+                let mut storage = STORAGE.lock().await;
+                storage.read_log(&log_config(), count_drinks).await.unwrap();
+                assert_eq!(count, if is_cleared { 0 } else { RECORDS });
+            };
+            let script = run_application(
+                &drink_monitor::APPLICATION,
+                &drink_monitor::UPDATES,
+                &app_scale,
+                script,
+            );
+            run_monitor_with_storage(&scale, &settings, &sent, 0, storage_task, script).await;
+        });
+    }
 }
 
 #[test]

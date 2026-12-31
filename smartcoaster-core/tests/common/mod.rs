@@ -25,8 +25,10 @@ pub mod leds;
 pub mod png;
 pub mod screens;
 
+use core::cell::Cell;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
+use embassy_futures::poll_once;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, MockDriver, Timer};
 use embedded_storage_async::nor_flash::{
@@ -97,6 +99,17 @@ pub fn leak<T>(value: T) -> &'static T {
 
 pub async fn wait_ms(time: u64) {
     Timer::after(Duration::from_millis(time)).await;
+}
+
+/// Runs a future with a pause after each step, as if its work took longer. The pause can change on the way.
+pub async fn with_pauses<F: Future>(pause_ms: &Cell<u64>, future: F) -> F::Output {
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = poll_once(future.as_mut()) {
+            return output;
+        }
+        wait_ms(pause_ms.get()).await;
+    }
 }
 
 /// A small log, and the settings after it. Firmware up to v2026.1.0 had them like this on the coaster. The log is now

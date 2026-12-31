@@ -113,7 +113,7 @@ impl SettingsAccessor for FlashSettingsAccessor {
         };
 
         let mut settings = SETTINGS_STORE.lock().await;
-        settings.queue_settings_save(setting_obj)?;
+        settings.queue_settings_save(setting_obj);
 
         let setting_data = SettingData {
             setting_id: setting,
@@ -137,6 +137,11 @@ async fn wait_for_settings_initialisation() {
         Timer::after(INITIALISATION_CHECK_INTERVAL).await;
     }
     trace!("Settings available");
+}
+
+/// Whether a changed setting is not in flash yet. It can be read already.
+pub async fn is_save_waiting() -> bool {
+    SETTINGS_STORE.lock().await.is_save_waiting()
 }
 
 pub async fn process_save_queue(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {

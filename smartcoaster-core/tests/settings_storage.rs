@@ -30,9 +30,7 @@ use smartcoaster_core::storage::settings::accessor::{
 use smartcoaster_core::storage::settings::messaging::{
     SETTINGS_CHANNEL, SettingData, SettingsMessage,
 };
-use smartcoaster_core::storage::settings::{
-    SettingError, SettingValue, SettingsAccessor, SettingsAccessorId,
-};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_core::storage::storage_manager::StorageManager;
 use smartcoaster_test_macros::req;
 
@@ -112,17 +110,16 @@ fn settings_survive_a_restart() {
             );
         }
 
-        // The queue holds four changes. Another is refused until the storage task has run
+        // However many changes there are before the storage task runs, the last one counts
         let save = |value| accessor.save_setting(UNSET, SettingValue::SmallUInt(value));
-        for value in 0..4 {
+        for value in 0..=4 {
             save(value).await.unwrap();
         }
-        assert!(matches!(save(4).await, Err(SettingError::SaveQueueFull)));
         process_save_queue(&STORAGE).await;
-        assert_eq!(
-            accessor.get_setting(UNSET).await,
-            Some(SettingValue::SmallUInt(3))
-        );
+        let last = Some(SettingValue::SmallUInt(4));
+        assert_eq!(accessor.get_setting(UNSET).await, last);
+        let mut restarted = storage_after_restart(&flash).await;
+        assert_eq!(restarted.read_key_value_pair(10).await.unwrap(), last);
         save(5).await.unwrap();
         process_save_queue(&STORAGE).await;
 

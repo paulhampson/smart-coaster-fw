@@ -29,7 +29,7 @@ use crate::hmi::screens::settings_screens::about::BuildInfo;
 use crate::rtc::accessor::{RtcAccessor, set_date_time};
 use crate::storage::historical::manager::{LOG_STORE, process_log_queues};
 use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
-use crate::storage::settings::accessor::FlashSettingsAccessor;
+use crate::storage::settings::accessor::{FlashSettingsAccessor, is_save_waiting};
 use crate::storage::settings::messaging::SETTINGS_CHANNEL;
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use crate::storage::storage_manager::{LogRecord, StorageManager, StoredLogConfig};
@@ -569,7 +569,8 @@ where
         let saved = settings.save_setting(id, value).await;
         saved.map_err(|_| STORAGE)?;
         let stored = async {
-            while self.setting(id).await != Some(value) {
+            // If it cannot be written, the old value comes back
+            while is_save_waiting().await || self.setting(id).await != Some(value) {
                 Timer::after(POLL).await;
             }
         };

@@ -19,8 +19,7 @@ use crate::storage::settings::{SettingError, SettingValue};
 use crate::storage::storage_manager::StorageManager;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use heapless::FnvIndexMap;
-use heapless::spsc::Queue;
+use heapless::{FnvIndexMap, Vec};
 use strum::{EnumCount, EnumIter, IntoEnumIterator};
 
 pub static SETTINGS_STORE: SettingsManagerMutex = Mutex::new(SettingsManager::new());
@@ -78,7 +77,8 @@ pub struct SettingsManager {
         { StoredSettings::COUNT.next_power_of_two() },
     >,
     settings_initialised: bool,
-    save_queue: Queue<StoredSettings, 5>,
+    /// Changes that are not in flash yet, the oldest first. There is at most one for each setting, so it cannot be full
+    waiting: Vec<StoredSettings, { StoredSettings::COUNT }>,
     settings_publisher: Option<SettingsChannelPublisher<'static>>,
 }
 
@@ -87,7 +87,7 @@ impl SettingsManager {
         Self {
             settings_cache: FnvIndexMap::new(),
             settings_initialised: false,
-            save_queue: Queue::new(),
+            waiting: Vec::new(),
             settings_publisher: None,
         }
     }
@@ -150,8 +150,9 @@ impl SettingsManager {
         &mut self,
         nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
     ) -> Result<(), SettingError> {
-        while let Some(item) = self.save_queue.dequeue() {
-            self.save_setting(item, nv_storage).await?;
+        while !self.waiting.is_empty() {
+            let setting = self.waiting.remove(0);
+            self.save_setting(setting, nv_storage).await?;
         }
         Ok(())
     }
@@ -180,17 +181,29 @@ impl SettingsManager {
         Ok(value)
     }
 
+    /// The latest value, also if it is not in flash yet.
     pub fn get_setting(&self, setting_id: u16) -> Option<SettingValue> {
+        let mut waiting = self.waiting.iter();
+        if let Some(setting) = waiting.find(|setting| setting.discriminant() == setting_id) {
+            return Some(setting.value());
+        }
         self.settings_cache
             .get(&setting_id)
             .cloned()
             .unwrap_or(None)
     }
 
-    pub fn queue_settings_save(&mut self, setting: StoredSettings) -> Result<(), SettingError> {
-        self.save_queue
-            .enqueue(setting)
-            .map_err(|_| SettingError::SaveQueueFull)
+    /// Takes the place of an earlier change of the same setting. The storage task can be busy for many seconds, so a change
+    /// must never be refused.
+    pub fn queue_settings_save(&mut self, setting: StoredSettings) {
+        self.waiting
+            .retain(|earlier| earlier.discriminant() != setting.discriminant());
+        let queued = self.waiting.push(setting);
+        debug_assert!(queued.is_ok(), "there is room for every setting");
+    }
+
+    pub fn is_save_waiting(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     pub fn alert_system(&mut self, message: SettingsMessage) {

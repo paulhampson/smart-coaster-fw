@@ -35,7 +35,6 @@ pub enum SettingError {
     RetrieveError,
     NotInitialized,
     EraseError,
-    SaveQueueFull,
 }
 
 #[derive(Debug)]
