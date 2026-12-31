@@ -104,7 +104,7 @@ stateDiagram-v2
     }
     Settings --> Screen: select an action
     Screen --> Settings: done
-    state "Target, Target time, Confirmation,<br/>Date and time, Calibration,<br/>Test mode, Heap status, About" as Screen
+    state "Target, Target time, Confirmation,<br/>Date and time, Calibration, Empty limit,<br/>Test mode, Heap status, About" as Screen
     Screen --> Error: scale failure in<br/>calibration or test mode
     Error --> [*]: restart needed
 ```
@@ -216,6 +216,7 @@ below it.
 | | *System* | Section | | |
 | | Set Date/Time | Action | Date and time screen (7.2) | |
 | | Calibration | Action | Calibration (7.4) | |
+| | Empty up to | Action | Empty limit screen (7.1) | 30 g |
 | | Test Mode | Action | Test screen (7.5) | |
 | | Heap Status | Action | Heap screen (7.5) | |
 | | Back | Back | Settings | |
@@ -234,21 +235,25 @@ below it.
 
 ## 7. Other screens
 
-### 7.1 Target
+### 7.1 Target and empty limit
 
-| Moving between digits | Editing a digit | Save highlighted | Hourly target |
-|---|---|---|---|
-| ![Digit underlined](images/ui/num-hover.png) | ![Digit inverted](images/ui/num-active.png) | ![Save highlighted](images/ui/num-save.png) | ![Hourly target](images/ui/num-hourly.png) |
+| Moving between digits | Editing a digit | Save highlighted | Hourly target | Empty limit |
+|---|---|---|---|---|
+| ![Digit underlined](images/ui/num-hover.png) | ![Digit inverted](images/ui/num-active.png) | ![Save highlighted](images/ui/num-save.png) | ![Hourly target](images/ui/num-hourly.png) | ![Empty limit](images/ui/num-empty-limit.png) |
 
-| Target type | Title | Range | Digits |
+| Setting | Title | Range | Digits |
 |---|---|---|---|
-| Daily | `Daily Target` | 0 to 10000 ml/day | 5 |
-| Hourly | `Hourly Target` | 0 to 1000 ml/hour | 4 |
+| Daily target | `Daily Target` | 0 to 10000 ml/day | 5 |
+| Hourly target | `Hourly Target` | 0 to 1000 ml/hour | 4 |
+| Empty limit | `Empty up to` | 10 to 999 g | 3 |
 
 - The leftmost digit is selected first, then the order is left to right, Save, Cancel.
 - Each step adds or subtracts the place value of the digit, so it carries into the others. For example, adding 100 to
   1950 gives 2050.
-- The value stops at the ends of the range. Subtracting more than is left gives 0.
+- The value stops at the ends of the range. Subtracting more than is left gives the lowest value.
+- **The empty limit** matters only after a scale error (SET-15). The last weight up to this limit when a vessel was lifted
+  counts as the empty coaster. More than that is a vessel that something was taken out of. The coaster uses this to tell a
+  drink during the error from a lifted vessel.
 
 ### 7.2 Time, and date and time
 

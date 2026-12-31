@@ -102,6 +102,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-12 | The About screen shall show the version, commit, release tag, licence and repository address. | Implemented | `settings_screens/about.rs` |
 | SET-13 | The device shall leave the settings menu after a period of inactivity. | Planned | TN: Settings menu |
 | SET-14 | The user shall be able to restore factory settings. | Planned | TN: Sys config, NVM |
+| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 10 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
 
 ## 6. LEDs (LED)
 

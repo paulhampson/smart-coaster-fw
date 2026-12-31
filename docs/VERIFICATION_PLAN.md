@@ -266,7 +266,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
-| `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
+| `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
 | `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
 | `log fill <n>` | Write `n` generated records, to test a full log quickly |
 | `display info` | Frame number, display on or off, contrast |
@@ -656,6 +656,7 @@ the pull request that builds it.
 | SET-09 | UI-SET, CT-APP | HT-10, HT-11 |
 | SET-10 | UI-SET, CT-STO | HT-12 |
 | SET-12 | UI-SET | HT-17, RT-01 |
+| SET-15 | CT-MON, CT-APP, UI-MENU, UI-SET, SIM-SET | HT-10 |
 
 **LEDs**
 

@@ -40,7 +40,7 @@ use smartcoaster_core::storage::historical::{
 use smartcoaster_core::storage::settings::messaging::{
     SETTINGS_CHANNEL, SettingData, SettingsMessage,
 };
-use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_core::storage::storage_manager::StorageManager;
 use smartcoaster_test_macros::req;
 use std::cell::Cell;
@@ -546,6 +546,54 @@ fn a_drink_during_a_scale_fault_is_counted_after_a_spoon_is_lifted_out() {
     assert_eq!(substates(&updates), [Substate::VesselPlaced]);
     // From the weight when the vessel was placed, so with the spoon, as without a fault
     assert_last(&updates, Update::TotalConsumed(180.0));
+}
+
+#[test]
+#[req("SET-15")]
+fn the_empty_limit_can_be_changed() {
+    let limit = SettingsAccessorId::EmptyCoasterLimitGrams;
+    // Something is taken out of a light cup, leaving 40 g, which is then drunk from during a fault. The stored limit,
+    // the limit chosen while running, and whether the 40 g are taken for the empty coaster
+    let cases = [
+        (None, None, false),
+        (Some(45), None, true),
+        (None, Some(45), true),
+        (Some(45), Some(30), false),
+    ];
+    for (stored, chosen, is_empty) in cases {
+        let (scale, sent) = (scale(60.0), Sent::default());
+        let settings = settings();
+        run_slowly(async {
+            if let Some(grams) = stored {
+                let value = SettingValue::UInt(grams);
+                (&settings).save_setting(limit, value).await.unwrap();
+            }
+            clean_start(&RamFlash::new(), morning()).await;
+            run_monitor(&scale, &settings, &sent, async {
+                wait_ms(START_MS).await;
+                if let Some(grams) = chosen {
+                    let data = SettingData {
+                        setting_id: limit,
+                        value: SettingValue::UInt(grams),
+                    };
+                    let publisher = SETTINGS_CHANNEL.immediate_publisher();
+                    publisher.publish_immediate(SettingsMessage::Change(data));
+                    wait_ms(NOTICED_MS).await;
+                }
+                put(&scale, 40.0).await;
+                scale.0.set(Err(()));
+                wait_ms(NOTICED_MS).await;
+                sent.take();
+                put(&scale, 25.0).await;
+                let expected = match is_empty {
+                    true => Substate::VesselRemoved,
+                    false => Substate::VesselPlaced,
+                };
+                assert_eq!(substates(&sent.take()), [expected], "{stored:?} {chosen:?}");
+            })
+            .await;
+        });
+    }
 }
 
 #[test]

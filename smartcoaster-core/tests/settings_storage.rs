@@ -39,7 +39,7 @@ use smartcoaster_test_macros::req;
 static STORAGE: SharedStorage = SharedStorage::new(Storage::new());
 
 /// Every setting with the key it has in the flash of coasters in use, and two values
-fn settings() -> [(SettingsAccessorId, u16, SettingValue, SettingValue); 11] {
+fn settings() -> [(SettingsAccessorId, u16, SettingValue, SettingValue); 12] {
     use SettingsAccessorId::*;
     use StoredDataValue::{Float, SmallUInt, Time, UInt};
     let time = |hour| Time(NaiveTime::from_hms_opt(hour, 30, 0).unwrap());
@@ -55,6 +55,7 @@ fn settings() -> [(SettingsAccessorId, u16, SettingValue, SettingValue); 11] {
         (MonitoringDailyTargetTime, 8, time(18), time(20)),
         (MonitoringTargetHourly, 9, UInt(125), UInt(150)),
         (MonitoringDisplayIndex, 10, SmallUInt(1), SmallUInt(3)),
+        (EmptyCoasterLimitGrams, 11, UInt(10), UInt(999)),
     ]
 }
 

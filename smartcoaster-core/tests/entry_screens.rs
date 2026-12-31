@@ -76,6 +76,21 @@ fn number_stays_within_its_limit() {
 }
 
 #[test]
+#[req("SET-15")]
+fn the_empty_limit_stays_from_10_to_999_g() {
+    let id = SettingsAccessorId::EmptyCoasterLimitGrams;
+    let limits = id.get_numeric_properties().unwrap();
+    let (min, max) = (limits.minimum_value, limits.maximum_value);
+    // Hundreds down by 1, or up by 10. Then past the tens and units to Save
+    for (inputs, expected) in [(".-.+++.", 10), (".++++++++++.+++.", 999)] {
+        let settings = &MemorySettings::default();
+        let mut screen = SetNumberScreen::new("Label", "g", 30, min, max, id, &settings);
+        assert_eq!(enter(&mut screen, inputs), BACK_TO_SETTINGS);
+        assert_eq!(settings.value(id), Some(SettingValue::UInt(expected)));
+    }
+}
+
+#[test]
 #[req("TGT-03")]
 fn time_is_saved_to_its_setting() {
     let id = SettingsAccessorId::MonitoringDailyTargetTime;

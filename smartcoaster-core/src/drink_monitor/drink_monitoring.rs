@@ -31,7 +31,8 @@ use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogM
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{
-    DEFAULT_DAILY_TARGET_TIME, SettingValue, SettingsAccessor, SettingsAccessorId,
+    DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
+    SettingsAccessorId,
 };
 use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime};
@@ -443,13 +444,19 @@ where
         settings: impl SettingsAccessor,
     ) {
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
-        const MAXIMUM_EMPTY_WEIGHT: f32 = 30.0;
         // None until the scale has worked once
         let mut last_stable_weight = self.get_stabilised_weight().await.ok();
         let mut vessel_placed_weight = last_stable_weight.unwrap_or_default();
         let mut last_reading = last_stable_weight;
         // What the scale shows with nothing on it. Tare makes that 0, but it can drift
         let mut empty_weight = 0.0;
+        let stored_limit = settings
+            .get_setting(SettingsAccessorId::EmptyCoasterLimitGrams)
+            .await;
+        let mut empty_limit = match stored_limit {
+            Some(SettingValue::UInt(grams)) => grams,
+            _ => DEFAULT_EMPTY_COASTER_LIMIT,
+        };
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
         let mut settings_monitor = FlashSettingsMonitor::new();
 
@@ -544,7 +551,7 @@ where
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselRemoved)
                             .await;
                         // More than this is a vessel that something was taken out of, such as a spoon
-                        if new_stable_weight.abs() <= MAXIMUM_EMPTY_WEIGHT {
+                        if new_stable_weight.abs() <= empty_limit as f32 {
                             empty_weight = new_stable_weight;
                         }
                         trace!("New removed weight {}", new_stable_weight);
@@ -607,6 +614,11 @@ where
                                     "Expected setting value for MonitoringTargetHourly: {}",
                                     Debug2Format(&changed_setting.value)
                                 );
+                            }
+                        }
+                        SettingsAccessorId::EmptyCoasterLimitGrams => {
+                            if let SettingValue::UInt(grams) = changed_setting.value {
+                                empty_limit = grams;
                             }
                         }
                         SettingsAccessorId::MonitoringTargetDaily => {

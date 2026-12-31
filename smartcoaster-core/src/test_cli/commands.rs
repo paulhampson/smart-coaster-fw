@@ -68,7 +68,7 @@ const NOT_CALIBRATED: &str = "not-calibrated";
 const STORAGE: &str = "storage";
 const TIMED_OUT: &str = "timed-out";
 
-const SETTINGS: [(&str, SettingsAccessorId); 11] = [
+const SETTINGS: [(&str, SettingsAccessorId); 12] = [
     ("led-brightness", SettingsAccessorId::SystemLedBrightness),
     (
         "display-brightness",
@@ -76,6 +76,7 @@ const SETTINGS: [(&str, SettingsAccessorId); 11] = [
     ),
     ("display-timeout", SettingsAccessorId::DisplayTimeoutMinutes),
     ("layout", SettingsAccessorId::MonitoringDisplayIndex),
+    ("empty-limit", SettingsAccessorId::EmptyCoasterLimitGrams),
     ("target-type", SettingsAccessorId::MonitoringTargetType),
     ("target-daily", SettingsAccessorId::MonitoringTargetDaily),
     ("target-hourly", SettingsAccessorId::MonitoringTargetHourly),
@@ -657,6 +658,12 @@ fn setting_value(id: SettingsAccessorId, text: &str) -> Option<SettingValue> {
         }
         Id::MonitoringTargetDaily | Id::MonitoringTargetHourly => {
             text.parse().ok().map(SettingValue::UInt)
+        }
+        Id::EmptyCoasterLimitGrams => {
+            let limits = id.get_numeric_properties()?;
+            let range = limits.minimum_value..=limits.maximum_value;
+            let value = text.parse().ok().filter(|value| range.contains(value));
+            value.map(SettingValue::UInt)
         }
         Id::MonitoringDailyTargetTime => text.parse().ok().map(SettingValue::Time),
         Id::SystemLedBrightness

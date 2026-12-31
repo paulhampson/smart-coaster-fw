@@ -22,6 +22,9 @@ pub mod messaging;
 pub mod monitor;
 mod settings_store;
 
+/// The most that the scale may show for the coaster to be taken as empty, in grams, until the user saves another limit
+pub const DEFAULT_EMPTY_COASTER_LIMIT: u32 = 30;
+
 /// The daily target time until the user saves one
 pub const DEFAULT_DAILY_TARGET_TIME: NaiveTime = NaiveTime::from_hms_opt(21, 0, 0).unwrap();
 
@@ -65,6 +68,7 @@ pub enum SettingsAccessorId {
     MonitoringDailyTargetTime,
     MonitoringTargetHourly,
     MonitoringDisplayIndex,
+    EmptyCoasterLimitGrams,
 }
 
 impl SettingsAccessorId {
@@ -77,6 +81,10 @@ impl SettingsAccessorId {
             SettingsAccessorId::MonitoringTargetHourly => Some(NumericSettingProperties::<u32> {
                 minimum_value: 0,
                 maximum_value: 1000,
+            }),
+            SettingsAccessorId::EmptyCoasterLimitGrams => Some(NumericSettingProperties::<u32> {
+                minimum_value: 10,
+                maximum_value: 999,
             }),
             _ => None,
         }

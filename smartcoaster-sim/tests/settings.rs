@@ -222,6 +222,33 @@ fn display_timeout() {
     }
 }
 
+#[test]
+#[req("SET-15", "NVM-01")]
+fn empty_limit() {
+    let mut coaster = calibrated_coaster("set-empty-limit");
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Device & System", "Empty up to");
+    // Three digits, from 030, the limit until one is set
+    coaster.turn(1);
+    enter(&mut coaster, 1);
+    enter(&mut coaster, 5);
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+    menu.leave(&mut coaster);
+    restart(&mut coaster);
+    assert_eq!(coaster.get("setting get empty-limit"), "45");
+
+    // 40 g are now taken for the empty coaster, so what is left of them after a fault is not a vessel
+    for grams in [60.0, 40.0] {
+        load(&mut coaster, grams);
+    }
+    coaster.send("fault scale on");
+    load(&mut coaster, 25.0);
+    coaster.send("fault scale off");
+    coaster.advance(5.0);
+    assert_eq!(coaster.value("status", "substate"), "VesselRemoved");
+}
+
 /// The figures on the monitoring screen are renewed every minute. That must not keep the display on.
 #[test]
 #[req("DSP-10")]

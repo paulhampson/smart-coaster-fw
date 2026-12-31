@@ -51,6 +51,7 @@ pub enum SettingMenuIdentifier {
     AboutScreen,
     SetDailyTargetTime,
     ClearHistoricalMonitoringData,
+    SetEmptyLimit,
 }
 
 pub struct SettingMenu<'a, SA>
@@ -208,6 +209,7 @@ where
         menu.add_section("System", SettingMenuIdentifier::None);
         menu.add_action("Set Date/Time", SettingMenuIdentifier::SetDateTime);
         menu.add_action("Calibration", SettingMenuIdentifier::DoCalibration);
+        menu.add_action("Empty up to", SettingMenuIdentifier::SetEmptyLimit);
         menu.add_action("Test Mode", SettingMenuIdentifier::EnterTestScreen);
         menu.add_action("Heap Status", SettingMenuIdentifier::EnterHeapStatusScreen);
         menu.add_back("Back", SettingMenuIdentifier::None);
@@ -294,6 +296,7 @@ where
             SettingMenuIdentifier::DoCalibration => {}
             SettingMenuIdentifier::SetDateTime => {}
             SettingMenuIdentifier::SetMonitoringTargetValue => {}
+            SettingMenuIdentifier::SetEmptyLimit => {}
             SettingMenuIdentifier::AboutScreen => {}
             SettingMenuIdentifier::SetDailyTargetTime => {}
             SettingMenuIdentifier::ClearHistoricalMonitoringData => {}
@@ -327,6 +330,11 @@ where
                     .publish_immediate(UiRequestMessage::ChangeState(
                         ApplicationState::NumberEntry(SettingsAccessorId::MonitoringTargetDaily),
                     )),
+                SettingMenuIdentifier::SetEmptyLimit => {
+                    ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
+                        ApplicationState::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams),
+                    ))
+                }
                 SettingMenuIdentifier::AboutScreen => ui_action_publisher.publish_immediate(
                     UiRequestMessage::ChangeState(ApplicationState::AboutScreen),
                 ),

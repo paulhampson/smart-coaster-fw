@@ -480,6 +480,7 @@ own default.
 | 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 21:00 |
 | 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor | 0 |
 | 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen | 0, the first layout |
+| 11 | `EmptyCoasterLimitGrams` | u32 | Drink monitor | 30 |
 
 Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
 
@@ -704,8 +705,8 @@ When the scale fails, the drink monitor sends the error once. It must not stop r
 
 - Once the scale works, it waits for a stable weight and compares it with the last one. If the weight is over 10 g lower,
   but still over 10 g more than the empty coaster, the vessel was lifted and put back unseen. The loss counts as a drink.
-  The empty coaster is the last weight of 30 g or less when a vessel was removed, or 0 g before that. More than 30 g is a
-  vessel that something was taken out of.
+  The empty coaster is the last weight up to a limit when a vessel was removed, or 0 g before that. More than the limit is
+  a vessel that something was taken out of. The user sets the limit (`EmptyCoasterLimitGrams`).
 - The error message asks the user to restart the coaster. It stays on the screen until a vessel is next moved, even if the
   scale works before that.
 - It sends `ScaleWarning` when the scale fails, and again when a vessel is next placed with the scale working since the

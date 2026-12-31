@@ -66,12 +66,13 @@ fn menu_screens_match_their_references() {
         // Back, then to the second item, and in
         screens.input(".+.").await;
         // The options start from the ones used when nothing is stored
-        let device_and_system: [(&str, &[&str]); 8] = [
+        let device_and_system: [(&str, &[&str]); 9] = [
             ("led-brightness", &["medium", "high", "max", "off", "low"]),
             ("brightness", &["medium", "high", "low"]),
             ("display-timeout", &["30", "60", "5", "10", "15"]),
             ("set-date-time", &[]),
             ("calibration", &[]),
+            ("empty-limit", &[]),
             ("test-mode", &[]),
             ("heap-status", &[]),
             ("back", &[]),
@@ -136,7 +137,7 @@ fn back_highlights_the_page_that_was_open() {
 }
 
 /// The items of Device & System. The three headings are not among them.
-const DEVICE_AND_SYSTEM_ITEMS: usize = 8;
+const DEVICE_AND_SYSTEM_ITEMS: usize = 9;
 
 #[test]
 #[req("SET-04")]

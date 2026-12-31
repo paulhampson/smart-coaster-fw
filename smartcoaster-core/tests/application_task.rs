@@ -55,9 +55,10 @@ const RELEASE: HmiMessage = HmiMessage::PushButtonPressed(false);
 const INPUTS: [HmiMessage; 4] = [TURN, TURN_BACK, PRESS, RELEASE];
 
 /// States that are left only when their screen asks for it
-const SCREENS: [State; 8] = [
+const SCREENS: [State; 9] = [
     State::NumberEntry(SettingsAccessorId::MonitoringTargetDaily),
     State::NumberEntry(SettingsAccessorId::MonitoringTargetHourly),
+    State::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams),
     State::TimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
     State::DateTimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
     State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),

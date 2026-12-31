@@ -8,7 +8,7 @@
 | **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Approved, 2026-12-31 |
 | **Follow-up** | [Follow-up 2](#follow-up-2-show-a-warning-icon-after-the-scale-has-failed): Approved, 2026-12-31 |
 | **Follow-up** | [Follow-up 3](#follow-up-3-only-a-nearly-empty-coaster-sets-the-empty-weight): Approved, 2026-12-31 |
-| **Follow-up** | [Follow-up 4](#follow-up-4-let-the-user-choose-the-limit-of-the-empty-coaster): Proposed, 2026-12-31 |
+| **Follow-up** | [Follow-up 4](#follow-up-4-let-the-user-choose-the-limit-of-the-empty-coaster): Approved, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -432,9 +432,9 @@ Architecture, section 7.5:
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SET-15, new |
 | **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Makes the 30 g of [follow-up 3](#follow-up-3-only-a-nearly-empty-coaster-sets-the-empty-weight) a setting |
 
