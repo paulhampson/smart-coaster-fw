@@ -19,7 +19,7 @@
 
 mod common;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use common::drink_monitor::{
     APPLICATION, NOTICED_MS, Scale, Sent, assert_last, clean_start, log_config, run_monitor,
     run_monitor_with_reader, substates,
@@ -702,5 +702,40 @@ fn a_drink_logged_as_midnight_passes_stays_in_the_old_day() {
             assert_last(&sent.take(), Update::TotalConsumed(0.0));
         })
         .await;
+    });
+}
+
+/// Drinks of 150 ml, and restarts after the clock was set by hand from `before` to `after`.
+async fn restart_after_clock_change(before: NaiveDateTime, after: NaiveDateTime) -> Vec<Update> {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let flash = RamFlash::new();
+    clean_start(&flash, before).await;
+    run_monitor(&scale, &settings(), &sent, async {
+        wait_ms(START_MS).await;
+        put(&scale, 0.0).await;
+        put(&scale, 350.0).await;
+        RTC_TIME_UPDATE.sender().send(after);
+        wait_ms(MINUTE_MS).await;
+    })
+    .await;
+    assert_last(&sent.take(), Update::TotalConsumed(150.0));
+
+    clean_start(&flash, after + TimeDelta::minutes(5)).await;
+    let script = wait_ms(START_MS);
+    run_monitor(&scale, &settings(), &sent, script).await;
+    sent.take()
+}
+
+/// The drink is an hour ahead of the clock after a change back, as in autumn.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_count_after_a_change_for_daylight_saving_time_and_a_restart() {
+    run_slowly(async {
+        let back = restart_after_clock_change(time(30, 14, 0, 0), time(30, 13, 5, 0)).await;
+        assert_last(&back, Update::TotalConsumed(150.0));
+        assert_last(&back, Update::LastHourConsumptionRate(150.0));
+
+        let forward = restart_after_clock_change(time(30, 13, 0, 0), time(30, 14, 5, 0)).await;
+        assert_last(&forward, Update::TotalConsumed(150.0));
     });
 }
