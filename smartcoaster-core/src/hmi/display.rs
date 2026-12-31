@@ -20,6 +20,7 @@ use crate::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessa
 use crate::hmi::rotary_encoder::Direction;
 use crate::hmi::screens::monitoring::MonitoringScreen;
 use crate::hmi::screens::settings_menu::SettingMenu;
+use crate::hmi::screens::settings_menu::display_options::DisplayTimeoutOptions;
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::settings_screens::about::{AboutScreen, BuildInfo};
 use crate::hmi::screens::settings_screens::calibration::CalibrationScreens;
@@ -41,7 +42,10 @@ use sh1106::mode::GraphicsMode;
 use smartcoaster_shared_utils::screen_text::draw_message_screen;
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
-const DEFAULT_DISPLAY_TIMEOUT_MINUTES: u8 = 15;
+
+fn timeout_from_minutes(minutes: u8) -> Duration {
+    Duration::from_secs(u64::from(minutes) * 60)
+}
 
 pub struct DisplayManager<'a, DI, SA>
 where
@@ -101,7 +105,7 @@ where
 
             display_state: ApplicationState::Startup,
             last_display_update: Instant::MIN,
-            display_timeout: Duration::from_secs(30 * 60),
+            display_timeout: timeout_from_minutes(DisplayTimeoutOptions::DEFAULT),
 
             settings_screen: SettingMenu::new(settings).await,
             test_mode_screen: TestModeScreen::new(),
@@ -172,13 +176,13 @@ where
         {
             match result {
                 SettingValue::SmallUInt(v) => v,
-                _ => DEFAULT_DISPLAY_TIMEOUT_MINUTES,
+                _ => DisplayTimeoutOptions::DEFAULT,
             }
         } else {
-            DEFAULT_DISPLAY_TIMEOUT_MINUTES
+            DisplayTimeoutOptions::DEFAULT
         };
         debug!("Restored display_timeout={:?}", display_timeout);
-        Duration::from_secs(display_timeout as u64 * 60)
+        timeout_from_minutes(display_timeout)
     }
 
     async fn setup_system_date_time_setting(&mut self) {
@@ -491,7 +495,7 @@ where
                                     ApplicationData::DisplayTimeout(new_display_timeout) => {
                                         trace!("New display timeout: {:?}", new_display_timeout);
                                         self.display_timeout =
-                                            Duration::from_secs((new_display_timeout * 60) as u64);
+                                            timeout_from_minutes(new_display_timeout);
                                         self.settings
                                             .save_setting(
                                                 SettingsAccessorId::DisplayTimeoutMinutes,

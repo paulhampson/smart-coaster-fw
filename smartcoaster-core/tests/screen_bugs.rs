@@ -133,7 +133,6 @@ fn pixels_outside(mut screen: impl UiInputHandler + UiDrawer, data: Vec<Applicat
 
 #[test]
 #[req("SET-07")]
-#[should_panic(expected = "issue #13:")]
 fn the_display_stays_on_for_the_timeout_in_the_menu() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         screens.state(ApplicationState::Settings).await;
@@ -143,7 +142,7 @@ fn the_display_stays_on_for_the_timeout_in_the_menu() {
         let is_blank = pixels(&screens.frame().await).iter().all(|p| *p == 0);
         assert!(
             !is_blank,
-            "issue #13: the display is off before the {in_menu} minutes in the menu"
+            "the display is off before the {in_menu} minutes in the menu"
         );
     });
 }

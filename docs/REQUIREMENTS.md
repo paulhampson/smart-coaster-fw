@@ -75,7 +75,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-07 | One screen shall show how much to drink to stay on track, with a progress bar towards the daily target. | Implemented | `monitoring_screen_5.rs`. The bar has no defined meaning in hourly mode. |
 | DSP-08 | The selected monitoring screen shall be restored after a power cycle. | Implemented | `monitoring/mod.rs` |
 | DSP-09 | Screens 1-4 shall show whether a vessel is on the coaster. | Implemented | `monitoring_screen_1.rs` to `_4.rs` |
-| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | It does not stay off while monitoring, and new timeout values are applied wrongly. See [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8) and [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9). |
+| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | It does not turn off while monitoring. See [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8). |
 | DSP-11 | The device shall show a celebration screen when the daily target is reached. | Planned | TN: Monitoring functionality |
 | DSP-12 | A screen shall show progress against the target "flight path". | Planned | TN: Display ideas |
 | DSP-13 | A screen shall show consumption rate over the last N hours as a bar graph. | Planned | TN: Display ideas |
@@ -93,7 +93,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Implemented | `settings_menu/mod.rs`, menu library |
 | SET-05 | Opening the settings menu shall start at the first item. | Implemented | `CORE/hmi/display.rs` |
 | SET-06 | The user shall be able to set display brightness to low, medium or high. | Implemented | `settings_menu/display_options.rs` |
-| SET-07 | The user shall be able to set the display timeout to 5, 10, 15, 30 or 60 minutes. | Partial | The value is saved, but it is wrong until restart. When unset, the menu shows 30 min but 15 min is used. See [#9](https://github.com/paulhampson/smart-coaster-fw/issues/9) and [#13](https://github.com/paulhampson/smart-coaster-fw/issues/13). |
+| SET-07 | The user shall be able to set the display timeout to 5, 10, 15, 30 or 60 minutes. | Implemented | `settings_menu/display_options.rs` |
 | SET-08 | The user shall be able to set LED brightness to off, low, medium, high or max. | Implemented | `settings_menu/led_brightness_options.rs` |
 | SET-09 | Number, time and date screens shall let the user edit each field or digit, then save or cancel. | Implemented | `settings_screens/set_*.rs` |
 | SET-10 | The user shall be able to clear the consumption history after confirming; the default choice shall be "No". | Implemented | `settings_screens/confirmation.rs` |

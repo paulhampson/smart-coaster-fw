@@ -19,33 +19,28 @@
 mod common;
 
 use common::display::{APPLICATION, Panel, display_manager};
-use common::{MemorySettings, catch_known_panic, run_in_steps, wait_ms};
-use embassy_futures::select::{Either, select};
+use common::{MemorySettings, run_in_steps, wait_ms};
+use embassy_futures::select::select;
 use embassy_time::Duration;
 use smartcoaster_core::application::messaging::{ApplicationData, ApplicationMessage};
 use smartcoaster_core::hmi::messaging::HmiMessage;
 use smartcoaster_core::hmi::rotary_encoder::Direction;
+use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_test_macros::req;
-use std::cell::Cell;
 
 #[test]
-#[should_panic(expected = "issue #9:")]
 #[req("SET-07")]
 fn chosen_timeout_is_used_at_once() {
-    const MINUTES: u8 = 10;
     let panel = Panel::default();
     let settings = &MemorySettings::default();
-    let chosen = Cell::new(false);
 
-    let run = || {
-        run_in_steps(Duration::from_millis(100), async {
-            let mut manager = display_manager(&panel, &settings).await;
-            let application = APPLICATION.publisher().unwrap();
-            let script = async {
-                wait_ms(1000).await;
-                assert!(!panel.is_blank());
-                chosen.set(true);
-                let timeout = ApplicationData::DisplayTimeout(MINUTES);
+    run_in_steps(Duration::from_millis(100), async {
+        let mut manager = display_manager(&panel, &settings).await;
+        let application = APPLICATION.publisher().unwrap();
+        select(manager.run(), async {
+            wait_ms(1000).await;
+            for minutes in [5, 10, 15, 30, 60] {
+                let timeout = ApplicationData::DisplayTimeout(minutes);
                 application
                     .publish(ApplicationMessage::ApplicationDataUpdate(timeout))
                     .await;
@@ -54,24 +49,16 @@ fn chosen_timeout_is_used_at_once() {
                     .publish(ApplicationMessage::HmiInput(turn))
                     .await;
 
-                wait_ms(u64::from(MINUTES) * 60_000 - 1000).await;
-                let on_before = !panel.is_blank();
+                wait_ms(u64::from(minutes) * 60_000 - 1000).await;
+                assert!(!panel.is_blank(), "off before {minutes} minutes");
                 wait_ms(2000).await;
-                (on_before, panel.is_blank())
-            };
-            match select(manager.run(), script).await {
-                Either::Second(result) => result,
-                Either::First(_) => unreachable!(),
+                assert!(panel.is_blank(), "still on after {minutes} minutes");
+                assert_eq!(
+                    settings.value(SettingsAccessorId::DisplayTimeoutMinutes),
+                    Some(SettingValue::SmallUInt(minutes))
+                );
             }
         })
-    };
-    // The bug is a multiplication that overflows. That is a panic here, and a wrong timeout in the released firmware
-    let result = catch_known_panic("attempt to multiply with overflow", run);
-    assert!(chosen.get(), "stopped before the timeout was chosen");
-    let result = result.expect("issue #9: the chosen timeout caused an overflow");
-    assert_eq!(
-        result,
-        (true, true),
-        "on before and off after {MINUTES} minutes"
-    );
+        .await;
+    });
 }

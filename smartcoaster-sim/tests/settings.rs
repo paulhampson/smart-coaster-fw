@@ -179,6 +179,21 @@ fn is_lit(coaster: &mut Coaster) -> bool {
     coaster.screen().contains(&1)
 }
 
+/// Checks when the display turns off after the last input, and that turning the encoder turns it on again. Turns back
+/// afterwards, so that the highlight stays where it was.
+#[track_caller]
+fn check_timeout(coaster: &mut Coaster, minutes: &str) {
+    coaster.advance(number(minutes) * 60.0 - 5.0);
+    assert!(is_lit(coaster), "off before {minutes} minutes");
+    coaster.advance(10.0);
+    assert!(!is_lit(coaster), "still on after {minutes} minutes");
+    coaster.turn(1);
+    coaster.advance(0.5);
+    assert!(is_lit(coaster), "not turned on again by the encoder");
+    coaster.turn(-1);
+    coaster.advance(0.5);
+}
+
 /// Checks this in the settings, because the display never turns off while monitoring (issue #8).
 #[test]
 #[req("SET-07", "DSP-10", "NVM-01")]
@@ -195,6 +210,7 @@ fn display_timeout() {
             "display-timeout",
             minutes,
         );
+        check_timeout(&mut coaster, minutes);
         menu.leave(&mut coaster);
         restart(&mut coaster);
         menu = Menu::new();
@@ -202,13 +218,7 @@ fn display_timeout() {
 
         coaster.click();
         assert_eq!(coaster.state(), "Settings");
-        coaster.advance(number(minutes) * 60.0 - 5.0);
-        assert!(is_lit(&mut coaster));
-        coaster.advance(10.0);
-        assert!(!is_lit(&mut coaster));
-        coaster.turn(1);
-        coaster.advance(0.5);
-        assert!(is_lit(&mut coaster));
+        check_timeout(&mut coaster, minutes);
         restart(&mut coaster);
     }
 }

@@ -26,7 +26,6 @@ use smartcoaster_core::hmi::screens::settings_menu::display_options::DisplayTime
 use smartcoaster_test_macros::req;
 
 #[test]
-#[should_panic(expected = "issue #13:")]
 #[req("SET-07")]
 fn default_timeout_is_the_one_in_the_menu() {
     let panel = Panel::default();
@@ -39,7 +38,7 @@ fn default_timeout_is_the_one_in_the_menu() {
             wait_ms(1000).await;
             assert!(!panel.is_blank());
             wait_ms(timeout_ms - 2000).await;
-            assert!(!panel.is_blank(), "issue #13: the display is off too early");
+            assert!(!panel.is_blank(), "the display is off too early");
             wait_ms(3000).await;
             assert!(panel.is_blank());
         })
