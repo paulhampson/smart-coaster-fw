@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Not yet approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | LED-02, whose text and status do not change. LED-01 gets a note |
 | **Related** | Fixes [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15). Not fixed here: [#16](https://github.com/paulhampson/smart-coaster-fw/issues/16), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0014](DR-0014-weighing-storage-led-input-clock-component-tests.md) and [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md) |
 

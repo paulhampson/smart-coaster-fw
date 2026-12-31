@@ -342,12 +342,14 @@ Both error screens ignore all input. The coaster must be restarted.
 | Calibration: complete | Green (0, 255, 0) | Rotating, 1 turn/s |
 | About | Rainbow | Rotating, 0.5 turns/s |
 | Test mode | Red, then green, then blue | One LED at a time round the ring, 10 s for all three |
-| Error screen | Red (255, 0, 0) | Pulsing, 2.5 times/s |
+| Error screen, and scale error while monitoring | Red (255, 0, 0) | Pulsing, 2.5 times/s |
 
 - **"Behind target"** is the target rate minus the amount drunk in the last hour. In daily mode, in the final hour before
   the target time and after it, the amount still to drink is used instead.
 - **Rotating** patterns fade from bright to dark round the ring: three times while monitoring, and twice for
   calibration.
+- **A scale error while monitoring** pulses for as long as the message is on the monitoring screen (5.1). In the settings
+  and on other screens, the LEDs keep the pattern of that screen.
 - **Other screens** keep the pattern from the screen before. The number, time, date, confirmation and heap screens
   therefore stay purple.
 - **Brightness** follows the LED Brightness setting on every screen. Off turns all patterns off.

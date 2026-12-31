@@ -16,7 +16,9 @@ use crate::application::application_state::{ApplicationState, CalibrationStateSu
 use crate::application::messaging::{
     ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
 };
-use crate::drink_monitor::messaging::{DrinkMonitorChannelSubscriber, DrinkMonitoringUpdate};
+use crate::drink_monitor::messaging::{
+    DrinkMonitorChannelSubscriber, DrinkMonitoringUpdate, MonitoringStateSubstates,
+};
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::led::led_control::{LedArrayMode, LedControl};
 use crate::logging::{trace, warn};
@@ -36,6 +38,8 @@ pub struct LedManager<LC> {
     target_rate: f32,
     monitoring_mode: MonitoringTargetPeriodOptions,
     monitoring_last_hour: bool,
+    /// The monitoring screen shows a scale error
+    scale_error: bool,
 }
 
 impl<LC> LedManager<LC>
@@ -56,6 +60,7 @@ where
             target_rate: 0.0,
             monitoring_mode: MonitoringTargetPeriodOptions::Hourly,
             monitoring_last_hour: false,
+            scale_error: false,
         }
     }
 
@@ -92,13 +97,12 @@ where
                                         repetitions: 1.0,
                                     })
                                 }
-                                ApplicationState::ErrorScreenWithMessage(_) => {
-                                    self.led_control.set_mode(LedArrayMode::Pulse {
-                                        colour: RGB8::new(255, 0, 0),
-                                        speed: 3.0,
-                                    })
+                                ApplicationState::ErrorScreenWithMessage(_) => self.show_error(),
+                                ApplicationState::Monitoring => {
+                                    if self.scale_error {
+                                        self.show_error();
+                                    }
                                 }
-                                ApplicationState::Monitoring => {}
                                 ApplicationState::Settings => {
                                     self.led_control.set_mode(LedArrayMode::StaticColour {
                                         colour: RGB8::new(191, 64, 191),
@@ -161,7 +165,10 @@ where
                         DrinkMonitoringUpdate::TargetMode(mode) => {
                             self.monitoring_mode = mode;
                         }
-                        DrinkMonitoringUpdate::UpdateMonitoringSubstate(_) => {}
+                        DrinkMonitoringUpdate::UpdateMonitoringSubstate(substate) => {
+                            self.scale_error =
+                                matches!(substate, MonitoringStateSubstates::Error(_));
+                        }
                         DrinkMonitoringUpdate::ScaleWarning(_) => {}
                         DrinkMonitoringUpdate::LastHourConsumptionRate(new_rate) => {
                             // if self.monitoring_mode == MonitoringTargetPeriodOptions::Daily {
@@ -173,12 +180,23 @@ where
                         }
                     }
                     if self.application_state == ApplicationState::Monitoring {
-                        self.rate_update(self.consumption_rate, self.target_rate)
-                            .await;
+                        if self.scale_error {
+                            self.show_error();
+                        } else {
+                            self.rate_update(self.consumption_rate, self.target_rate)
+                                .await;
+                        }
                     }
                 }
             }
         }
+    }
+
+    fn show_error(&mut self) {
+        self.led_control.set_mode(LedArrayMode::Pulse {
+            colour: RGB8::new(255, 0, 0),
+            speed: 3.0,
+        });
     }
 
     async fn rate_update(&mut self, consumption_rate: f32, target_rate: f32) {
