@@ -73,7 +73,6 @@ enum Command_ {
         release: bool,
         output: Option<PathBuf>,
     },
-    WasmWatch,
     Size {
         target: BuildTarget,
         update: bool,
@@ -207,7 +206,6 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
             Some(Ok(BuildTarget::TestImage)) => Ok(Command_::TestCode(&TEST_IMAGE_CODE)),
             _ => Err("test-code needs bootloader, application or test-image".to_string()),
         },
-        "wasm-watch" => Ok(Command_::WasmWatch),
         "update-golden" => match args.get(1) {
             Some(arg) => Err(format!("Unknown update-golden argument: {}", arg)),
             None => Ok(Command_::UpdateGolden),
@@ -247,7 +245,6 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::Run(target, extra_args) => run(&target, extra_args),
         Command_::Attach(target) => attach(&target),
         Command_::Wasm { release, output } => build_wasm(release, output.as_deref()),
-        Command_::WasmWatch => watch_wasm(),
         Command_::Size { target, update } => check_size(&target, update),
         Command_::TestCode(image) => test_code::run(image),
         Command_::UpdateGolden => update_golden(),
@@ -663,29 +660,6 @@ fn build_wasm(release: bool, output: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
-fn watch_wasm() -> Result<(), String> {
-    println!("👀 Watching smartcoaster-host-core for changes...");
-
-    ensure_wasm_pack_installed()?;
-
-    let smartcoaster_host_core = find_crate_dir("smartcoaster-host-core")?;
-
-    let status = Command::new("wasm-pack")
-        .arg("build")
-        .arg(&smartcoaster_host_core)
-        .arg("--target")
-        .arg("web")
-        .arg("--watch")
-        .status()
-        .map_err(|e| format!("Failed to watch WASM package: {}", e))?;
-
-    if !status.success() {
-        return Err("WASM watch failed".to_string());
-    }
-
-    Ok(())
-}
-
 fn ensure_wasm_pack_installed() -> Result<(), String> {
     let output = Command::new("wasm-pack").arg("--version").output();
 
@@ -765,7 +739,6 @@ fn print_usage() {
          \tcargo xtask wasm                                     # Build WASM (dev mode)\n\
          \tcargo xtask wasm --release                           # Build WASM (release/optimized)\n\
          \tcargo xtask wasm -o ./dist                           # Build WASM to custom directory\n\
-         \tcargo xtask wasm-watch                               # Watch WASM sources and rebuild\n\
          \n\
          \tcargo xtask help                                     # Show this help message"
     );
@@ -823,6 +796,16 @@ mod tests {
             ),
             full
         );
+    }
+
+    /// `wasm-pack` cannot watch files, so there is no such command (DR-0056)
+    #[test]
+    fn wasm_watch_is_not_a_command() {
+        assert_eq!(
+            parse(&["wasm-watch"]).unwrap_err(),
+            "Unknown command: wasm-watch"
+        );
+        assert!(matches!(parse(&["wasm"]), Ok(Command_::Wasm { .. })));
     }
 
     #[test]

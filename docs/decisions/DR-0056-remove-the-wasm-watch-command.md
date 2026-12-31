@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Waiting for approval* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | None. The published web page (HOST-03) does not change |
 | **Related** | Fixes [#102](https://github.com/paulhampson/smart-coaster-fw/issues/102). [DR-0045](DR-0045-web-module-output-folder.md) corrected the output folder of `cargo xtask wasm` |
 
