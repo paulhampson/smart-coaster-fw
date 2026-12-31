@@ -22,7 +22,9 @@ use crate::simulated::describe;
 use defmt_decoder::{DecodeError, StreamDecoder, Table};
 use object::{Object, ObjectSymbol};
 use probe_rs::config::TargetSelector;
-use probe_rs::flashing::{DownloadOptions, ElfLoader, ElfOptions, FlashLoader};
+use probe_rs::flashing::{
+    DownloadOptions, ElfLoader, ElfOptions, FlashLoader, FlashProgress, erase,
+};
 use probe_rs::probe::list::Lister;
 use probe_rs::probe::{DebugProbeSelector, Probe, WireProtocol};
 use probe_rs::{Core, MemoryInterface, Permissions, Session, VectorCatchCondition};
@@ -39,8 +41,9 @@ use std::time::{Duration, Instant};
 const CHIP: &str = "RP2040";
 const SPEED_KHZ: u32 = 10_000;
 /// Flash that is erased before a run: the state of the bootloader, and the settings and history
-const ERASED: [(u64, usize); 2] = [(0x1001_0000, 0x1000), (0x10FF_6000, 0xA000)];
-const FLASH_ERASED: u8 = 0xFF;
+pub const ERASED: [(u64, usize); 2] = [(0x1001_0000, 0x1000), (0x10DF_6000, 0x20_A000)];
+const SECTOR: usize = 0x1000;
+const FLASH_ERASED: u32 = 0xFFFF_FFFF;
 
 const HALT_LIMIT: Duration = Duration::from_secs(1);
 const LOG_PERIOD: Duration = Duration::from_millis(5);
@@ -180,13 +183,30 @@ impl Swd {
                 .load_image(&mut self.session, &mut Cursor::new(elf), format, None)
                 .map_err(text)?;
         }
-        for (address, length) in ERASED {
-            let erased = vec![FLASH_ERASED; length];
-            loader.add_data(address, &erased).map_err(text)?;
-        }
         let mut options = DownloadOptions::default();
         options.verify = true;
-        loader.commit(&mut self.session, options).map_err(text)
+        loader.commit(&mut self.session, options).map_err(text)?;
+
+        // Writing blank data would erase too, but takes minutes for the whole history
+        for (start, length) in ERASED {
+            let end = start + length as u64;
+            let progress = &mut FlashProgress::empty();
+            erase(&mut self.session, progress, start, end, false).map_err(text)?;
+        }
+        // Only now, because the probe must not read flash while the chip cannot. That can leave the flash without an
+        // answer, even after a reset. `probe_rs::flashing::run_blank_check` does it too
+        let mut core = self.session.core(0).map_err(text)?;
+        for (start, length) in ERASED {
+            // A sector is erased as a whole, and to read all of it takes over a minute
+            for sector in (start..).step_by(SECTOR).take(length / SECTOR) {
+                let mut words = [0; 16];
+                core.read_32(sector, &mut words).map_err(text)?;
+                if words != [FLASH_ERASED; 16] {
+                    return Err(format!("the flash at {sector:#010x} was not erased"));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn start(&mut self) -> Result<(), String> {
