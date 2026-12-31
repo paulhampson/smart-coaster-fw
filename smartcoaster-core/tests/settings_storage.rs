@@ -66,7 +66,7 @@ const UNSET: SettingsAccessorId = SettingsAccessorId::MonitoringDisplayIndex;
 fn settings_survive_a_restart() {
     run_slowly(async {
         let flash = RamFlash::new();
-        let accessor = FlashSettingsAccessor::new(&STORAGE);
+        let accessor = FlashSettingsAccessor;
 
         // A coaster in use, with all settings but one in flash
         let mut earlier = storage_after_restart(&flash).await;

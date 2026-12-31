@@ -82,7 +82,7 @@ fn leds_carry_on_and_brightness_changes_during_a_log_read() {
         }
 
         let ring = Ring::default();
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let controller = LedController::new(&ring, settings).await;
         let mut leds = LedManager::new(
             controller,

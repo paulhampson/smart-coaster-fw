@@ -285,7 +285,6 @@ classDiagram
     LedOutput <|.. Ws2812Output
     RtcControl --> DateTimeAccess
     DateTimeAccess <|.. Ds323x
-    FlashSettingsAccessor --> StorageManager
     StorageManager <|.. StorageManagerSequentialStorage
     UiInputHandler <|.. Screen
     UiDrawer <|.. Screen

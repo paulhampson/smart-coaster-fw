@@ -510,7 +510,7 @@ async fn display_task(
         Config::default(),
     );
 
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
     let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
@@ -543,7 +543,7 @@ async fn led_task(
         led_pio_resources.data_pin,
         &program,
     );
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let led_control = LedController::new(hooks::leds(Ws2812Output(pio_ws2812)), settings).await;
 
     let mut led_manager = LedManager::new(
@@ -563,7 +563,7 @@ async fn weighing_task(
     let clk_pin_out = Output::new(strain_gauge_resources.clk_pin, Level::Low);
     let data_pin = Input::new(strain_gauge_resources.data_pin, Pull::Up);
     let strain_gauge = Hx711Async::new(clk_pin_out, data_pin, Hx711Gain::Gain128);
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let weight_scale = WeightScale::new(hooks::gauge(strain_gauge), settings)
         .await
         .unwrap();
@@ -598,7 +598,7 @@ async fn drink_monitor_task(
     application_channel_subscriber: ApplicationChannelSubscriber<'static>,
     weight_interface: WeighingSystemOverChannel,
 ) {
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let monitoring_log = HistoricalLogAccessor::new(Logs::ConsumptionLog.get_config());
     let mut drink_monitor =
         DrinkMonitoring::new(drink_monitor_publisher, weight_interface, monitoring_log);
