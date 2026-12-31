@@ -134,7 +134,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
 </footer>
 
 <script type="module">
-    import init, {init_logging, WasmFirmwareLoader} from './pkg/smartcoaster_host_core.js';
+    import init, {init_logging, no_answer_message, WasmFirmwareLoader} from './pkg/smartcoaster_host_core.js';
 
     let loader = null;
     let firmwareData = null;
@@ -167,7 +167,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     }
 
     const BUFFER_SIZE = 4096;
-    const READ_TIMEOUT = 5000;
 
     const logDiv = document.getElementById('log');
     const showDebug = document.getElementById('show-debug');
@@ -331,63 +330,53 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         }
     }
 
+    /** Waits for `step`, but gives up if the coaster does nothing for too long. */
+    async function withinSilenceLimit(step) {
+        let timer;
+        const silence = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(no_answer_message())), loader.silence_limit_ms());
+        });
+        try {
+            return await Promise.race([step, silence]);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
     async function runUploadLoop(connection) {
-        const startTime = Date.now();
-        const timeout = 120000; // 120 second timeout
         let loopCount = 0;
 
         while (isStillOpen(connection)) {
             loopCount++;
-
-            // Check timeout
-            if (Date.now() - startTime > timeout) {
-                throw new Error('Upload timeout - no response from device');
-            }
 
             // Send any pending data
             if (!txPending) {
                 const bytesToSend = loader.get_bytes_to_send();
                 if (bytesToSend && bytesToSend.length > 0) {
                     log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
-                    await writer.write(new Uint8Array(bytesToSend));
+                    await withinSilenceLimit(writer.write(new Uint8Array(bytesToSend)));
                     log(`Sent ${bytesToSend.length} bytes`, 'debug');
                     txPending = true;
                 }
             }
 
-            // Try to read data with timeout
-            try {
-                const readPromise = reader.read();
-                const timeoutPromise = new Promise((_, reject) =>
-                    setTimeout(() => reject(new Error('Read timeout')), READ_TIMEOUT)
-                );
+            const {value, done} = await withinSilenceLimit(reader.read());
 
-                const {value, done} = await Promise.race([readPromise, timeoutPromise]);
+            if (done) {
+                throw new Error('Device disconnected unexpectedly');
+            }
 
-                if (done) {
-                    throw new Error('Device disconnected unexpectedly');
-                }
+            if (value && value.length > 0) {
+                log(`[Loop ${loopCount}] Received ${value.length} bytes`, 'debug');
+                txPending = false;
 
-                if (value && value.length > 0) {
-                    log(`[Loop ${loopCount}] Received ${value.length} bytes`, 'debug');
-                    txPending = false;
+                // Process incoming bytes
+                processSessionHandler(value);
 
-                    // Process incoming bytes
-                    processSessionHandler(value);
-
-                    // Check if session has ended
-                    if (loader.is_session_ended()) {
-                        log('Session ended - exiting upload loop', 'debug');
-                        break;
-                    }
-                }
-            } catch (err) {
-                if (err.message === 'Read timeout') {
-                    // Expected for non-blocking read, continue
-                    log(`[Loop ${loopCount}] Read timeout (expected), continuing...`, 'debug');
-                    await new Promise(resolve => setTimeout(resolve, 10));
-                } else {
-                    throw err;
+                // Check if session has ended
+                if (loader.is_session_ended()) {
+                    log('Session ended - exiting upload loop', 'debug');
+                    break;
                 }
             }
         }

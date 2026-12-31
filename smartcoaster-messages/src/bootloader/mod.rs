@@ -17,3 +17,7 @@ pub mod chunk;
 pub mod ready_to_download;
 
 pub const CHUNK_SIZE: usize = 256;
+
+/// The largest image that fits in the application's flash, in bytes. The size of the active partition in
+/// `memory_common.x`, which has been the same in every release.
+pub const MAX_IMAGE_SIZE: usize = 2 * 1024 * 1024;

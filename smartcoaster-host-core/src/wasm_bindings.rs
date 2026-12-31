@@ -25,7 +25,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program. If not, see <https://www.gnu.org/licenses/>.
 
-use crate::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
+use crate::{NO_ANSWER_MESSAGE, SessionHandlerError, SmartcoasterHostFirmwareLoader};
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::prelude::*;
 
@@ -35,6 +35,12 @@ const WASM_BUFFER_SIZE: usize = 4096;
 pub fn init_logging() {
     wasm_logger::init(wasm_logger::Config::new(log::Level::Trace).message_on_new_line());
     console_error_panic_hook::set_once();
+}
+
+/// What to tell the user when the coaster is silent for too long
+#[wasm_bindgen]
+pub fn no_answer_message() -> String {
+    NO_ANSWER_MESSAGE.to_string()
 }
 
 #[wasm_bindgen]
@@ -61,6 +67,7 @@ pub enum WasmSessionError {
     ChunkRequestOutOfBounds,
     ImageRejected,
     EmptyImage,
+    ImageTooLarge,
     UnsupportedChunkSize,
 }
 
@@ -124,6 +131,10 @@ impl WasmFirmwareLoader {
                         SessionHandlerError::EmptyImage => {
                             "The firmware file is empty.".to_string()
                         }
+                        SessionHandlerError::ImageTooLarge => {
+                            "The firmware file is too large. The coaster has room for 2 MB."
+                                .to_string()
+                        }
                         SessionHandlerError::UnsupportedChunkSize(size) => format!(
                             "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
                         ),
@@ -161,6 +172,14 @@ impl WasmFirmwareLoader {
             });
         }
         None
+    }
+
+    /// How long the coaster can be silent before the page should give up, in milliseconds
+    pub fn silence_limit_ms(&self) -> u32 {
+        let session_lock = self.session.lock().unwrap();
+        session_lock.as_ref().map_or(0, |session| {
+            SmartcoasterHostFirmwareLoader::silence_limit(session).as_millis() as u32
+        })
     }
 
     /// Check if session has ended

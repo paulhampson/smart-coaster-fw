@@ -366,6 +366,7 @@ Hold the button while powering on, and keep holding it until `Waiting for new fi
 
 - A normal start shows `Starting up...`, the same message as the application, so the change-over is not visible.
 - If the firmware fails its check, no message is shown and the existing firmware starts.
+- If the firmware is too large, or an update is started again part-way, step 3 is shown again.
 - There is no way to cancel update mode except to remove power.
 - The display is at full brightness, and the bootloader does not drive the LEDs.
 
@@ -394,7 +395,7 @@ The page needs a browser with Web Serial, such as Chrome, Edge or Opera.
 
 The log shows successes in green, information in blue and errors in red, each with a time. After an upload, it tells the
 user to wait while the coaster installs the firmware and starts. Choosing Connect with no firmware loaded only adds an
-error to the log. An upload stops with an error after 120 s.
+error to the log.
 
 A failed upload adds one error to the log, "Upload failed:" with the reason. Then the log says "To try again, restart the
 coaster in update mode, then connect again". The firmware file stays loaded. If the user chooses Disconnect during an
@@ -404,6 +405,11 @@ Debug messages are grey, and hidden unless **Show debug messages** is ticked. Th
 
 The chunk count is the number of chunks sent, out of the total. It starts at 1 and reaches the total with the last chunk.
 If the firmware file is empty, the upload fails with "The firmware file is empty." and nothing is sent to the coaster.
+If it is over 2 MB, the upload fails with "The firmware file is too large. The coaster has room for 2 MB.", also before
+anything is sent.
+
+If the coaster sends nothing for 10 s, or for 120 s after the last chunk, the upload fails with "The coaster did not
+answer. Turn it off, then turn it on again with the button held, and try again."
 
 ### 9.3 Command-line tool
 
@@ -426,6 +432,9 @@ If the firmware file is left out, it stops before it opens a port, with the mess
 exit code 1.
 
 If the file is empty, it stops before it sends anything, with the message "The firmware file is empty." and exit code 1.
+
+If the file is over 2 MB, or the coaster does not answer, it stops with the same message as the web page, and exit code 1.
+The time limits are also the same.
 
 ## 10. Planned changes
 

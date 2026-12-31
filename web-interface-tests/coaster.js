@@ -32,7 +32,8 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
  * `rejectsImage` makes the coaster find a wrong hash. `unpluggedAtMessage` is the number of the message from the page
  * that never arrives, because the coaster is unplugged. `stopsReadingAtMessage` is the number of the message whose
  * sending never ends, `failsToSendAtMessage` the one whose sending fails, and `ignoresMessage` the one that the coaster never
- * answers. `replace` is a message from the coaster, and the bytes that arrive instead of it.
+ * answers. `isLost` is given the number of each message from the page, and says whether it is lost while the coaster stays
+ * connected. `replace` is a message from the coaster, and the bytes that arrive instead of it.
  *
  * Returns two functions. `flashAfterRestart` waits for the transfer to end, turns the coaster off and on, and gives what is
  * in the application's flash. `startAgain` waits for the coaster to stop, then starts it in update mode, without faults and
@@ -41,7 +42,7 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
 export async function connectCoaster(
     t, page, {
         rejectsImage = false, unpluggedAtMessage = Infinity, stopsReadingAtMessage = Infinity,
-        failsToSendAtMessage = Infinity, ignoresMessage = Infinity, replace,
+        failsToSendAtMessage = Infinity, ignoresMessage = Infinity, isLost = () => false, replace,
     } = {}) {
     const folder = await mkdtemp(path.join(tmpdir(), 'coaster-'));
     const running = path.join(folder, 'running.bin');
@@ -65,6 +66,9 @@ export async function connectCoaster(
     let messages = 0;
     await page.exposeFunction('sendToCoaster', async (bytes) => {
         messages += 1;
+        if (isLost(messages)) {
+            return;
+        }
         if (messages === stopsReadingAtMessage) {
             await new Promise(() => {});
         } else if (messages === failsToSendAtMessage) {

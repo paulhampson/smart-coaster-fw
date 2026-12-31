@@ -31,6 +31,7 @@ use smartcoaster_messages::{
     BootloaderMessages, GeneralMessages, decode_framed_message, frame_message,
 };
 use smartcoaster_test_macros::req;
+use std::time::Duration;
 
 const BUFFER_SIZE: usize = 4096;
 
@@ -275,7 +276,61 @@ fn refuses_a_coaster_that_is_not_in_update_mode() {
     );
 }
 
+/// They can be left over from an earlier session that was interrupted, and can start in the middle of a message.
+#[test]
+#[req("BOOT-12")]
+fn skips_old_and_damaged_messages_before_the_hello_response() {
+    let hello = general(GeneralMessagesBuilder::new().hello());
+    let request = chunk_req(40);
+    let answer = hello_resp(SystemMode::Bootloader);
+    for old in [
+        &[][..],
+        &hello,
+        &request,
+        &request[2..],
+        &answer[2..],
+        &ready_response(256),
+        &goodbye(GoodbyeReason::DownloadHashMismatch),
+        &[0, 0],
+        &[0, 1, 0xFF],
+        &[0xFF; 100],
+    ] {
+        let mut session = Loader::session_handler(waiting_for_hello_resp(image(10)), old).unwrap();
+        assert_eq!(Loader::get_bytes_to_send(&mut session), None, "{old:02x?}");
+
+        let mut session = Loader::session_handler(session, &answer).unwrap();
+        let ready = sent_ready_to_download(&mut session);
+        assert_eq!(ready.image_size_bytes, 10, "{old:02x?}");
+    }
+}
+
 // Waiting for ReadyToDownloadResponse
+
+/// The coaster answers twice if an earlier session was interrupted after its Hello.
+#[test]
+#[req("BOOT-12")]
+fn skips_a_second_hello_response() {
+    let session = waiting_for_ready_response(image(1000));
+    let arriving = [
+        hello_resp(SystemMode::Bootloader),
+        ready_response(256),
+        chunk_req(0),
+    ];
+    let mut session = Loader::session_handler(session, &arriving.concat()).unwrap();
+    assert_eq!(sent_chunk(&mut session).chunk_number, 0);
+}
+
+#[test]
+#[req("BOOT-10")]
+fn reports_that_the_coaster_refused_the_size() {
+    let refused = goodbye(GoodbyeReason::ImageTooLarge);
+    for state in [waiting_for_ready_response, transferring] {
+        assert_eq!(
+            error_of(Loader::session_handler(state(image(10)), &refused)),
+            Some(SessionHandlerError::ImageTooLarge)
+        );
+    }
+}
 
 #[test]
 fn waits_for_a_request_after_the_ready_response() {
@@ -288,13 +343,6 @@ fn waits_for_a_request_after_the_ready_response() {
 
 #[test]
 fn unexpected_messages_are_errors() {
-    let hello = general(GeneralMessagesBuilder::new().hello());
-    let result = Loader::session_handler(waiting_for_hello_resp(image(10)), &hello);
-    assert_eq!(
-        error_of(result),
-        Some(SessionHandlerError::UnexpectedMessage)
-    );
-
     let [ready, chunk] = messages_for_the_coaster();
     let done = goodbye(GoodbyeReason::InstallingNewFirmware);
     for message in [&ready, &chunk, &chunk_req(0), &done] {
@@ -317,12 +365,7 @@ fn unexpected_messages_are_errors() {
 
 #[test]
 fn damaged_messages_are_errors() {
-    let states = [
-        waiting_for_hello_resp,
-        waiting_for_ready_response,
-        transferring,
-    ];
-    for state in states {
+    for state in [waiting_for_ready_response, transferring] {
         for damaged in [&[0, 0][..], &[0, 1, 0xFF], &[0, 4, 0x82, 0, 0x81, 0x61]] {
             let result = Loader::session_handler(state(image(10)), damaged);
             assert_eq!(
@@ -427,6 +470,39 @@ fn refuses_an_empty_image_before_sending_anything() {
         error_of(Loader::session_handler(Loader::new(Vec::new()), &[])),
         Some(SessionHandlerError::EmptyImage)
     );
+}
+
+/// The coaster has 2 MB for the application.
+#[test]
+#[req("HOST-06")]
+fn refuses_an_image_that_is_too_large_before_sending_anything() {
+    let largest = 2 * 1024 * 1024;
+    assert_eq!(
+        error_of(Loader::session_handler(
+            Loader::new(vec![0; largest + 1]),
+            &[]
+        )),
+        Some(SessionHandlerError::ImageTooLarge)
+    );
+    waiting_for_hello_resp(vec![0; largest]);
+}
+
+// Time limits
+
+#[test]
+#[req("HOST-07")]
+fn allows_a_longer_silence_only_after_the_last_chunk() {
+    let usual = Duration::from_secs(10);
+    let limit = |session: &Loader| Loader::silence_limit(session);
+    assert_eq!(limit(&waiting_for_hello_resp(image(600))), usual);
+    assert_eq!(limit(&waiting_for_ready_response(image(600))), usual);
+
+    let mut session = transferring(image(600));
+    assert_eq!(limit(&session), usual);
+    for (chunk, expected) in [(0, usual), (1, usual), (2, Duration::from_secs(120))] {
+        session = request_chunk(session, chunk).0;
+        assert_eq!(limit(&session), expected, "after chunk {chunk}");
+    }
 }
 
 // Progress

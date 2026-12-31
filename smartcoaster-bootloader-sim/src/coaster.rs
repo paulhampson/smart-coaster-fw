@@ -30,6 +30,9 @@ const ERASED: u8 = 0xFF;
 pub const ACTIVE_SIZE: usize = 8 * SECTOR_SIZE;
 pub const DFU_SIZE: usize = ACTIVE_SIZE + SECTOR_SIZE;
 
+/// The size of the buffer that the updater needs.
+pub const STATE_WRITE_SIZE: usize = RamFlash::WRITE_SIZE;
+
 /// Flash kept in memory, with the RP2040's sector and write sizes. A clone is another handle to the same flash.
 #[derive(Clone)]
 pub struct RamFlash(Rc<RefCell<Vec<u8>>>);
@@ -126,7 +129,10 @@ impl Coaster {
     /// confirms that it started. Returns what is in the application's flash.
     pub fn start(&self) -> Vec<u8> {
         let running = self.start_without_confirming();
-        self.with_updater(|updater| updater.mark_booted().unwrap());
+        let mut aligned = [0; STATE_WRITE_SIZE];
+        BlockingFirmwareUpdater::new(self.updater_config(), &mut aligned)
+            .mark_booted()
+            .unwrap();
         running
     }
 
@@ -151,16 +157,11 @@ impl Coaster {
         self.dfu.0.borrow().iter().all(|&byte| byte == ERASED)
     }
 
-    /// Gives `action` the updater that the bootloader uses.
-    pub fn with_updater<T>(
-        &self,
-        action: impl FnOnce(&mut BlockingFirmwareUpdater<RamFlash, RamFlash>) -> T,
-    ) -> T {
-        let config = FirmwareUpdaterConfig {
+    /// The partitions that an update writes to.
+    pub fn updater_config(&self) -> FirmwareUpdaterConfig<RamFlash, RamFlash> {
+        FirmwareUpdaterConfig {
             dfu: self.dfu.clone(),
             state: self.state.clone(),
-        };
-        let mut aligned = AlignedBuffer([0; RamFlash::WRITE_SIZE]);
-        action(&mut BlockingFirmwareUpdater::new(config, &mut aligned.0))
+        }
     }
 }

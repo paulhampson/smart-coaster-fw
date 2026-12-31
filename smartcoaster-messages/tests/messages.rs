@@ -182,6 +182,10 @@ fn goodbye_wire_format() {
         goodbye(GoodbyeReason::DownloadHashMismatch),
         &[0, 7, 0x82, 4, 0x81, 0x81, 0x82, 1, 0x80],
     );
+    assert_wire_format(
+        goodbye(GoodbyeReason::ImageTooLarge),
+        &[0, 7, 0x82, 4, 0x81, 0x81, 0x82, 2, 0x80],
+    );
 }
 
 #[test]
@@ -295,9 +299,10 @@ fn damaged_frames_are_refused() {
         "text for a number",
         &[0, 6, 0x82, 2, 0x81, 0x81, 0x61, b'1'],
     );
+    // 255 is never given to a real reason, so that a new reason does not change this test
     assert_refused(
         "unknown reason",
-        &[0, 7, 0x82, 4, 0x81, 0x81, 0x82, 2, 0x80],
+        &[0, 8, 0x82, 4, 0x81, 0x81, 0x82, 0x18, 0xFF, 0x80],
     );
     assert_refused(
         "number over 32 bits",
