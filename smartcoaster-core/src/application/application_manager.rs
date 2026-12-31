@@ -145,7 +145,9 @@ where
             .await;
     }
 
-    async fn wait_for_button(&mut self, hmi_subscriber: &mut HmiChannelSubscriber<'_>) {
+    /// Ignores input from before the call, such as a press while "Please wait" was shown.
+    async fn wait_for_new_press(&mut self, hmi_subscriber: &mut HmiChannelSubscriber<'_>) {
+        self.clear_out_hmi_rx(hmi_subscriber).await;
         while hmi_subscriber.next_message_pure().await != PushButtonPressed(true) {}
     }
 
@@ -262,7 +264,7 @@ where
             .await;
         self.update_calibration_substate(CalibrationStateSubstates::Tare)
             .await;
-        self.wait_for_button(hmi_subscriber).await;
+        self.wait_for_new_press(hmi_subscriber).await;
         self.update_calibration_substate(CalibrationStateSubstates::Wait)
             .await;
         self.weighing_system.stabilize_measurements().await?;
@@ -270,7 +272,7 @@ where
         let calibration_mass = 500;
         self.update_calibration_substate(CalibrationStateSubstates::Calibration(calibration_mass))
             .await;
-        self.wait_for_button(hmi_subscriber).await;
+        self.wait_for_new_press(hmi_subscriber).await;
         self.update_calibration_substate(CalibrationStateSubstates::Wait)
             .await;
         self.weighing_system

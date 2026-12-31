@@ -470,7 +470,7 @@ own default.
 | Key | Setting | Type | Used by | If missing |
 |---|---|---|---|---|
 | 0 | `WeighingSystemTareOffset` | Float | Scale | 0 |
-| 1 | `WeighingSystemCalibrationGradient` | Float | Scale | 0, so every weight reads as 0 until calibrated |
+| 1 | `WeighingSystemCalibrationGradient` | Float | Scale | 0, so every weight reads as 0 until calibrated. The same if the calibration cannot be used (section 7.4) |
 | 2 | `SystemLedBrightness` | u8 | LEDs | 128 |
 | 3 | `SystemDisplayBrightness` | u8 | Display | 128 |
 | 4 | `WeighingSystemBitsToDiscard` | u8 | Scale | Measured at the first reading |
@@ -640,23 +640,30 @@ sequenceDiagram
     AM->>PX: stabilize_measurements()
     PX->>WM: WeightRequest Stabilisation
     WM->>WS: Take 20 readings, find noise level
-    WS->>SS: Save bits to discard
     WM-->>PX: RequestCompleted
     AM->>PX: tare()
     PX->>WM: WeightRequest Tare
     WM->>WS: Average 20 readings
-    WS->>SS: Save tare offset
     WM-->>PX: RequestCompleted
-    Note over AM: Display asks for the 500 g mass
+    Note over AM: Display asks for the 500 g mass. Earlier input is discarded
     U->>AM: Button
     AM->>PX: calibrate(500)
     PX->>WM: WeightRequest CalibrationAtMass
     WM->>WS: Average 20 readings
-    WS->>SS: Save gradient
+    WS->>SS: Save bits to discard, tare offset and gradient
     WM-->>PX: RequestCompleted
     Note over AM: "Calibration complete" for 2 s, then Settings
 ```
 
+- The tare offset and gradient are counted in steps of the lowest bit that is kept, so the three calibration values are
+  only right together. A new calibration is used and saved only when all of it has been measured. If no bits to discard
+  were saved before, they are saved as soon as they are measured.
+- A calibration with more than 5 g for each step cannot be used, because the drink monitor looks for changes of 10 g. This
+  is how a missing mass is found. The request then fails, and the old calibration is kept.
+- Each of the three measurements leaves out readings that are far from the others. The scale gives a false one now and then.
+- The saved values are checked at start-up. If they cannot be used, the scale counts as not calibrated. Firmware before
+  [DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md) could save numbers of bits such as 192. Only the
+  lowest 5 bits of the number count, as they did in that firmware.
 - The HX711 driver waits for a conversion with no time limit, so if the scale stops answering, neither a reading nor an
   error is sent ([#57](https://github.com/paulhampson/smart-coaster-fw/issues/57)).
   The driver reports only pin errors, and the pins of the RP2040 cannot fail, so the coaster cannot report a scale error

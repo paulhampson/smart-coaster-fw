@@ -16,7 +16,7 @@
 
 mod common;
 
-use common::{MemorySettings, catch_known_panic, run};
+use common::{MemorySettings, run};
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_core::weight::WeighingSystem;
 use smartcoaster_core::weight::interface::AsyncStrainGaugeInterface;
@@ -86,6 +86,32 @@ fn scale<'a>(
     run(WeightScale::new(gauge.clone(), settings)).unwrap()
 }
 
+fn values(tare: f32, gradient: f32, bits: u8) -> [Option<SettingValue>; 3] {
+    [
+        Some(SettingValue::Float(tare)),
+        Some(SettingValue::Float(gradient)),
+        Some(SettingValue::SmallUInt(bits)),
+    ]
+}
+
+fn stored_values(settings: &MemorySettings) -> [Option<SettingValue>; 3] {
+    [TARE, GRADIENT, BITS].map(|id| settings.value(id))
+}
+
+/// Gives a tare of 100, half a gram for each count, and 3 bits to discard.
+fn calibrate_with_500_g(
+    scale: &mut WeightScale<ScriptedGauge, &MemorySettings>,
+    gauge: &ScriptedGauge,
+) {
+    gauge.add(noisy(1000, 12));
+    run(scale.stabilize_measurements()).unwrap();
+    // 800 >> 3 = 100 counts when empty, 8800 >> 3 = 1100 counts with 500 g
+    gauge.add([800; 20]);
+    run(scale.tare()).unwrap();
+    gauge.add([8800; 20]);
+    run(scale.calibrate(500.0)).unwrap();
+}
+
 /// 20 readings that alternate this far either side of a centre.
 fn noisy(centre: i32, noise: i32) -> impl Iterator<Item = i32> {
     (0..20).map(move |i| {
@@ -141,15 +167,56 @@ fn noise_sets_the_bits_to_discard() {
 
 #[test]
 #[req("WGH-03")]
-fn bits_to_discard_never_go_down() {
-    let settings = calibration(0.0, 1.0, 5);
+fn calibration_replaces_the_bits_to_discard() {
+    for stored in [1, 5, 20, 192, 253] {
+        let settings = calibration(0.0, 1.0, stored);
+        let gauge = ScriptedGauge::default();
+        let mut scale = scale(&gauge, &settings);
+
+        calibrate_with_500_g(&mut scale, &gauge);
+
+        assert_eq!(stored_values(&settings), values(100.0, 0.5, 3), "{stored}");
+        gauge.add([4800]);
+        assert_eq!(run(scale.get_reading()).unwrap(), 250.0);
+    }
+}
+
+#[test]
+#[req("WGH-04", "WGH-05")]
+fn the_old_calibration_is_used_until_the_new_one_is_complete() {
+    let settings = calibration(200.0, 0.5, 2);
     let gauge = ScriptedGauge::default();
     let mut scale = scale(&gauge, &settings);
+    let assert_old_calibration = |scale: &mut WeightScale<_, _>, step| {
+        // 4800 >> 2 = 1200, less the tare of 200, at half a gram for each count
+        gauge.add([4800]);
+        assert_eq!(run(scale.get_reading()).unwrap(), 500.0, "after {step}");
+        // If the power is lost now, this is what the coaster starts with
+        assert_eq!(stored_values(&settings), values(200.0, 0.5, 2), "{step}");
+    };
 
     gauge.add(noisy(1000, 12));
     run(scale.stabilize_measurements()).unwrap();
+    assert_old_calibration(&mut scale, "the noise");
+    gauge.add([800; 20]);
+    run(scale.tare()).unwrap();
+    assert_old_calibration(&mut scale, "the tare");
+    gauge.add([800; 20]);
+    assert!(run(scale.calibrate(500.0)).is_err());
+    assert_old_calibration(&mut scale, "a calibration with no mass");
+}
 
-    assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(5)));
+#[test]
+#[req("WGH-03")]
+fn a_scale_without_noise_works_after_a_restart() {
+    let settings = calibration(1000.0, 0.5, 0);
+    let gauge = ScriptedGauge::default();
+    let mut scale = scale(&gauge, &settings);
+
+    // The noise is not measured again, because the calibration is only right for 0 bits
+    gauge.add([1100]);
+    assert_eq!(run(scale.get_reading()).unwrap(), 50.0);
+    assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(0)));
 }
 
 #[test]
@@ -213,44 +280,141 @@ fn gauge_error_is_passed_on() {
 }
 
 #[test]
-#[should_panic(expected = "issue #40:")]
 #[req("WGH-05")]
 fn calibration_with_no_mass_is_an_error() {
-    let settings = calibration(100.0, 0.5, 2);
-    let gauge = ScriptedGauge::default();
-    let mut scale = scale(&gauge, &settings);
+    // 400 >> 2 = 100, the same as the tare. A change of less than 100 counts is a scale that cannot tell 5 g
+    for (reading, detected) in [
+        (400, false),
+        (404, false),
+        (396, false),
+        (796, false),
+        (800, true),
+        (4400, true),
+    ] {
+        let settings = calibration(100.0, 0.5, 2);
+        let gauge = ScriptedGauge::default();
+        let mut scale = scale(&gauge, &settings);
 
-    // 400 >> 2 = 100, the same as the tare
-    gauge.add([400; 20]);
-    let result = run(scale.calibrate(500.0));
+        gauge.add([reading; 20]);
+        let result = run(scale.calibrate(500.0));
 
-    assert_eq!(gauge.remaining(), 0);
-    assert_eq!(
-        (result.is_err(), settings.value(GRADIENT)),
-        (true, Some(SettingValue::Float(0.5))),
-        "issue #40: calibration did not notice that there was no mass"
-    );
+        assert_eq!(gauge.remaining(), 0);
+        assert_eq!(result.is_ok(), detected, "with a reading of {reading}");
+        if !detected {
+            assert!(matches!(result, Err(Error::CalibrationMassNotDetected)));
+            assert_eq!(stored_values(&settings), values(100.0, 0.5, 2));
+        }
+    }
 }
 
 #[test]
-#[should_panic(expected = "issue #41:")]
 #[req("WGH-03")]
 fn readings_without_noise_discard_no_bits() {
+    let same = [1000; 20];
+    let mut one_differs = same;
+    one_differs[7] = 1001;
+    let half_differ = core::array::from_fn(|i| 1000 + i as i32 % 2);
+    for readings in [same, one_differs, half_differ] {
+        let settings = MemorySettings::default();
+        let gauge = ScriptedGauge::default();
+        let mut scale = scale(&gauge, &settings);
+
+        gauge.add(readings);
+        run(scale.stabilize_measurements()).unwrap();
+
+        assert_eq!(gauge.remaining(), 0);
+        assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(0)));
+    }
+}
+
+#[test]
+#[req("WGH-02", "WGH-05")]
+fn false_readings_do_not_spoil_a_calibration() {
+    // As on a real coaster: about -398 000 when empty, 210 less for each gram, and now and then a reading of -1
+    let with_false = |centre, false_readings: &[usize]| {
+        let mut readings: Vec<i32> = noisy(centre, 70).collect();
+        for position in false_readings {
+            readings[*position] = -1;
+        }
+        readings
+    };
+    for false_readings in [&[0][..], &[7], &[19], &[3, 4, 12]] {
+        for (loaded, detected) in [(-398_000 - 105_000, true), (-398_000, false)] {
+            let settings = calibration(-3000.0, -0.6, 7);
+            let gauge = ScriptedGauge::default();
+            let mut scale = scale(&gauge, &settings);
+
+            gauge.add(with_false(-398_000, false_readings));
+            run(scale.stabilize_measurements()).unwrap();
+            gauge.add(with_false(-398_000, &[]));
+            run(scale.tare()).unwrap();
+            gauge.add(with_false(loaded, false_readings));
+            let result = run(scale.calibrate(500.0));
+
+            assert_eq!(result.is_ok(), detected, "{false_readings:?}");
+            if detected {
+                assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(6)));
+                gauge.add([loaded, -398_000]);
+                for expected in [500.0, 0.0] {
+                    let weight = run(scale.get_reading()).unwrap();
+                    assert!((weight - expected).abs() < 1.0, "{weight} g");
+                }
+            } else {
+                assert_eq!(stored_values(&settings), values(-3000.0, -0.6, 7));
+            }
+        }
+    }
+}
+
+#[test]
+#[req("WGH-03")]
+fn some_bits_are_kept_however_large_the_noise() {
     let settings = MemorySettings::default();
     let gauge = ScriptedGauge::default();
     let mut scale = scale(&gauge, &settings);
 
-    gauge.add([1000; 20]);
-    // The bug is a subtraction that goes below zero. That is a panic here, and a wrong value in the released firmware
-    let measure = || run(scale.stabilize_measurements()).unwrap();
-    let result = catch_known_panic("attempt to subtract with overflow", measure);
+    gauge.add(noisy(0, 0x7F_FFFF));
+    run(scale.stabilize_measurements()).unwrap();
 
-    assert_eq!(gauge.remaining(), 0);
-    assert!(
-        result.is_some(),
-        "issue #41: the number of bits to discard went below zero"
-    );
-    assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(0)));
+    let Some(SettingValue::SmallUInt(bits)) = settings.value(BITS) else {
+        panic!("nothing is stored")
+    };
+    assert!((20..=23).contains(&bits), "{bits} bits");
+}
+
+#[test]
+#[req("WGH-04")]
+fn values_that_older_firmware_stored_by_mistake() {
+    for (tare, gradient, bits, expected) in [
+        // No noise was measured. Older firmware took 192 as 0, so the calibration is right
+        (1000.0, 0.5, 192, 50.0),
+        // Not usable, so the coaster is not calibrated
+        (0.0, f32::INFINITY, 253, 0.0),
+        (0.0, 0.5, 253, 0.0),
+        (0.0, 0.5, 24, 0.0),
+        (1000.0, f32::INFINITY, 0, 0.0),
+        (1000.0, f32::NEG_INFINITY, 0, 0.0),
+        (1000.0, f32::NAN, 0, 0.0),
+        (f32::NAN, 0.5, 0, 0.0),
+        // Calibrated on noise, with no mass
+        (1000.0, 1500.0, 0, 0.0),
+    ] {
+        let settings = calibration(tare, gradient, bits);
+        let gauge = ScriptedGauge::default();
+        let mut scale = scale(&gauge, &settings);
+        let name = format!("tare {tare}, gradient {gradient}, {bits} bits");
+
+        gauge.add([1100]);
+        assert_eq!(run(scale.get_reading()).unwrap(), expected, "{name}");
+        // Nothing is stored until a calibration is complete. Otherwise, new bits could make the old gradient look usable
+        gauge.add(noisy(1000, 12));
+        run(scale.stabilize_measurements()).unwrap();
+        gauge.add([800; 20]);
+        run(scale.tare()).unwrap();
+        assert_eq!(settings.value(BITS), Some(SettingValue::SmallUInt(bits)));
+        calibrate_with_500_g(&mut scale, &gauge);
+        assert_eq!(stored_values(&settings), values(100.0, 0.5, 3), "{name}");
+    }
 }
 
 #[test]

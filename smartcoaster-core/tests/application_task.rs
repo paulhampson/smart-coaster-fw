@@ -486,7 +486,6 @@ fn calibration_returns_to_settings_after_2_seconds() {
 }
 
 #[test]
-#[should_panic(expected = "issue #55:")]
 #[req("WGH-02")]
 fn a_press_during_please_wait_does_not_confirm_the_mass() {
     let scale = FakeScale::default();
@@ -496,9 +495,12 @@ fn a_press_during_please_wait_does_not_confirm_the_mass() {
         wait_ms(SCALE_STEP_MS / 2).await;
         application.input(PRESS);
         wait_ms(5 * SCALE_STEP_MS).await;
-        let calls = scale.calls.borrow();
-        assert_eq!(calls[..2], ["stabilise", "tare"]);
-        assert_eq!(calls[2..], [""; 0], "issue #55: no mass was asked for");
+        assert_eq!(*scale.calls.borrow(), ["stabilise", "tare"]);
+
+        // A press once the mass is asked for does
+        application.input(PRESS);
+        wait_ms(SCALE_STEP_MS).await;
+        assert_eq!(scale.calls.borrow().last().unwrap(), "calibrate 500");
     });
 }
 

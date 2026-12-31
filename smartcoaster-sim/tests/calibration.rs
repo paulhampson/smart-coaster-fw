@@ -16,7 +16,9 @@
 
 mod common;
 
-use common::{EMPTY, LOADED, Menu, assert_near, new_coaster, number};
+use common::{
+    EMPTY, LOADED, Menu, assert_near, calibrated_coaster, load, new_coaster, number, restart,
+};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 
@@ -62,4 +64,31 @@ fn a_calibrated_coaster_weighs_right_also_after_a_restart() {
         check_masses(&mut coaster);
     }
     assert_eq!(stored.each_ref().map(|c| coaster.get(c)), before);
+}
+
+#[test]
+#[req("WGH-02", "WGH-04", "WGH-05")]
+fn calibrating_with_no_mass_is_an_error_and_keeps_the_calibration() {
+    let mut coaster = calibrated_coaster("calibration-no-mass");
+    let stored = ["tare", "gradient", "noise-bits"].map(|name| format!("setting get {name}"));
+    let before = stored.each_ref().map(|command| coaster.get(command));
+    Menu::new().open(&mut coaster, "Device & System", "Calibration");
+    // Twice, so that the second press comes during "Please wait"
+    coaster.click();
+    coaster.click();
+    coaster.advance(5.0);
+    assert_eq!(coaster.state(), "Calibration");
+    coaster.advance(60.0);
+    assert_eq!(coaster.state(), "Calibration", "it did not wait");
+
+    coaster.click();
+    coaster.advance(5.0);
+    assert_eq!(coaster.state(), "ErrorScreenWithMessage");
+    let status = coaster.send("status");
+    assert!(status.contains(&"message=Scale calibration failed".to_string()));
+    assert_eq!(stored.each_ref().map(|c| coaster.get(c)), before);
+
+    restart(&mut coaster);
+    load(&mut coaster, 500.0);
+    check_masses(&mut coaster);
 }

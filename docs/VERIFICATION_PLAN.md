@@ -133,7 +133,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | ID | Subject | Main cases |
 |---|---|---|
 | UT-CALC | Consumption calculations | Day average with less than 1 hour elapsed; last-hour sum at the edges of the window; hours left at, before and after the target time; target already met; daily reset across midnight, month and year ends; targets of 0 and the maximum |
-| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; negative loads; sign extension at 24 bits; calibration with no mass placed |
+| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; no noise and very large noise; false readings; negative loads; sign extension at 24 bits; calibration with no mass placed; a calibration that is not completed; stored values that cannot be used |
 | UT-SET | Settings values | Round trip of every setting; every option in the menu converts to the value used; unset and corrupt values give the default in section 6.2 of the architecture document |
 | UT-LOG | Log records | Encode and decode; records from older firmware still decode; corrupt data gives an error, not a panic |
 | UT-MSG | USB messages | Round trip of every message; CRC and framing errors; split and joined frames; property tests with random bytes, which must never panic |
@@ -194,7 +194,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
 | SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open |
-| SIM-CAL | Calibrate through the screens, then check a known mass |
+| SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
@@ -597,8 +597,8 @@ the pull request that builds it.
 | WGH-01 | CT-WGH | HT-02 |
 | WGH-02 | CT-APP, SIM-CAL, UI-SET | HT-03 |
 | WGH-03 | UT-WGH, CT-WGH | HT-03 |
-| WGH-04 | CT-STO, SIM-CAL | HT-03 |
-| WGH-05 | CT-WGH, CT-MON, CT-APP, SIM-ERR | HT-16 |
+| WGH-04 | UT-WGH, CT-STO, SIM-CAL | HT-03 |
+| WGH-05 | UT-WGH, CT-WGH, CT-MON, CT-APP, SIM-CAL, SIM-ERR | HT-16 |
 
 **Drink monitoring**
 

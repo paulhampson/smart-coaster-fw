@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | WGH-02 and WGH-03, which become Implemented. WGH-04. WGH-05, which stays Partial |
 | **Related** | Fixes [#40](https://github.com/paulhampson/smart-coaster-fw/issues/40), [#41](https://github.com/paulhampson/smart-coaster-fw/issues/41) and [#55](https://github.com/paulhampson/smart-coaster-fw/issues/55). Not fixed here: [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57), [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60) |
 
@@ -218,8 +218,8 @@ In WGH-05, the sentences about #40 go:
 
 ```diff
 +- The tare offset and gradient are counted in steps of the lowest bit that is kept, so the three calibration values are
-+  only right together. A new calibration is used and saved only when all of it has been measured. On a scale that is not
-+  calibrated, the bits to discard are saved as soon as they are measured.
++  only right together. A new calibration is used and saved only when all of it has been measured. If no bits to discard
++  were saved before, they are saved as soon as they are measured.
 +- A calibration with more than 5 g for each step cannot be used, because the drink monitor looks for changes of 10 g. This
 +  is how a missing mass is found. The request then fails, and the old calibration is kept.
 +- Each of the three measurements leaves out readings that are far from the others. The scale gives a false one now and then.
