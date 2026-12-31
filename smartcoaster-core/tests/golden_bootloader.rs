@@ -45,6 +45,8 @@ fn bootloader_screens_match_their_references() {
         ("waiting-for-firmware", WaitingForFirmware),
         ("transferring-first", transferring(0, 850)),
         ("transferring", transferring(120, 850)),
+        // The second line fills the display
+        ("transferring-full-line", transferring(120, 1450)),
         // The largest image that fits is 2 MB
         ("transferring-largest", transferring(8191, 8192)),
         ("installing", FirmwareInstalling),

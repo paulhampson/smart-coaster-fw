@@ -18,7 +18,7 @@ use embedded_graphics::{
     prelude::*,
     text::{Alignment, Baseline, Text, TextStyleBuilder, renderer::TextRenderer},
 };
-use heapless::String;
+use heapless::{CapacityError, String};
 
 pub const DEFAULT_FONT_WIDTH: usize = 6;
 pub const DEFAULT_TEXT_STYLE: MonoTextStyle<BinaryColor> = MonoTextStyleBuilder::new()
@@ -76,63 +76,53 @@ pub fn draw_message_screen_no_reformat<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
+/// Wraps text between words, so that no line is longer than `max_line_length` characters. A longer word is split, with a
+/// hyphen after each part but the last. Text that does not fit in the result is cut off.
 pub fn add_newlines_to_string<const S: usize>(input: &str, max_line_length: usize) -> String<S> {
     let mut result = String::<S>::new();
-    let mut current_length = 0;
+    // An error only means that the result is full
+    let _ = push_wrapped(&mut result, input, max_line_length.max(1));
+    // A cut can leave a space at the end, which would move centred text
+    result.truncate(result.trim_end().len());
+    result
+}
 
-    let line_count = input.lines().count();
-    for (i, line) in input.lines().enumerate() {
+/// Stops with an error at the first character for which there is no room.
+fn push_wrapped<const S: usize>(
+    result: &mut String<S>,
+    input: &str,
+    max_line_length: usize,
+) -> Result<(), CapacityError> {
+    for line in input.lines() {
+        let mut current_length = 0;
         for word in line.split_whitespace() {
-            // If the word exceeds max_line_length, split it with a hyphen
-            if word.len() > max_line_length {
-                let mut start = 0;
+            let mut remaining = word.chars().count();
+            if current_length > 0 && current_length + 1 + remaining <= max_line_length {
+                result.push(' ')?;
+                current_length += 1;
+            } else if !result.is_empty() {
+                result.push('\n')?;
+                current_length = 0;
+            }
 
-                while start < word.len() {
-                    // Split the word into chunks of max_line_length
-                    let end = core::cmp::min(start + max_line_length, word.len());
-                    let part = &word[start..end];
-
-                    // If not the first chunk, insert a newline
-                    if current_length > 0 {
-                        result.push('\n').unwrap();
-                        current_length = 0;
-                    }
-
-                    // Add the part to the result
-                    if end < word.len() {
-                        // Add part of the word with a hyphen
-                        result.push_str(part).unwrap();
-                        result.push('-').unwrap();
-                        current_length = part.len() + 1;
-                    } else {
-                        // Last chunk, no hyphen
-                        result.push_str(part).unwrap();
-                        current_length += part.len();
-                    }
-
-                    start = end; // Move the start position for the next chunk
+            let mut characters = word.chars();
+            while remaining > max_line_length {
+                // Leave room for the hyphen, unless a line has only one character
+                let part_length = (max_line_length - 1).max(1);
+                for character in characters.by_ref().take(part_length) {
+                    result.push(character)?;
                 }
-                continue;
+                if max_line_length > 1 {
+                    result.push('-')?;
+                }
+                result.push('\n')?;
+                remaining -= part_length;
             }
-
-            // If adding the word exceeds the max line length, insert a newline
-            if current_length + word.len() > max_line_length {
-                result.push('\n').unwrap();
-                current_length = 0; // Reset line length
+            for character in characters {
+                result.push(character)?;
             }
-
-            // Add the word to the result
-            result.push_str(word).unwrap();
-            result.push(' ').unwrap(); // Add a space after the word
-            current_length += word.len() + 1; // Include space in the length
-        }
-
-        // don't add a newline after the last line or if we just added a new line
-        if i < line_count - 1 && current_length > 0 {
-            result.push('\n').unwrap();
-            current_length = 0;
+            current_length += remaining;
         }
     }
-
-    result
+    Ok(())
 }

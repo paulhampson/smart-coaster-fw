@@ -168,7 +168,6 @@ fn centred_message(lines: &str) -> Vec<u8> {
 
 #[test]
 #[req("WGH-02")]
-#[should_panic(expected = "issue #32:")]
 fn application_messages_are_centred() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         let start_up = pixels(&screens.frame().await);
@@ -180,13 +179,12 @@ fn application_messages_are_centred() {
         let calibration = pixels(&screens.frame().await);
         let is_centred = start_up == centred_message("Starting up...")
             && calibration == centred_message("Remove items from\ndevice and press\nbutton");
-        assert!(is_centred, "issue #32: a message is not centred");
+        assert!(is_centred, "a message is not centred");
     });
 }
 
 #[test]
 #[req("SET-10")]
-#[should_panic(expected = "issue #32:")]
 fn the_confirmation_question_is_centred() {
     const TOP: i32 = 7;
     const ABOVE_BUTTONS: Range<usize> = 0..50;
@@ -199,20 +197,19 @@ fn the_confirmation_question_is_centred() {
         let actual = pixels(&screens.frame().await);
         assert!(
             is_centred(&actual, ABOVE_BUTTONS, question, TOP, &FONT_6X10),
-            "issue #32: the question is not centred"
+            "the question is not centred"
         );
     });
 }
 
 #[test]
 #[req("BOOT-02")]
-#[should_panic(expected = "issue #32:")]
 fn bootloader_messages_are_centred() {
     let actual = drawn(|display| {
         draw_bootloader_screen(display, &BootloaderStatusMessage::HoldButton).unwrap();
     });
     let expected = centred_message("Continue to hold\nbutton to enter\nupdate mode.");
-    assert!(actual == expected, "issue #32: the message is not centred");
+    assert!(actual == expected, "the message is not centred");
 }
 
 /// Opens Device & System. The first item, LED Brightness, is highlighted.

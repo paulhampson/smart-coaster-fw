@@ -52,41 +52,37 @@ fn wrap(text: &str, max_line_length: usize) -> String {
         .to_owned()
 }
 
-/// The lines as they are seen, without the space at the end of each (issue #32).
-fn visible_lines(text: &str, max_line_length: usize) -> Vec<String> {
+fn wrapped_lines(text: &str, max_line_length: usize) -> Vec<String> {
     let wrapped = wrap(text, max_line_length);
-    wrapped
-        .lines()
-        .map(|line| line.trim_end().to_owned())
-        .collect()
+    wrapped.lines().map(str::to_owned).collect()
 }
 
 // Wrapping
 
 #[test]
 fn wraps_only_when_the_line_is_full() {
-    assert_eq!(visible_lines("abc def", 8), ["abc def"]);
-    assert_eq!(visible_lines("abc def", 7), ["abc def"]);
-    assert_eq!(visible_lines("abc def", 6), ["abc", "def"]);
-    assert_eq!(visible_lines("abc def", 3), ["abc", "def"]);
+    assert_eq!(wrapped_lines("abc def", 8), ["abc def"]);
+    assert_eq!(wrapped_lines("abc def", 7), ["abc def"]);
+    assert_eq!(wrapped_lines("abc def", 6), ["abc", "def"]);
+    assert_eq!(wrapped_lines("abc def", 3), ["abc", "def"]);
 }
 
 #[test]
 fn keeps_existing_lines() {
-    assert_eq!(visible_lines("abc\ndef ghi", 7), ["abc", "def ghi"]);
-    assert_eq!(visible_lines("abc\ndef\n", 7), ["abc", "def"]);
+    assert_eq!(wrapped_lines("abc\ndef ghi", 7), ["abc", "def ghi"]);
+    assert_eq!(wrapped_lines("abc\ndef\n", 7), ["abc", "def"]);
 }
 
 #[test]
 fn leaves_out_empty_lines_and_extra_spaces() {
-    assert_eq!(visible_lines("  abc   def ", 7), ["abc def"]);
-    assert_eq!(visible_lines("abc\n\ndef", 7), ["abc", "def"]);
-    assert!(visible_lines("", 7).is_empty());
+    assert_eq!(wrapped_lines("  abc   def ", 7), ["abc def"]);
+    assert_eq!(wrapped_lines("abc\n\ndef", 7), ["abc", "def"]);
+    assert!(wrapped_lines("", 7).is_empty());
 }
 
 #[test]
 fn splits_a_long_word_with_hyphens() {
-    let lines = visible_lines("abcdefghijklm", 5);
+    let lines = wrapped_lines("abcdefghijklm", 5);
     assert!(lines.len() > 1);
 
     let (last, others) = lines.split_last().unwrap();
@@ -101,12 +97,12 @@ fn splits_a_long_word_with_hyphens() {
 #[test]
 fn firmware_messages_wrap_to_the_screen() {
     for message in FULL_WIDTH_MESSAGES {
-        for line in visible_lines(message, SCREEN_CHARACTERS) {
+        for line in wrapped_lines(message, SCREEN_CHARACTERS) {
             assert!(line.len() <= SCREEN_CHARACTERS, "{line:?}");
         }
     }
     assert_eq!(
-        visible_lines(
+        wrapped_lines(
             "Continue to hold button to enter update mode.",
             SCREEN_CHARACTERS
         ),
@@ -115,41 +111,68 @@ fn firmware_messages_wrap_to_the_screen() {
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn a_split_word_leaves_room_for_the_hyphen() {
-    let lines = visible_lines("abcdefghijklm", 5);
+    let lines = wrapped_lines("abcdefghijklm", 5);
     assert!(
         lines.iter().all(|line| line.len() <= 5),
-        "issue #32: {lines:?} are not all within 5 characters"
+        "{lines:?} are not all within 5 characters"
     );
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn a_space_follows_a_split_word() {
     // The end of the split word is short, so "kl" fits after it wherever the word is split
-    let lines = visible_lines("abcdefgh kl", 6);
+    let lines = wrapped_lines("abcdefgh kl", 6);
     let words = lines.join(" ");
     assert!(
         words.ends_with(" kl"),
-        "issue #32: the last word is joined to the one before in {lines:?}"
+        "the last word is joined to the one before in {lines:?}"
     );
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn text_that_does_not_fit_the_result_does_not_panic() {
     let text = "word ".repeat(30);
     let result = catch_unwind(|| wrap(&text, SCREEN_CHARACTERS));
-    assert!(result.is_ok(), "issue #32: 150 characters caused a panic");
+    assert!(result.is_ok(), "150 characters caused a panic");
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
+fn text_that_does_not_fit_the_result_is_cut_off() {
+    assert_eq!(add_newlines_to_string::<6>("abc defgh", 21), "abc de");
+    assert_eq!(add_newlines_to_string::<7>("abcdefghij", 4), "abc-\nde");
+    // The second letter takes 3 bytes, and only 2 are left
+    assert_eq!(add_newlines_to_string::<5>("ếế", 21), "ế");
+    // No space or new line is left at the end
+    assert_eq!(add_newlines_to_string::<4>("abc def", 21), "abc");
+    assert_eq!(add_newlines_to_string::<4>("abc def", 3), "abc");
+}
+
+#[test]
 fn a_long_word_with_accents_does_not_panic() {
     // Each letter takes 3 bytes, so neither 5 bytes nor 4 bytes and a hyphen end between letters
     let result = catch_unwind(|| wrap("ếếếếếế", 5));
-    assert!(result.is_ok(), "issue #32: accented letters caused a panic");
+    assert!(result.is_ok(), "accented letters caused a panic");
+    assert_eq!(wrapped_lines("ếếếếếế", 5), ["ếếếế-", "ếế"]);
+}
+
+#[test]
+fn accented_letters_count_as_one_character() {
+    assert_eq!(wrapped_lines("ếếế ế", 5), ["ếếế ế"]);
+}
+
+#[test]
+fn a_word_is_split_only_as_often_as_needed() {
+    let lines = wrapped_lines("abcdefghij kl", 4);
+    assert_eq!(lines, ["abc-", "def-", "ghij", "kl"]);
+    let lines = wrapped_lines("ab cdefghi", 4);
+    assert_eq!(lines, ["ab", "cde-", "fghi"]);
+}
+
+#[test]
+fn very_short_lines_have_no_room_for_a_hyphen() {
+    assert_eq!(wrapped_lines("abc d", 1), ["a", "b", "c", "d"]);
+    assert_eq!(wrapped_lines("ab", 0), ["a", "b"]);
 }
 
 proptest! {
@@ -159,9 +182,24 @@ proptest! {
     ) {
         let wrapped = add_newlines_to_string::<500>(&words.join(" "), SCREEN_CHARACTERS);
         for line in wrapped.lines() {
-            prop_assert!(line.trim_end().len() <= SCREEN_CHARACTERS, "{:?}", line);
+            prop_assert!(line.len() <= SCREEN_CHARACTERS, "{:?}", line);
+            prop_assert_eq!(line, line.trim_end());
         }
         prop_assert_eq!(wrapped.split_whitespace().collect::<Vec<_>>(), words);
+    }
+
+    #[test]
+    fn long_words_keep_their_letters_and_are_never_too_wide(
+        words in prop::collection::vec("[a-zé]{1,30}", 0..10),
+        max_line_length in 2_usize..=21,
+    ) {
+        let wrapped = add_newlines_to_string::<2000>(&words.join(" "), max_line_length);
+        for line in wrapped.lines() {
+            prop_assert!(line.chars().count() <= max_line_length, "{:?}", line);
+            prop_assert_eq!(line, line.trim_end());
+        }
+        let joined = wrapped.replace("-\n", "");
+        prop_assert_eq!(joined.split_whitespace().collect::<Vec<_>>(), words);
     }
 }
 
@@ -294,26 +332,23 @@ fn passes_on_an_error_from_the_display() {
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn a_wrapped_message_is_centred() {
     let columns = draw("HHH", SCREEN).columns();
     let (left, right) = (*columns.start(), 127 - columns.end());
     assert!(
         (left - right).abs() <= 1,
-        "issue #32: the margins are {left} and {right}"
+        "the margins are {left} and {right}"
     );
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn a_full_line_is_drawn_inside_the_screen() {
     let outside = draw(&"H".repeat(SCREEN_CHARACTERS), SCREEN).outside();
-    assert_eq!(outside, 0, "issue #32: pixels outside the screen");
+    assert_eq!(outside, 0, "pixels outside the screen");
 }
 
 #[test]
-#[should_panic(expected = "issue #32:")]
 fn the_scale_error_is_drawn_inside_its_area() {
     let outside = draw(SCALE_ERROR, ERROR_AREA).outside();
-    assert_eq!(outside, 0, "issue #32: pixels outside the text area");
+    assert_eq!(outside, 0, "pixels outside the text area");
 }
