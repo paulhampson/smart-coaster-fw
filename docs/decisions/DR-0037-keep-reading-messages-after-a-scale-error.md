@@ -5,6 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31 |
+| **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Proposed, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -157,4 +158,109 @@ Applied after approval. The UI specification does not change.
 ```diff
 -| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 +| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles and at rest; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+```
+
+## Follow-up 1: Count a drink taken while the scale fails
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | *Name and date, once approved* |
+| **Requirements** | WGH-05, MON-02 and MON-03, whose statuses do not change |
+| **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14) |
+
+**Context.** The decision above counts a drink if the vessel is lifted or put back while the scale works. If all of it
+happens while the scale fails, the monitor sees only that the weight is lower than before. It takes this for a vessel
+being lifted, so the screen shows no vessel, and the drink is missing until the vessel is next lifted and put back. The
+developer has asked for these drinks to be counted.
+
+**Decision.** When the scale works again, the drink monitor always waits for a steady weight and compares it with the last
+one from before the error. If it is more than 10 g lower, it looks at whether anything is on the coaster:
+
+```mermaid
+flowchart TD
+    back["Scale works again,<br/>weight is steady and<br/>over 10 g lower"] --> q{"More than 10 g above<br/>the empty coaster?"}
+    q -- "yes" --> drink["Vessel placed.<br/>Count the loss as a drink"]
+    q -- "no" --> lifted["Vessel removed"]
+```
+
+- **The empty coaster** is the weight when a vessel was last lifted. Before the first time, it is 0 g, which is what
+  calibration sets.
+- **Only the first steady weight after an error** is treated like this. At any other time, a loss of weight is still a
+  vessel being lifted.
+
+**User interface.** No screen has a new design. The screenshots come from the simulated coaster, the second one with a
+trial version. With 400 g on the coaster, the scale failed. The vessel was lifted, 150 ml were drunk, and it was put back.
+Then the scale worked again.
+
+| Without this follow-up | With it |
+|---|---|
+| ![No vessel, 0 ml today](../images/decisions/DR-0037-1-before.png) | ![Vessel, 150 ml today](../images/decisions/DR-0037-1-after.png) |
+
+The LEDs follow the new total. The web page and the command-line tool look the same.
+
+**Alternatives considered**
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing, and document the gap | No change | The developer has asked for the drink to be counted |
+| Always compare with 0 g | No weight to remember | If the scale has drifted by more than 10 g, a lifted vessel would count as one big drink |
+| Treat a lower weight as a drink at any time | One rule | Taking a spoon out of a glass would count as a drink |
+
+**Risks**
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| Something else taken off during the fault, such as a spoon, or a lighter vessel put on, counts as a drink | Unlikely, minor. Swapping vessels already counts today | None |
+| The scale has drifted by more than 10 g, and the first vessel since the start is lifted during a fault. Its whole weight counts as a drink | Very unlikely, moderate | None. Once a vessel has been lifted normally, the drift is known |
+| A drink of 10 g or less is not noticed at once | Possible, minor | It is counted when the vessel is next put back |
+| A drink followed by a refill during the fault is not counted, or only in part | Possible, minor | It cannot be seen from the weights |
+
+**Verification.** The first and last fail without this follow-up. All pass with a trial version.
+
+| Test | Requirement |
+|---|---|
+| CT-MON, new: a drink taken during a scale fault is counted once the scale works, with and without an earlier lift | WGH-05, MON-03 |
+| CT-MON, new: a vessel lifted during a fault is not a drink, also when the scale has drifted | WGH-05, MON-02 |
+| CT-MON, new: once the scale has worked again, a loss of weight is a vessel being lifted, as before | WGH-05, MON-02 |
+| SIM-ERR, new: the pictures above | WGH-05, MON-03 |
+
+None of this can be tried on a coaster until #57 is fixed.
+
+**Changes to grounding documents**
+
+Architecture, section 7.5, in the state diagram and in the list below it:
+
+```diff
+-    Error --> VesselPlaced: scale works, stable gain over 10 g
+-    Error --> VesselRemoved: scale works, stable loss over 10 g
++    Error --> VesselPlaced: scale works, stable gain over 10 g,<br/>or loss over 10 g with a vessel on
++    Error --> VesselRemoved: scale works, stable loss over 10 g,<br/>nothing on
+```
+
+```diff
+-- Once the scale works, it compares the weight with the last stable one, so a drink taken meanwhile is counted.
++- Once the scale works, it waits for a stable weight and compares it with the last one. If the weight is over 10 g lower,
++  but still over 10 g more than the empty coaster, the vessel was lifted and put back unseen. The loss counts as a drink.
++  The empty coaster is the weight when a vessel was last removed, or 0 g before that.
+```
+
+UI specification, section 5.1:
+
+```diff
+-| Vessel placed | A stable increase of more than 10 g | Changes layout | Opens settings |
++| Vessel placed | A stable increase of more than 10 g. After a scale error, also a decrease that leaves a vessel on the coaster | Changes layout | Opens settings |
+```
+
+Verification plan, sections 3.3 and 9:
+
+```diff
+-the scale failing at start-up, while a weight settles and at rest;
++the scale failing at start-up, while a weight settles, at rest and during a whole drink;
+```
+
+```diff
+-| MON-03 | UT-CALC, CT-MON | HT-04 |
++| MON-03 | UT-CALC, CT-MON, SIM-ERR | HT-04 |
 ```
