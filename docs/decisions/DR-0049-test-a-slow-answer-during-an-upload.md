@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | HOST-03. Its status does not change |
 | **Related** | Closes [#99](https://github.com/paulhampson/smart-coaster-fw/issues/99), which [DR-0042](DR-0042-refuse-large-images-and-restart-updates.md) fixed |
 

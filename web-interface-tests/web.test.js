@@ -310,6 +310,20 @@ check('BOOT-12: installs firmware after the page was reloaded during an upload',
     assertStarts(await flashAfterRestart(), image(700));
 });
 
+check('HOST-03: carries on when a slow answer arrives', async (t) => {
+    const {page, flashAfterRestart, releaseAnswer} = await openPage(t, {holdsAnswerToMessage: 5});
+    await page.clock.install();
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.waitForFunction(() => document.getElementById('log').textContent.match(/Sent \d+ bytes/g)?.length === 5);
+    await page.clock.runFor(8000);
+    releaseAnswer();
+
+    await waitForLog(page, 'Firmware transfer completed');
+    await assertErrors(page, []);
+    assertStarts(await flashAfterRestart(), image(3000));
+});
+
 // The messages of the coaster, as it sends them for chunks of 256 bytes
 const READY = [0, 7, 130, 1, 129, 129, 25, 1, 0];
 const FIRST_REQUEST = [0, 5, 130, 2, 129, 129, 0];
