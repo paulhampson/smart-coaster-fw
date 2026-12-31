@@ -337,7 +337,7 @@ where
         self.display_state = display_state;
         let dt = self.rtc_accessor.get_date_time();
         self.route_ui_input(UiInput::DateTimeUpdate(dt)).await;
-        self.update_now().await;
+        self.update_now(true).await;
     }
 
     pub async fn update_screen(&mut self) {
@@ -346,10 +346,11 @@ where
             return;
         }
         trace!("Update screen");
-        self.update_now().await;
+        self.update_now(true).await;
     }
 
-    async fn update_now(&mut self) {
+    /// Without `scroll`, long lines stay where they are.
+    async fn update_now(&mut self, scroll: bool) {
         self.delayed_redraw = None;
         self.display.clear();
         match self.display_state {
@@ -378,7 +379,9 @@ where
                 self.number_setting_screen.draw(&mut self.display).unwrap()
             }
             ApplicationState::AboutScreen => {
-                self.about_screen.update_pre_draw_actions(&self.display);
+                if scroll {
+                    self.about_screen.update_pre_draw_actions(&self.display);
+                }
                 self.about_screen.draw(&mut self.display).unwrap()
             }
             ApplicationState::TimeEntry(_) => {
@@ -599,6 +602,11 @@ where
                 Either4::Fourth(()) => {
                     trace!("Delayed redraw");
                     self.delayed_redraw = None;
+                    if !screen_off {
+                        // An extra redraw, so it must not make the text on the About screen move faster
+                        self.update_now(false).await;
+                    }
+                    continue;
                 }
             }
             // In any state, because the user may have left the monitoring screen before there was room

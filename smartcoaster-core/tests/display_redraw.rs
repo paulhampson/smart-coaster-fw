@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! When the display manager redraws the screen. DSP-18.
+//! CT-DSP: when the display manager redraws the screen. DSP-18.
 //!
 //! One test only, because the time is shared through a `static`.
 
