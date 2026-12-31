@@ -19,7 +19,7 @@ mod common;
 use common::{EMPTY, LOADED, Menu, assert_near, calibrated_coaster, load, new_coaster, number};
 use smartcoaster_core::storage::settings::SettingValue;
 use smartcoaster_core::test_cli::{MAX_REQUEST, Reply, format_request, layout_number, parse_reply};
-use smartcoaster_sim::Coaster;
+use smartcoaster_sim::{Coaster, Failure};
 use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -523,4 +523,12 @@ fn requests_that_make_no_sense_do_nothing() {
     assert_eq!(lines.len(), 1);
     let refusal = Reply::Failed("too-long");
     assert_eq!(parse_reply(&lines[0]), Some((900, refusal)));
+}
+
+#[test]
+#[req("SYS-09")]
+fn panic_stops_the_coaster() {
+    let mut coaster = new_coaster("panic");
+    assert_eq!(coaster.commands.send("panic"), Err(Failure::Closed));
+    assert!(coaster.log().contains("panicked at"), "{}", coaster.log());
 }

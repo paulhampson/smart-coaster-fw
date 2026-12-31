@@ -372,6 +372,8 @@ where
                     .await
             }
             ["reset"] => Ok(()),
+            // Shows that the computer notices a panic
+            ["panic"] => panic!("asked for by a test command"),
             _ => {
                 let other = self.hardware.other(command).await;
                 other.unwrap_or(Err(UNKNOWN_COMMAND))

@@ -16,12 +16,13 @@ embedded-hal = "1.0"
 embedded-hal-async = "1.0"
 embedded-storage-async = "0.4.1"
 log = "0.4"
-serialport = "4.8.1"
+serialport = { version = "4.10.1", default-features = false }
 sh1106 = "0.5.0"
 smart-leds = "0.4.0"
 smartcoaster-core = { path = "../smartcoaster-core", features = ["test-cli"] }
 
 [dev-dependencies]
+smartcoaster-on-target = { path = "../smartcoaster-on-target" }
 smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
 
 [lints.clippy]

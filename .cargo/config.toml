@@ -4,6 +4,10 @@ xtask = "run --package xtask --"
 [target.'cfg(all(target_arch = "arm", target_os = "none"))']
 runner = "probe-rs run --chip RP2040 --speed 10000"
 
+# Comes with Rust, so that any computer can build the on-target test program for a Raspberry Pi
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"
+
 [env]
 DEFMT_LOG = "info"
 # levels -> trace, debug, info, warn, error

@@ -14,18 +14,15 @@
 
 //! Compares screens with their reference images in `tests/golden`. `cargo xtask update-golden` rewrites the images.
 
-use super::png::Image;
+pub use super::screen_png::{from_png, to_png};
+
+use super::screen_png::difference;
 use smartcoaster_core::hmi::display_recorder::{Frame, HEIGHT, WIDTH};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 const UPDATE: &str = "UPDATE_GOLDEN";
-
-const BLACK: [u8; 3] = [0, 0, 0];
-const WHITE: [u8; 3] = [255, 255, 255];
-const RED: [u8; 3] = [255, 60, 60];
-const GREEN: [u8; 3] = [60, 220, 60];
 
 /// The screens of one group. Each has a reference image, `tests/golden/<group>/<name>.png`.
 pub struct Golden {
@@ -135,44 +132,4 @@ pub fn pixels(frame: &Frame) -> Vec<u8> {
     (0..WIDTH * HEIGHT)
         .map(|i| frame.is_lit(i % WIDTH, i / WIDTH).into())
         .collect()
-}
-
-pub fn to_png(screen: &[u8]) -> Vec<u8> {
-    let image = Image {
-        width: WIDTH,
-        colours: &[BLACK, WHITE],
-        pixels: screen.to_vec(),
-    };
-    image.to_png()
-}
-
-/// Reads an image that `to_png` wrote. Any other image gives nothing.
-pub fn from_png(png: &[u8]) -> Option<Vec<u8>> {
-    const PIXELS_AT: usize = 66;
-    const ROW: usize = 1 + WIDTH / 8;
-    let rows = png.get(PIXELS_AT..PIXELS_AT + HEIGHT * ROW)?;
-    let screen: Vec<u8> = rows
-        .chunks(ROW)
-        .flat_map(|row| &row[1..])
-        .flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1))
-        .collect();
-    (to_png(&screen) == png).then_some(screen)
-}
-
-/// Red pixels should be lit and are not. Green pixels are lit and should not be.
-fn difference(expected: &[u8], actual: &[u8]) -> Image<'static> {
-    Image {
-        width: WIDTH,
-        colours: &[BLACK, WHITE, RED, GREEN],
-        pixels: expected
-            .iter()
-            .zip(actual)
-            .map(|pair| match pair {
-                (0, 0) => 0,
-                (1, 1) => 1,
-                (1, _) => 2,
-                _ => 3,
-            })
-            .collect(),
-    }
 }

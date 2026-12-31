@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 /// How long to wait for the final line before sending the request again.
 const SEND_AGAIN: Duration = Duration::from_secs(1);
-/// How long a command may take in all. A simulated hour takes a second or two.
+/// A simulated hour takes a second or two.
 const TIME_LIMIT: Duration = Duration::from_secs(120);
 
 /// The commands of one coaster, over its serial port.
@@ -35,6 +35,8 @@ pub struct Commands {
     port: TTYPort,
     sequence: u32,
     received: Vec<u8>,
+    /// How long a command may take in all.
+    pub time_limit: Duration,
 }
 
 #[derive(Debug, PartialEq)]
@@ -55,6 +57,7 @@ impl Commands {
             port,
             sequence: 0,
             received: Vec::new(),
+            time_limit: TIME_LIMIT,
         })
     }
 
@@ -63,7 +66,7 @@ impl Commands {
         self.sequence += 1;
         let started = Instant::now();
         let mut damaged = false;
-        while started.elapsed() < TIME_LIMIT {
+        while started.elapsed() < self.time_limit {
             self.write(&format_request(self.sequence, command))?;
             let mut data = Vec::new();
             if let Some(result) = self.reply(&mut data, &mut damaged)? {
@@ -239,19 +242,7 @@ impl Coaster {
     /// 1 for each lit pixel of the screen, from left to right, then down.
     #[track_caller]
     pub fn screen(&mut self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        for (number, line) in self.send("display dump").iter().enumerate() {
-            let data = line.strip_prefix(&format!("{number:02} ")).unwrap();
-            let digits = data.as_bytes().chunks(2);
-            let digits = digits.map(|byte| std::str::from_utf8(byte).unwrap());
-            bytes.extend(digits.map(|byte| u8::from_str_radix(byte, 16).unwrap()));
-        }
-        assert_eq!(bytes.len(), WIDTH * HEIGHT / 8);
-        // Each byte is 8 pixels of one column, with the top one in the lowest bit
-        (0..WIDTH * HEIGHT)
-            .map(|i| (i % WIDTH, i / WIDTH))
-            .map(|(x, y)| bytes[y / 8 * WIDTH + x] >> (y % 8) & 1)
-            .collect()
+        screen_from_dump(&self.send("display dump"))
     }
 
     /// Turns the coaster off and on. Only what is in its flash and its clock is kept.
@@ -267,6 +258,30 @@ impl Coaster {
         }
         self.commands = connect(&self.folder);
     }
+}
+
+/// 1 for each lit pixel, from the reply to `display dump`.
+#[track_caller]
+pub fn screen_from_dump(lines: &[String]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for (number, line) in lines.iter().enumerate() {
+        let data = line.strip_prefix(&format!("{number:02} ")).unwrap();
+        let digits = data.as_bytes().chunks(2);
+        let digits = digits.map(|byte| std::str::from_utf8(byte).unwrap());
+        bytes.extend(digits.map(|byte| u8::from_str_radix(byte, 16).unwrap()));
+    }
+    screen_from_memory(&bytes)
+}
+
+/// 1 for each lit pixel, from the bytes that the display was sent.
+#[track_caller]
+pub fn screen_from_memory(bytes: &[u8]) -> Vec<u8> {
+    assert_eq!(bytes.len(), WIDTH * HEIGHT / 8);
+    // Each byte is 8 pixels of one column, with the top one in the lowest bit
+    (0..WIDTH * HEIGHT)
+        .map(|i| (i % WIDTH, i / WIDTH))
+        .map(|(x, y)| bytes[y / 8 * WIDTH + x] >> (y % 8) & 1)
+        .collect()
 }
 
 fn connect(folder: &Path) -> Commands {
