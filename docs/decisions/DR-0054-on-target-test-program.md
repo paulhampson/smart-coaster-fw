@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved. The [amendment](#amendment-a-build-for-arm-linux) is Proposed |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Waiting for the developer* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SYS-01, in part (HT-01). No status changes |
 | **Related** | Carries out [DR-0001](DR-0001-on-target-tests-in-rust.md). Uses the test image of [DR-0025](DR-0025-usb-test-image.md). OI-0014 and OI-0018 stay open. Dependency reviews, which need approval too: [probe-rs](../dependency-review/probe-rs.md), [defmt-decoder](../dependency-review/defmt-decoder.md) and [object](../dependency-review/object.md) |
 
@@ -363,3 +363,37 @@ index ab714cd..d6cdc76 100644
  - `web-interface-v*` releases need the `web` job, but no on-target report.
  
 ````
+
+## Amendment: a build for ARM Linux
+
+*Status: Proposed. The developer asked for this build when approving the record, on 2026-12-31. How it is done, below, is
+new.*
+
+The computer with the test coaster is a Raspberry Pi 5. A cloud computer with an x86 processor must be able to build the
+test program for it.
+
+**Decision.** `cargo xtask build on-target` builds the program for `aarch64-unknown-linux-musl`. The file has everything
+in it, so it does not depend on the libraries of the computer that runs it. The linker, `rust-lld`, comes with Rust, so
+only `rustup target add aarch64-unknown-linux-musl` is needed. There is no new dependency.
+
+The `system` job in CI builds it too, and keeps the file for download with the name `smartcoaster-on-target-arm64`.
+
+```text
+$ cargo xtask build on-target
+Building the on-target test program for 64-bit ARM Linux...
+✓ Built target/aarch64-unknown-linux-musl/sim/smartcoaster-on-target
+```
+
+The reference images are part of the program. It needs only the two firmware files beside it:
+
+```text
+smartcoaster-on-target --bootloader smartcoaster-bootloader --image smartcoaster-application
+```
+
+| Alternative | Why it was not adopted |
+|---|---|
+| `aarch64-unknown-linux-gnu` with the system package `gcc-aarch64-linux-gnu` | Another package to install, and a file that may not start on a computer with an older C library |
+| `cross` or `cargo-zigbuild` | A new tool to review, for a build that Rust can do by itself |
+| Only build on the Raspberry Pi | Takes over 8 minutes there, and a cloud computer could not test its own build |
+
+**Risk.** The cross build from an x86 computer can only be tried in CI. The same build was tried on a Raspberry Pi 5.

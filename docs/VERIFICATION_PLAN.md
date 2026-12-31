@@ -2,8 +2,8 @@
 
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
-- **Status:** partly built. The off-device layers run in CI. The test image is built too. The on-target rig, its tests
-  and the release gate are not built yet.
+- **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
+  with the first on-target test, HT-01. The other on-target tests, the report and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -199,6 +199,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
+| SIM-OT | The on-target test program (section 6.1) with a simulated coaster: HT-01 passes, and an error message or a panic fails a test |
 
 **Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
 and start-up swap, with its flash in memory. After each transfer, the tests check which firmware it would start.
@@ -291,6 +292,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `led get` | The last 12 colours sent to the LEDs |
 | `tasks` | Time since each task last ran, and messages waiting in each channel |
 | `mem` | Heap used, peak and size, and stack peak and size. The simulated coaster cannot measure its stack |
+| `panic` | Make the firmware panic, to check that a test then fails. There is no reply |
 | `reset` | Restart the coaster |
 
 **How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the contacts connect them to ground.
@@ -382,8 +384,9 @@ flowchart LR
   port. It passes the bootloader's port to `firmware-loader-cli` with `--port`.
 - **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
 - **Test program:** a Rust crate in this workspace, `smartcoaster-on-target` (section 6.1).
-- **Known start:** each run erases the settings and history area (2 MB + 40 KB at `0x10DF6000`), then flashes the bootloader and
-  application. Tests that change settings restore them.
+- **Known start:** each run erases the settings and history area (2 MB + 40 KB at `0x10DF6000`) and the bootloader's state
+  sector (4 KB at `0x10010000`), and flashes the bootloader and application. An update that an earlier run left unfinished
+  therefore has no effect. Tests that change settings restore them.
 - **Real power cuts:** a USB hub whose power can be switched from the test program, for example with `uhubctl`. It may
   switch all its ports together, because everything on it goes off at the same time. Without one, SWD reset stands in for
   a power cycle. Points that matter:
@@ -402,20 +405,34 @@ flowchart LR
   connection also stops the firmware for 30 to 60 ms.
 - **Send each write at once.** `probe-rs` holds back writes until the next read. The program calls `flush()` after each
   write to an input, or a press can start late and last no time at all.
+- **The log is read all the time.** A thread reads it every few milliseconds. It makes the application wait when the log
+  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and never writes to it, because
+  the application uses the same RAM afterwards. The last few milliseconds of the bootloader's log can be missed.
+- **What fails a test, besides its own checks:** an error-level message that the test does not expect, a panic, a hard
+  fault, a restart that the test did not ask for, and a log that is damaged or incomplete.
 - **Tests run one at a time, in a fixed order.** This is an ordinary binary with its own list of tests, not `cargo test`
   or `cargo nextest`, which would reconnect to the coaster for every test.
 - **Each test** is a function registered with its ID, requirement IDs, time limit and image (test or release). It gets a
   `Coaster` object with methods such as `click()`, `turn(n)`, `set_weight(g)`, `wait_for_screen(image)` and
   `power_cycle()`.
 - **Clean-up is automatic.** Before each test the program restores a known state: default settings, no faults, inputs let
-  go, simulated weight zero. A panic in a test is caught, recorded as a failure, and the run continues.
+  go, the real scale. It resets the coaster with the probe, which does all of this except the settings. Restoring those is
+  added with the first test that changes them. A panic in a test is caught, recorded as a failure, and the run continues.
+- **No old screens.** Before each reset the program overwrites `DISPLAY_MIRROR` and the marks of both logs in RAM. RAM
+  keeps its contents through a reset, so a test could otherwise accept a screen from before it.
 - **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
   off-device tests, so there is no second copy to maintain.
 - **Two connections behind one trait.** `Coaster` works over USB serial to a real coaster, or over a pseudo-terminal to the
   simulated one. The SIM tests in section 3.5 use it in CI.
-- **Output:** the JSON report and JUnit file (section 8.2), and the evidence zip.
+- **Output:** the JSON report and JUnit file (section 8.2), and the evidence zip. So far, there is a folder with the
+  JUnit file and, for each test, the log, the commands and replies, and the screens as PNG. The JSON report and the zip
+  are not built yet.
+- **For the rig computer:** `cargo xtask build on-target` makes one file for 64-bit ARM Linux, such as a Raspberry Pi 5. It
+  can be built on any computer, needs no other files than the two firmware images, and CI keeps a copy.
+- **Checking the program itself:** `--self-check` makes a real coaster log an error and then panic. It succeeds only if
+  the program reports both as failures.
 - **Trying things by hand:** `cargo xtask on-target shell` opens an interactive prompt that accepts the section 4 commands
-  and can save the display as a PNG.
+  and can save the display as a PNG. It is not built yet.
 - **Selecting tests:** `--only HT-04` runs one test. Such a report is a trial, which the gate refuses.
 
 ### 6.2 Operating the release image over SWD
@@ -515,7 +532,7 @@ flowchart LR
 |---|---|---|---|
 | `static` | ST-1 and ST-5 to ST-7 | Every pull request, push to `main` and tag | 5 min |
 | `unit and component` | UT, CT, UI, XFR | Same | 5 min |
-| `system` | SIM, CLI | Same | 10 min |
+| `system` | SIM, CLI, and the tests of the on-target test program | Same | 10 min |
 | `web` | WEB | Same | 5 min |
 | `build` | ST-2, then ST-3 and ST-4 on the files it built; stores the release files and the test image | Same | As today |
 | `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |
@@ -561,8 +578,9 @@ The list of required tests comes from the tagged source, not from the report, so
 
 **Other rules:**
 
-- `cargo xtask on-target --image <file>` runs the suite on any local build. Such a report is marked as a trial, and the
-  gate refuses it.
+- `cargo xtask on-target`, with no tag, builds the bootloader and test image from the working folder and runs the suite on
+  them. `--bootloader <file>` and `--image <file>` use files that are built already. Such a report is marked as a trial,
+  and the gate refuses it.
 - `cargo xtask on-target check <report>` runs the gate's checks locally, using the same code.
 - `web-interface-v*` releases need the `web` job, but no on-target report.
 

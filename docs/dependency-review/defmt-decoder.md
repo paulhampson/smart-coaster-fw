@@ -6,8 +6,8 @@
 | **Kind** | Host crate. Not compiled into the firmware |
 | **Used by** | `smartcoaster-on-target` |
 | **Date reviewed** | 2026-12-31 |
-| **Result** | Proposed: adopt |
-| **Approved by** | *Waiting for the developer* |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Decision record** | [DR-0054](../decisions/DR-0054-on-target-test-program.md) |
 
 ## Why it is needed
