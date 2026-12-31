@@ -285,7 +285,6 @@ classDiagram
     LedOutput <|.. Ws2812Output
     RtcControl --> DateTimeAccess
     DateTimeAccess <|.. Ds323x
-    FlashSettingsAccessor --> StorageManager
     StorageManager <|.. StorageManagerSequentialStorage
     UiInputHandler <|.. Screen
     UiDrawer <|.. Screen
@@ -425,7 +424,7 @@ flowchart LR
         hla["HistoricalLogAccessor"]
     end
     subgraph stores["Static stores, async mutex"]
-        ss["SETTINGS_STORE<br/>cache + save queue (4)"]
+        ss["SETTINGS_STORE<br/>cache + one waiting value for each setting"]
         ls["LOG_STORE<br/>write queue (7)<br/>read queue (3)"]
         nv["NV_STORAGE<br/>sequential-storage"]
     end
@@ -458,8 +457,9 @@ agree. `FLASH_SIZE` and the storage sizes are repeated as constants in the Rust 
 | `0x10010000` | `0x10011000` | 4 KB | Bootloader state |
 | `0x10011000` | `0x10211000` | 2 MB | Active partition: the running application |
 | `0x10211000` | `0x10412000` | 2 MB + 4 KB | DFU partition: new or previous firmware |
-| `0x10412000` | `0x10FF6000` | About 11.9 MB | Unused |
-| `0x10FF6000` | `0x10FFE000` | 32 KB | Consumption log |
+| `0x10412000` | `0x10DF6000` | About 9.9 MB | Unused |
+| `0x10DF6000` | `0x10FF6000` | 2 MB | Consumption log |
+| `0x10FF6000` | `0x10FFE000` | 32 KB | Former consumption log. Its records are moved at the first start after an update |
 | `0x10FFE000` | `0x11000000` | 8 KB | Settings |
 
 The DFU partition is one 4 KB page larger than the active one because the swap method needs a spare page.
@@ -490,6 +490,9 @@ own default.
 
 Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
 
+Key 12 is in the same place, but is not a setting. It is 1 while the consumption log is being cleared, and 0 or missing
+otherwise (section 6.3). Do not use this number for a setting.
+
 ### 6.3 Consumption log
 
 The log is a `sequential_storage::queue`. When it is full, the oldest entries are erased. Each entry has 40 bytes of
@@ -505,8 +508,28 @@ data:
 | 27-34 | Daily target time |
 | 35-39 | Consumption since the last entry (float) |
 
-Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp and the last
-field. A full log holds 596 to 680 entries, which is 9.9 to 11.3 hours at one entry a minute.
+Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp, the total and the
+last field. A full log holds 43,436 to 43,520 entries, which is about 30 days at one entry a minute.
+
+The timestamp is the time that the total was worked out, not the time of writing. After a restart, the day's total is
+restored from today's entries, oldest first. After each one it is the larger of the total so far plus the entry's
+consumption, and the entry's own total. Drinks that have been erased from the log are therefore still counted. The first
+entry after a restart has a total of 0, because it is written before the total is restored.
+
+Reading a full log takes about 6 seconds. To read from a start time, the storage task looks at the first entry of each 4
+KB sector, from the newest sector back, until one is before that time. It reads from there to the end, and lets other
+tasks run after each 4 KB. The time of every entry is checked, because the clock can have been changed. The drink
+monitor leaves out entries that are more than a day ahead of the clock, which come from a wrong date. Smaller
+differences come from daylight saving time or another time zone. Clearing erases one sector at a time and leaves out
+empty ones, because interrupts are off during an erase. A request to read the log during clearing gets only the entries
+that have been logged since and wait to be written.
+
+Clearing a full log takes about 25 seconds. A mark, key 12 in the settings area, is stored before the first sector is
+erased and removed after the last. If the power is lost in between, the storage task finishes the clear at the next start,
+before old entries are moved. Reads are answered in the same way in that time, unless there are old entries to move.
+
+Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
+copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
 
 ## 7. Application behaviour
 
@@ -761,10 +784,10 @@ sequenceDiagram
     DM->>LS: Queue read from one hour ago
     DM->>DM: Subscribe to LOG_READ_CHANNEL and wait
     Note over ST: Up to 200 ms later
-    ST->>LS: Take the request and keep the lock
-    ST->>FL: Find the first entry, 5 at a time
+    ST->>LS: Take the request
+    ST->>FL: Find the sector with the start time, from the newest back
     loop Until there are no more entries
-        ST->>FL: Read up to 5 entries
+        ST->>FL: Read an entry
         ST->>DM: Record, one at a time (depth 1)
         DM->>DM: Add to last-hour total
     end
@@ -775,6 +798,10 @@ sequenceDiagram
 ```
 
 The storage task cannot save settings or write to the log while it is sending entries.
+
+At the start, the drink monitor waits for the log until the entries of older firmware have been moved, which can take 15
+seconds. It keeps reading its messages in that time, because a full `APP_CHANNEL` stops the button and encoder. A request
+to clear the log, and changed settings, are dealt with when the wait is over.
 
 How the target rate is set:
 
@@ -815,19 +842,18 @@ sequenceDiagram
     participant FL as Flash
 
     UI->>SS: save_setting(id, value)
-    SS->>SS: Add to save queue
+    SS->>SS: Keep as the waiting value
     SS-->>DM: SETTINGS_CHANNEL Change(id, value)
     DM->>DM: Apply value, recalculate targets
     Note over ST: Up to 200 ms later
-    ST->>SS: Process save queue
+    ST->>SS: Save waiting values
     SS->>FL: Write key and value
     SS->>SS: Update cache
 ```
 
-- `save_setting` returns before the value is in flash or in the cache. Use the value in the message; reading it
-  back straight away can return the old one.
-- The queue has four free slots. When it is full, `save_setting` returns `SaveQueueFull` and sends no message.
-  Callers must not panic. Most log it and drop the change. The monitoring screen tries again until its layout is saved.
+- `save_setting` returns before the value is in flash. Reading it back gives the new value straight away.
+- There is one waiting value for each setting, and a newer one replaces it. A change is therefore never refused, however
+  long the storage is busy. If a value cannot be written to flash, it is dropped and the saved one counts again.
 
 ### 7.7 Setting the clock and clearing the log
 
@@ -857,7 +883,7 @@ sequenceDiagram
     AM->>DM: APP_CHANNEL ClearHistoricalConsumptionLog
     DM->>ST: Queue log clear
     DM->>DM: Set totals to 0 and publish them
-    ST->>ST: Erase the log area
+    ST->>ST: Store the mark, erase the log area, remove the mark
 ```
 
 ### 7.8 LED patterns

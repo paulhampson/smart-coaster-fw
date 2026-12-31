@@ -43,6 +43,23 @@ pub fn total_for_today(total: f32, counted_from: NaiveDateTime, now: NaiveDateTi
     }
 }
 
+/// Whether a record was written while the clock had a wrong, later date.
+///
+/// A record up to a day ahead is not taken as wrong. Setting the clock back for daylight saving time, or for another time
+/// zone, puts the drinks of the last hours ahead of it.
+pub fn is_from_wrong_date(timestamp: NaiveDateTime, now: NaiveDateTime) -> bool {
+    timestamp - now > TimeDelta::days(1)
+}
+
+/// The day's total after one more record of the day from the log, oldest first. `total` is what the records before it
+/// give, `drink` is the drink in the record, and `total_in_record` is the day's total when it was written.
+///
+/// The total in the record includes drinks that are no longer in the log. It can also be too low: the first record after
+/// a restart is written before the total is restored.
+pub fn total_with_record(total: f32, drink: f32, total_in_record: f32) -> f32 {
+    f32::max(total + drink, total_in_record)
+}
+
 /// Average consumption in ml per hour since midnight. In the first hour of the day, a whole hour is used, because the
 /// rate would otherwise be too high to mean anything.
 pub fn day_average_rate(total: f32, now: NaiveTime) -> f32 {

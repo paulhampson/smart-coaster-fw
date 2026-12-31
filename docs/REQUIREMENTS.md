@@ -39,7 +39,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | MON-05 | The device shall keep a total for the current day and reset it at midnight. | Implemented | `drink_monitoring.rs`. The reset comes with the first update after midnight, within 60 s. |
 | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
-| MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |
+| MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Implemented | `drink_monitoring.rs`. Each log record holds the day's total, so drinks that are no longer in the log still count. |
 | MON-09 | Monitoring shall continue while the user is in the settings menu. | Implemented | `CORE/application/application_manager.rs` |
 | MON-10 | The user shall be able to add or subtract consumption manually. | Planned | TN: Monitoring functionality |
 | MON-11 | When a drink exceeds a large-consumption threshold, the device shall ask whether the vessel was changed. | Planned | TN: Application logic. Whether to use a fixed threshold or learned history is undecided. |
@@ -140,7 +140,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | NVM-01 | User settings shall survive a power cycle. | Implemented | `CORE/storage/settings` |
 | NVM-02 | Settings and history shall survive a firmware update. | Implemented | `memory_common.x`: kept in flash outside the firmware partitions |
 | NVM-03 | The device shall log consumption, targets and totals with a timestamp at least every 60 s and on every drink. | Implemented | `drink_monitoring.rs` |
-| NVM-04 | When the log is full, the oldest entries shall be overwritten. | Implemented | `historical/log_config.rs`. Capacity is 32 KB, estimated at 10-11 hours at one entry a minute. |
+| NVM-04 | The log shall hold at least the last 28 days. When it is full, the oldest entries shall be overwritten. | Implemented | `historical/log_config.rs`. Capacity is 2 MB, which is 28 days at one entry a minute and 100 more a day. |
 | NVM-05 | Reading the log shall not interrupt the LEDs or user input. | Implemented | `main.rs`: higher-priority tasks |
 | NVM-06 | Log read requests shall be handled when they arrive rather than by polling. | Planned | TN: Bugs. Polled every 200 ms today. |
 | NVM-07 | The history log shall have its own partition object. | Planned | TN: Historical log |

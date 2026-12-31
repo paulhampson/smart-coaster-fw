@@ -60,7 +60,6 @@ impl DrinkMonitorLogData {
     }
 
     /// The day's total when the entry was written.
-    #[cfg(feature = "test-cli")]
     pub fn total(&self) -> f32 {
         match self.total_consumption {
             StoredDataValue::Float(total) => total,

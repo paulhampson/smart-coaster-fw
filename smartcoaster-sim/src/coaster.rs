@@ -41,7 +41,9 @@ use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::process_log_queues;
+use smartcoaster_core::storage::historical::manager::{
+    finish_interrupted_clear, move_former_log, process_log_queues,
+};
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -77,8 +79,9 @@ static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 
 // The same sizes as in the application
-const LOG_RANGE: Range<u32> = 0..0x8000;
-const SETTINGS_RANGE: Range<u32> = 0x8000..0xA000;
+const LOG_RANGE: Range<u32> = 0..0x20_0000;
+const FORMER_LOG_RANGE: Range<u32> = 0x20_0000..0x20_8000;
+const SETTINGS_RANGE: Range<u32> = 0x20_8000..0x20_A000;
 
 /// Fixed, so that the About screen is always the same.
 static BUILD_INFO: BuildInfo = BuildInfo {
@@ -268,7 +271,7 @@ fn spawn_tasks(
     let application = APP_CHANNEL.subscriber().unwrap();
     let drink_monitor = DRINK_MONITOR_CHANNEL.subscriber().unwrap();
     scheduler.spawn("led", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let control = LedController::<LED_COUNT, _, _>::new(leds, settings).await;
         LedManager::new(control, application, drink_monitor)
             .run()
@@ -282,7 +285,7 @@ fn spawn_tasks(
             gauge: LoadCell::new(),
             control: &WEIGHT_CONTROL,
         };
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let scale = WeightScale::new(gauge, settings).await.unwrap();
         WeighingManager::new(requests, readings, scale).run().await;
     });
@@ -305,6 +308,14 @@ fn spawn_tasks(
     scheduler.spawn("storage", async move {
         STORAGE.lock().await.initialise(flash, SETTINGS_RANGE).await;
         initialise_settings(&STORAGE).await;
+        let former_log = StoredLogConfig {
+            storage_range: FORMER_LOG_RANGE,
+            allow_overwrite_old: true,
+        };
+        let finished = finish_interrupted_clear(&STORAGE, &former_log, &log_config()).await;
+        finished.expect("an interrupted clear can be finished");
+        let moved = move_former_log(&STORAGE, &former_log, &log_config()).await;
+        moved.expect("the former log can be moved");
         loop {
             Timer::after(Duration::from_millis(200)).await;
             process_save_queue(&STORAGE).await;
@@ -315,7 +326,7 @@ fn spawn_tasks(
     let application = APP_CHANNEL.subscriber().unwrap();
     let requests = UI_ACTION_CHANNEL.publisher().unwrap();
     scheduler.spawn("display", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let display = Recorder::graphics_mode(Panel, &DISPLAY_MIRROR);
         let mut manager =
             DisplayManager::new(display, application, requests, &settings, &BUILD_INFO).await;
@@ -342,7 +353,7 @@ fn spawn_tasks(
         DrinkMonitoring::new(DRINK_MONITOR_CHANNEL.publisher().unwrap(), scale(), log);
     let application = APP_CHANNEL.subscriber().unwrap();
     scheduler.spawn("drink-monitor", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         monitor.run(application, settings).await;
     });
 }

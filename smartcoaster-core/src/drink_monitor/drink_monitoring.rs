@@ -15,8 +15,8 @@
 use crate::application::application_state::ApplicationState;
 use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
 use crate::drink_monitor::calculations::{
-    day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
-    total_for_today,
+    day_average_rate, drink_volume, hours_left, is_from_wrong_date, last_hour_start, required_rate,
+    start_of_day, total_for_today, total_with_record,
 };
 use crate::drink_monitor::log_data::DrinkMonitorLogData;
 use crate::drink_monitor::messaging::{
@@ -36,7 +36,7 @@ use crate::storage::settings::{
 };
 use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime};
-use embassy_futures::select::{Either4, select4};
+use embassy_futures::select::{Either3, Either4, select3, select4};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
 use embassy_time::{Duration, Ticker};
 use heapless::HistoryBuffer;
@@ -65,6 +65,23 @@ pub struct DrinkMonitoring<WS> {
 }
 
 struct ScaleFailed;
+
+/// What came in while the drink monitor waited for the log
+#[derive(Default)]
+struct MissedMessages {
+    clear_log: bool,
+    changed_settings: bool,
+}
+
+async fn stored_empty_limit(settings: &impl SettingsAccessor) -> u32 {
+    let limit = settings
+        .get_setting(SettingsAccessorId::EmptyCoasterLimitGrams)
+        .await;
+    match limit {
+        Some(SettingValue::UInt(grams)) => grams,
+        _ => DEFAULT_EMPTY_COASTER_LIMIT,
+    }
+}
 
 impl<WS> DrinkMonitoring<WS>
 where
@@ -216,8 +233,8 @@ where
     async fn update_hourly_consumption_rate(&mut self) {
         trace!("Updating hourly consumption rate");
 
-        let current_date_time = self.rtc_accessor.get_date_time();
-        let time_stamp_one_hour_ago = last_hour_start(current_date_time);
+        let now = self.rtc_accessor.get_date_time();
+        let time_stamp_one_hour_ago = last_hour_start(now);
 
         debug!(
             "Retrieving logs for hourly consumption rate calculation since {}",
@@ -252,6 +269,8 @@ where
                         F32Ext::round(last_hour_consumption)
                     );
                     break 'process_log_data;
+                }
+                HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
                 }
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
@@ -324,7 +343,7 @@ where
             self.daily_consumption_target_time,
             new_consumption,
         );
-        self.monitoring_log.log_data(snapshot).await;
+        self.monitoring_log.log_data(now, snapshot).await;
     }
 
     /// Sets internal monitoring mode state and retrieves associated target values.
@@ -384,8 +403,44 @@ where
         self.update(0.0).await;
     }
 
-    async fn initialise_total_consumption(&mut self) {
-        let day_start = start_of_day(self.rtc_accessor.get_date_time());
+    /// Reads the target mode and the values that belong to it.
+    async fn use_stored_mode(&mut self, settings: &impl SettingsAccessor) {
+        let mode_from_settings = settings
+            .get_setting(SettingsAccessorId::MonitoringTargetType)
+            .await;
+        if let Some(SettingValue::SmallUInt(mode_id)) = mode_from_settings {
+            let mode = mode_id.try_into().unwrap();
+            info!("Monitoring mode initialised to: {}", Debug2Format(&mode));
+            self.change_monitoring_mode(mode, settings).await;
+        } else {
+            let mode = MonitoringTargetPeriodOptions::Daily;
+            warn!(
+                "No saved monitoring mode found. Initialising to: {}",
+                Debug2Format(&mode)
+            );
+            self.change_monitoring_mode(mode, settings).await;
+        }
+    }
+
+    async fn clear_history(&mut self) {
+        self.monitoring_log.clear_log().await;
+        self.last_hour_consumption = 0.0;
+        self.total_consumption = 0.0;
+    }
+
+    /// Restores the day's total from the log.
+    ///
+    /// The storage task answers only when the records of older firmware have been moved, which can take 15 seconds. The
+    /// application manager has to wait when its channel is full, and the button and encoder with it, so this keeps reading
+    /// the messages. It gives those that must still be dealt with.
+    async fn initialise_total_consumption(
+        &mut self,
+        application: &mut ApplicationChannelSubscriber<'_>,
+        settings_monitor: &mut FlashSettingsMonitor,
+    ) -> MissedMessages {
+        let mut missed = MissedMessages::default();
+        let now = self.rtc_accessor.get_date_time();
+        let day_start = start_of_day(now);
 
         debug!("Retrieving logs for today's consumption");
         let mut total_consumption = 0.0;
@@ -397,9 +452,24 @@ where
 
         let mut log_subscriber = LOG_READ_CHANNEL.subscriber().unwrap();
         'process_log_data: loop {
-            trace!("Waiting for log data");
-            let retrieved_log_message = log_subscriber.next_message_pure().await;
-            trace!("Got log message");
+            let log_or_other_message = select3(
+                log_subscriber.next_message_pure(),
+                application.next_message_pure(),
+                settings_monitor.listen_for_changes_ignore_lag(),
+            )
+            .await;
+            let retrieved_log_message = match log_or_other_message {
+                Either3::First(message) => message,
+                Either3::Second(message) => {
+                    missed.clear_log |=
+                        message == ApplicationMessage::ClearHistoricalConsumptionLog;
+                    continue;
+                }
+                Either3::Third(SettingsMessage::Change(_)) => {
+                    missed.changed_settings = true;
+                    continue;
+                }
+            };
             match retrieved_log_message {
                 HistoricalLogMessage::Error() => {
                     self.total_consumption = total_consumption;
@@ -418,6 +488,8 @@ where
                     );
                     break 'process_log_data;
                 }
+                HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
+                }
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
@@ -425,7 +497,11 @@ where
                             error!("Failed to decode data from log");
                         })
                         .unwrap();
-                    total_consumption += log_entry.get_last_consumption();
+                    total_consumption = total_with_record(
+                        total_consumption,
+                        log_entry.get_last_consumption(),
+                        log_entry.total(),
+                    );
                     trace!(
                         "{} - consumption was {}",
                         Debug2Format(&entry.timestamp),
@@ -434,6 +510,7 @@ where
                 }
             }
         }
+        missed
     }
 
     /// Monitor the weight scale for large deltas. Compare the positives and negatives to estimate
@@ -450,34 +527,25 @@ where
         let mut last_reading = last_stable_weight;
         // What the scale shows with nothing on it. Tare makes that 0, but it can drift
         let mut empty_weight = 0.0;
-        let stored_limit = settings
-            .get_setting(SettingsAccessorId::EmptyCoasterLimitGrams)
-            .await;
-        let mut empty_limit = match stored_limit {
-            Some(SettingValue::UInt(grams)) => grams,
-            _ => DEFAULT_EMPTY_COASTER_LIMIT,
-        };
+        let mut empty_limit = stored_empty_limit(&settings).await;
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
         let mut settings_monitor = FlashSettingsMonitor::new();
 
-        // initialise from stored settings
-        let mode_from_settings = settings
-            .get_setting(SettingsAccessorId::MonitoringTargetType)
-            .await;
-        if let Some(SettingValue::SmallUInt(mode_id)) = mode_from_settings {
-            let mode = mode_id.try_into().unwrap();
-            info!("Monitoring mode initialised to: {}", Debug2Format(&mode));
-            self.change_monitoring_mode(mode, &settings).await;
-        } else {
-            let mode = MonitoringTargetPeriodOptions::Daily;
-            warn!(
-                "No saved monitoring mode found. Initialising to: {}",
-                Debug2Format(&mode)
-            );
-            self.change_monitoring_mode(mode, &settings).await;
-        }
+        self.use_stored_mode(&settings).await;
 
-        self.initialise_total_consumption().await;
+        let missed = self
+            .initialise_total_consumption(
+                &mut application_channel_subscriber,
+                &mut settings_monitor,
+            )
+            .await;
+        if missed.clear_log {
+            self.clear_history().await;
+        }
+        if missed.changed_settings {
+            empty_limit = stored_empty_limit(&settings).await;
+            self.use_stored_mode(&settings).await;
+        }
         self.send_monitoring_update(DrinkMonitoringUpdate::TotalConsumed(self.total_consumption))
             .await;
         self.update_hourly_consumption_rate().await;
@@ -579,9 +647,7 @@ where
                             self.update(0.0).await;
                         }
                         if app_message == ApplicationMessage::ClearHistoricalConsumptionLog {
-                            self.monitoring_log.clear_log().await;
-                            self.last_hour_consumption = 0.0;
-                            self.total_consumption = 0.0;
+                            self.clear_history().await;
                             self.send_monitoring_update(
                                 DrinkMonitoringUpdate::LastHourConsumptionRate(
                                     self.last_hour_consumption,

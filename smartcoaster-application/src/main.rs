@@ -106,7 +106,9 @@ use smartcoaster_core::drink_monitor::messaging::{
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::process_log_queues;
+use smartcoaster_core::storage::historical::manager::{
+    finish_interrupted_clear, move_former_log, process_log_queues,
+};
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -136,12 +138,16 @@ const _NVM_PAGE_SIZE: usize = 256;
 
 // Application NVM for settings and activity log is at the end of flash
 const SETTINGS_SIZE: usize = 0x2000;
-const ACTIVITY_LOG_SIZE: usize = 0x8000;
-const NVM_PARTITION_SIZE: usize = SETTINGS_SIZE + ACTIVITY_LOG_SIZE;
+const ACTIVITY_LOG_SIZE: usize = 0x20_0000;
+/// The activity log of firmware up to v2026.1.0. The settings after it cannot move, because older firmware uses them too
+const FORMER_LOG_SIZE: usize = 0x8000;
+const NVM_PARTITION_SIZE: usize = ACTIVITY_LOG_SIZE + FORMER_LOG_SIZE + SETTINGS_SIZE;
 const NVM_PARTITION_RANGE: Range<u32> = (FLASH_SIZE - NVM_PARTITION_SIZE) as u32..FLASH_SIZE as u32;
 const ACTIVITY_LOG_NVM_FLASH_OFFSET_RANGE: Range<u32> = 0..ACTIVITY_LOG_SIZE as u32;
+const FORMER_LOG_NVM_FLASH_OFFSET_RANGE: Range<u32> =
+    ACTIVITY_LOG_SIZE as u32..(ACTIVITY_LOG_SIZE + FORMER_LOG_SIZE) as u32;
 const SETTINGS_NVM_FLASH_OFFSET_RANGE: Range<u32> =
-    ACTIVITY_LOG_SIZE as u32..NVM_PARTITION_SIZE as u32;
+    FORMER_LOG_NVM_FLASH_OFFSET_RANGE.end..NVM_PARTITION_SIZE as u32;
 
 #[cfg(feature = "pcb_rev1")]
 const LED_COUNT: usize = 12;
@@ -439,6 +445,15 @@ async fn storage_task(storage_resources: StorageResources) {
     .await;
 
     initialise_settings(&NV_STORAGE).await;
+    let former_log = Logs::FormerConsumptionLog.get_config();
+    let log = Logs::ConsumptionLog.get_config();
+    if let Err(e) = finish_interrupted_clear(&NV_STORAGE, &former_log, &log).await {
+        error!("Unable to finish clearing the log: {}", e);
+    }
+    if let Err(e) = move_former_log(&NV_STORAGE, &former_log, &log).await {
+        // It is still there, and the next start tries again
+        error!("Unable to move the former log: {}", e);
+    }
 
     loop {
         hooks::task::storage(Timer::after(Duration::from_millis(200))).await;
@@ -500,7 +515,7 @@ async fn display_task(
         Config::default(),
     );
 
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
     let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
@@ -533,7 +548,7 @@ async fn led_task(
         led_pio_resources.data_pin,
         &program,
     );
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let led_control = LedController::new(hooks::leds(Ws2812Output(pio_ws2812)), settings).await;
 
     let mut led_manager = LedManager::new(
@@ -553,7 +568,7 @@ async fn weighing_task(
     let clk_pin_out = Output::new(strain_gauge_resources.clk_pin, Level::Low);
     let data_pin = Input::new(strain_gauge_resources.data_pin, Pull::Up);
     let strain_gauge = Hx711Async::new(clk_pin_out, data_pin, Hx711Gain::Gain128);
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let weight_scale = WeightScale::new(hooks::gauge(strain_gauge), settings)
         .await
         .unwrap();
@@ -588,7 +603,7 @@ async fn drink_monitor_task(
     application_channel_subscriber: ApplicationChannelSubscriber<'static>,
     weight_interface: WeighingSystemOverChannel,
 ) {
-    let settings = FlashSettingsAccessor::new(&NV_STORAGE);
+    let settings = FlashSettingsAccessor;
     let monitoring_log = HistoricalLogAccessor::new(Logs::ConsumptionLog.get_config());
     let mut drink_monitor =
         DrinkMonitoring::new(drink_monitor_publisher, weight_interface, monitoring_log);

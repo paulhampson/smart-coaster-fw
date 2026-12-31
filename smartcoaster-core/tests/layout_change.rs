@@ -79,7 +79,7 @@ fn every_step_counts_while_the_storage_is_busy() {
         storage.initialise(flash.clone(), SETTINGS_RANGE).await;
         drop(storage);
         initialise_settings(&STORAGE).await;
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let mut manager = display_manager(&panel, &settings).await;
 
         let script = async {
@@ -97,7 +97,7 @@ fn every_step_counts_while_the_storage_is_busy() {
                 process_save_queue(&STORAGE).await;
             }
 
-            // The storage task does nothing from here, as when it reads the log. The settings queue has room for four
+            // The storage task does nothing from here, as when it reads the log
             turn(8).await;
             assert!(panel.frame() == layouts[3], "not on the fourth layout");
             process_save_queue(&STORAGE).await;
@@ -106,7 +106,7 @@ fn every_step_counts_while_the_storage_is_busy() {
             let fourth = Some(SettingValue::SmallUInt(3));
             assert_eq!(stored_layout(&flash).await, fourth);
 
-            // The choice is also kept if the user goes to another screen before there is room
+            // The choice is also kept if the user goes to another screen before the storage task runs
             turn(8).await;
             show(ApplicationState::Settings).await;
             process_save_queue(&STORAGE).await;

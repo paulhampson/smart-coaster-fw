@@ -29,6 +29,7 @@ use smartcoaster_core::drink_monitor::messaging::{
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
 use smartcoaster_core::storage::historical::manager::process_log_queues;
+use smartcoaster_core::storage::settings::SettingsAccessor;
 use smartcoaster_core::storage::storage_manager::StoredLogConfig;
 use smartcoaster_core::weight::WeighingSystem;
 use std::cell::{Cell, RefCell};
@@ -139,16 +140,28 @@ pub async fn run_monitor_with_reader(
     pause_ms: u64,
     script: impl Future<Output = ()>,
 ) {
-    let log = HistoricalLogAccessor::new(log_config());
-    let mut monitor = DrinkMonitoring::new(UPDATES.publisher().unwrap(), scale, log);
-    let run = monitor.run(APPLICATION.subscriber().unwrap(), settings);
-    let mut subscriber = UPDATES.subscriber().unwrap();
     let storage_task = async {
         loop {
             wait_ms(200).await;
             process_log_queues(&STORAGE).await;
         }
     };
+    run_monitor_with_storage(scale, settings, sent, pause_ms, storage_task, script).await;
+}
+
+/// Like `run_monitor_with_reader`, with any settings and a storage task of the test's own.
+pub async fn run_monitor_with_storage(
+    scale: &Scale,
+    settings: impl SettingsAccessor,
+    sent: &Sent,
+    pause_ms: u64,
+    storage_task: impl Future<Output = ()>,
+    script: impl Future<Output = ()>,
+) {
+    let log = HistoricalLogAccessor::new(log_config());
+    let mut monitor = DrinkMonitoring::new(UPDATES.publisher().unwrap(), scale, log);
+    let run = monitor.run(APPLICATION.subscriber().unwrap(), settings);
+    let mut subscriber = UPDATES.subscriber().unwrap();
     let receiver = async {
         loop {
             let update = subscriber.next_message_pure().await;

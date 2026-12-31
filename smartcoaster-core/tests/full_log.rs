@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! CT-STO, in part: a log of the size on the coaster, when it is full. MON-08, NVM-04.
+//! CT-STO, in part: the drink monitor with a log that is full, and too small for a whole day. MON-08, NVM-04.
 //!
 //! Each test begins with `clean_start`, because the log and the time are shared through `static`s.
 
@@ -45,16 +45,15 @@ fn time(n: u32) -> NaiveDateTime {
 /// Writes one entry a minute, each for a drink of 1 ml
 async fn write(log: &mut HistoricalLogAccessor, minutes: core::ops::Range<u32>) {
     for n in minutes {
-        RTC_TIME_UPDATE.sender().send(time(n));
         let entry = DrinkMonitorLogData::new(
             125.0,
             2000,
             MonitoringTargetPeriodOptions::Daily,
-            n as f32,
+            (n + 1) as f32,
             NaiveTime::MIN,
             1.0,
         );
-        log.log_data(entry).await;
+        log.log_data(time(n), entry).await;
         process_log_queues(&STORAGE).await;
     }
 }
@@ -73,33 +72,6 @@ async fn kept(flash: &RamFlash) -> Vec<u32> {
         (entry.timestamp - time(0)).num_minutes() as u32
     });
     minutes.collect()
-}
-
-#[test]
-#[req("NVM-04")]
-fn full_log_keeps_the_newest_10_hours() {
-    // Figures from section 6.3 of the architecture document
-    const MOST: u32 = 680;
-    const FEWEST: u32 = 596;
-    run_slowly(async {
-        let flash = RamFlash::new();
-        clean_start(&flash, time(0)).await;
-        let mut log = HistoricalLogAccessor::new(log_config());
-
-        write(&mut log, 0..MOST).await;
-        assert_eq!(kept(&flash).await, (0..MOST).collect::<Vec<_>>());
-        for end in [MOST + 1, MOST + 2, 1400] {
-            let written = kept(&flash).await.last().unwrap() + 1;
-            write(&mut log, written..end).await;
-            let kept = kept(&flash).await;
-            let count = kept.len() as u32;
-            assert!((FEWEST..=MOST).contains(&count), "{count} kept");
-            assert_eq!(kept, (end - count..end).collect::<Vec<_>>());
-            if end == MOST + 1 {
-                assert_eq!(count, FEWEST);
-            }
-        }
-    });
 }
 
 #[test]
@@ -126,5 +98,29 @@ fn last_hour_is_read_from_a_full_log() {
             assert_last(&sent.take(), Update::LastHourConsumptionRate(50.0));
         };
         run_monitor(&scale, &MemorySettings::default(), &sent, script).await;
+    });
+}
+
+#[test]
+#[req("MON-08", "NVM-04")]
+fn the_whole_days_total_is_restored_from_a_full_log() {
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, time(0)).await;
+        let mut log = HistoricalLogAccessor::new(log_config());
+        write(&mut log, 0..1000).await;
+        assert!(kept(&flash).await.len() < 1000, "nothing was overwritten");
+
+        // The second restart comes after the records that the first one wrote
+        for restart in 1..=2 {
+            clean_start(&flash, time(1000 + restart)).await;
+            let scale = Scale(Cell::new(Ok(0.0)));
+            let sent = Sent::default();
+            let script = async {
+                wait_ms(5000).await;
+                assert_last(&sent.take(), Update::TotalConsumed(1000.0));
+            };
+            run_monitor(&scale, &MemorySettings::default(), &sent, script).await;
+        }
     });
 }

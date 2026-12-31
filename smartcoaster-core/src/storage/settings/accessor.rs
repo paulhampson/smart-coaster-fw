@@ -16,32 +16,20 @@ use crate::logging::{error, trace};
 use crate::storage::settings::messaging::{SettingData, SettingsMessage};
 use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
 use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::storage::storage_manager::{StorageManager, wait_for_storage_initialisation};
+use crate::storage::storage_manager::{
+    INITIALISATION_CHECK_INTERVAL, StorageManager, is_ready, wait_for_storage_initialisation,
+};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use embassy_time::{Duration, Timer};
+use embassy_time::Timer;
 
-pub struct FlashSettingsAccessor<S: 'static> {
-    nv_storage: &'static Mutex<CriticalSectionRawMutex, S>,
-}
+pub struct FlashSettingsAccessor;
 
-impl<S> FlashSettingsAccessor<S>
-where
-    S: StorageManager + Send,
-{
-    pub fn new(nv_storage: &'static Mutex<CriticalSectionRawMutex, S>) -> Self {
-        Self { nv_storage }
-    }
-}
-
-impl<S> SettingsAccessor for FlashSettingsAccessor<S>
-where
-    S: StorageManager + Send,
-{
+impl SettingsAccessor for FlashSettingsAccessor {
     type Error = SettingError;
 
     async fn get_setting(&self, setting: SettingsAccessorId) -> Option<SettingValue> {
-        wait_for_settings_initialisation(self.nv_storage).await;
+        wait_for_settings_initialisation().await;
         let settings = SETTINGS_STORE.lock().await;
         match setting {
             SettingsAccessorId::SystemLedBrightness => settings.get_setting(
@@ -125,7 +113,7 @@ where
         };
 
         let mut settings = SETTINGS_STORE.lock().await;
-        settings.queue_settings_save(setting_obj)?;
+        settings.queue_settings_save(setting_obj);
 
         let setting_data = SettingData {
             setting_id: setting,
@@ -143,20 +131,17 @@ pub async fn initialise_settings(nv_storage: &Mutex<CriticalSectionRawMutex, imp
     settings.initialise(nv_storage).await;
 }
 
-pub async fn wait_for_settings_initialisation(
-    nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
-) {
-    wait_for_storage_initialisation(nv_storage).await;
-    loop {
-        {
-            let settings = SETTINGS_STORE.lock().await;
-            if settings.is_initialized() {
-                trace!("Settings available");
-                return;
-            }
-        }
-        Timer::after(Duration::from_millis(200)).await;
+/// Does not need the storage itself, which can be in use for seconds while a log is read.
+async fn wait_for_settings_initialisation() {
+    while !is_ready(&SETTINGS_STORE, |settings| settings.is_initialized()).await {
+        Timer::after(INITIALISATION_CHECK_INTERVAL).await;
     }
+    trace!("Settings available");
+}
+
+/// Whether a changed setting is not in flash yet. It can be read already.
+pub async fn is_save_waiting() -> bool {
+    SETTINGS_STORE.lock().await.is_save_waiting()
 }
 
 pub async fn process_save_queue(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {

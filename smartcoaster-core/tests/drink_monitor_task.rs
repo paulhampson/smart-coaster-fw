@@ -19,12 +19,14 @@
 
 mod common;
 
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use common::drink_monitor::{
-    APPLICATION, NOTICED_MS, Scale, Sent, assert_last, clean_start, log_config, run_monitor,
-    run_monitor_with_reader, substates,
+    APPLICATION, NOTICED_MS, STORAGE, Scale, Sent, assert_last, clean_start, log_config,
+    run_monitor, run_monitor_with_reader, run_monitor_with_storage, substates,
 };
-use common::{MemorySettings, RamFlash, run_slowly, storage_after_restart, wait_ms};
+use common::{
+    MemorySettings, RamFlash, SECTOR_SIZE, run_slowly, storage_after_restart, wait_ms, with_pauses,
+};
 use smartcoaster_core::application::messaging::{ApplicationData, ApplicationMessage};
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::drink_monitor::messaging::{
@@ -34,6 +36,7 @@ use smartcoaster_core::hmi::messaging::HmiMessage;
 use smartcoaster_core::hmi::rotary_encoder::Direction;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
+use smartcoaster_core::storage::historical::manager::{LOG_STORE, process_log_queues};
 use smartcoaster_core::storage::historical::{
     DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
 };
@@ -671,5 +674,166 @@ fn each_scale_error_is_sent_once() {
             assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
             put(&scale, 500.0).await;
         }
+    });
+}
+
+#[test]
+#[req("MON-05", "MON-08")]
+fn a_drink_logged_as_midnight_passes_stays_in_the_old_day() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, time(30, 23, 59, 50)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            // The storage task keeps the log to itself like this while it uses the flash
+            let log = LOG_STORE.lock().await;
+            put(&scale, 350.0).await;
+            RTC_TIME_UPDATE.sender().send(time(31, 0, 0, 0));
+            drop(log);
+            wait_ms(NOTICED_MS).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(150.0));
+        assert_eq!(drinks_in_flash(&flash).await, [150.0]);
+
+        clean_start(&flash, time(31, 0, 0, 30)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            assert_last(&sent.take(), Update::TotalConsumed(0.0));
+        })
+        .await;
+    });
+}
+
+/// Drinks of 150 ml, and restarts after the clock was set by hand from `before` to `after`.
+async fn restart_after_clock_change(before: NaiveDateTime, after: NaiveDateTime) -> Vec<Update> {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let flash = RamFlash::new();
+    clean_start(&flash, before).await;
+    run_monitor(&scale, &settings(), &sent, async {
+        wait_ms(START_MS).await;
+        put(&scale, 0.0).await;
+        put(&scale, 350.0).await;
+        RTC_TIME_UPDATE.sender().send(after);
+        wait_ms(MINUTE_MS).await;
+    })
+    .await;
+    assert_last(&sent.take(), Update::TotalConsumed(150.0));
+
+    clean_start(&flash, after + TimeDelta::minutes(5)).await;
+    let script = wait_ms(START_MS);
+    run_monitor(&scale, &settings(), &sent, script).await;
+    sent.take()
+}
+
+/// The drink is an hour ahead of the clock after a change back, as in autumn.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_count_after_a_change_for_daylight_saving_time_and_a_restart() {
+    run_slowly(async {
+        let back = restart_after_clock_change(time(30, 14, 0, 0), time(30, 13, 5, 0)).await;
+        assert_last(&back, Update::TotalConsumed(150.0));
+        assert_last(&back, Update::LastHourConsumptionRate(150.0));
+
+        let forward = restart_after_clock_change(time(30, 13, 0, 0), time(30, 14, 5, 0)).await;
+        assert_last(&forward, Update::TotalConsumed(150.0));
+    });
+}
+
+/// The records stay in the log for weeks, so they must not count in all that time.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_logged_while_the_clock_was_ahead_do_not_count_after_a_restart() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        let ahead = NaiveDate::from_ymd_opt(2027, 5, 1).unwrap();
+        clean_start(&flash, ahead.and_hms_opt(10, 0, 0).unwrap()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            RTC_TIME_UPDATE.sender().send(morning());
+            wait_ms(MINUTE_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 320.0).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(30.0));
+
+        clean_start(&flash, time(30, 10, 5, 0)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::TotalConsumed(30.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(30.0));
+        })
+        .await;
+    });
+}
+
+/// A computer that sends the time will correct the clock by a few seconds, in either direction.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_count_after_the_clock_is_corrected_by_a_few_seconds_and_a_restart() {
+    run_slowly(async {
+        let before = time(30, 14, 0, 0);
+        for seconds in [-30, -5, -1, 1, 5, 30] {
+            let after = before + TimeDelta::seconds(20 + seconds);
+            let updates = restart_after_clock_change(before, after).await;
+            assert_last(&updates, Update::TotalConsumed(150.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(150.0));
+        }
+    });
+}
+
+/// The last hour is read from the log each minute, and the record of the drink has to wait until the log is cleared.
+#[test]
+#[req("MON-07", "SET-10")]
+fn a_drink_while_the_log_is_cleared_stays_in_the_last_hour() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let pause_ms = Cell::new(1);
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, morning()).await;
+        let sectors = log_config().storage_range.len() / SECTOR_SIZE;
+        for _ in 0..sectors * 100 {
+            let mut storage = STORAGE.lock().await;
+            let written = storage.write_log_data(&log_config(), &[0; 40]).await;
+            written.unwrap();
+        }
+        let storage_task = async {
+            loop {
+                wait_ms(200).await;
+                process_log_queues(&STORAGE).await;
+            }
+        };
+        let script = async {
+            wait_ms(START_MS).await;
+            let erased = flash.erases();
+            let clear = ApplicationMessage::ClearHistoricalConsumptionLog;
+            APPLICATION.publisher().unwrap().publish(clear).await;
+            while flash.erases() == erased {
+                wait_ms(1).await;
+            }
+            pause_ms.set(15_000);
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::LastHourConsumptionRate(150.0));
+
+            // The next one comes from the update of each minute
+            let is_last_hour =
+                |update: &Update| matches!(update, Update::LastHourConsumptionRate(_));
+            while !sent.0.borrow().iter().any(is_last_hour) {
+                wait_ms(10).await;
+            }
+            assert!(flash.erases() < erased + sectors, "the clear was over");
+            assert_last(&sent.take(), Update::LastHourConsumptionRate(150.0));
+        };
+        let storage_task = with_pauses(&pause_ms, storage_task);
+        run_monitor_with_storage(&scale, &settings(), &sent, 0, storage_task, script).await;
     });
 }

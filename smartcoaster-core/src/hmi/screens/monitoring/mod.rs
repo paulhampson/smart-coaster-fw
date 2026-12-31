@@ -139,8 +139,7 @@ where
         }
     }
 
-    /// Saves the layout if it has changed. The settings store refuses it while its queue is full, so call this often: it
-    /// tries again until the layout is accepted.
+    /// Saves the layout if it has changed. Call this often: if the settings do not accept it, it tries again until they do.
     pub async fn save_layout(&mut self) {
         if !self.is_layout_unsaved {
             return;

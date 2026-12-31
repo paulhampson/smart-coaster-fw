@@ -25,8 +25,10 @@ pub mod leds;
 pub mod png;
 pub mod screens;
 
+use core::cell::Cell;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
+use embassy_futures::poll_once;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, MockDriver, Timer};
 use embedded_storage_async::nor_flash::{
@@ -99,11 +101,26 @@ pub async fn wait_ms(time: u64) {
     Timer::after(Duration::from_millis(time)).await;
 }
 
-/// Where the coaster keeps its log and settings, inside the storage partition.
+/// Runs a future with a pause after each step, as if its work took longer. The pause can change on the way.
+pub async fn with_pauses<F: Future>(pause_ms: &Cell<u64>, future: F) -> F::Output {
+    let mut future = pin!(future);
+    loop {
+        if let Poll::Ready(output) = poll_once(future.as_mut()) {
+            return output;
+        }
+        wait_ms(pause_ms.get()).await;
+    }
+}
+
+/// A small log, and the settings after it. Firmware up to v2026.1.0 had them like this on the coaster. The log is now
+/// larger, but is used in the same way. Tests that need its size use `FULL_LOG_RANGE`.
 pub const LOG_RANGE: Range<u32> = 0..0x8000;
 pub const SETTINGS_RANGE: Range<u32> = 0x8000..0xA000;
 
-const SECTOR_SIZE: usize = 4096;
+/// A log of the size that is on the coaster.
+pub const FULL_LOG_RANGE: Range<u32> = 0..0x20_0000;
+
+pub const SECTOR_SIZE: usize = 4096;
 const ERASED: u8 = 0xFF;
 
 /// Flash kept in memory, with the RP2040's sector size. A clone is another handle to the same flash.
@@ -111,9 +128,11 @@ const ERASED: u8 = 0xFF;
 pub struct RamFlash {
     memory: Arc<Mutex<Vec<u8>>>,
     writes_fail: Arc<AtomicBool>,
+    erases_fail: Arc<AtomicBool>,
     /// How much more can be written before the power is lost
     steps_left: Arc<AtomicUsize>,
     erases: Arc<AtomicUsize>,
+    reads: Arc<AtomicUsize>,
 }
 
 /// Steps in erasing a sector. If the power is lost after the first one, half of the sector is erased.
@@ -140,11 +159,17 @@ impl NorFlashError for RamFlashError {
 
 impl RamFlash {
     pub fn new() -> Self {
+        Self::with_size(SETTINGS_RANGE.end)
+    }
+
+    pub fn with_size(bytes: u32) -> Self {
         Self {
-            memory: Arc::new(Mutex::new(vec![ERASED; SETTINGS_RANGE.end as usize])),
+            memory: Arc::new(Mutex::new(vec![ERASED; bytes as usize])),
             writes_fail: Arc::default(),
+            erases_fail: Arc::default(),
             steps_left: Arc::new(AtomicUsize::new(usize::MAX)),
             erases: Arc::default(),
+            reads: Arc::default(),
         }
     }
 
@@ -153,9 +178,14 @@ impl RamFlash {
         self.erases.load(Ordering::Relaxed)
     }
 
+    /// How many times something has been read since this was last called.
+    pub fn take_reads(&self) -> usize {
+        self.reads.swap(0, Ordering::Relaxed)
+    }
+
     /// Another flash with the same contents, and with power.
     pub fn copy(&self) -> Self {
-        let copy = Self::new();
+        let copy = Self::with_size(self.capacity() as u32);
         copy.memory
             .lock()
             .unwrap()
@@ -196,6 +226,11 @@ impl RamFlash {
         self.writes_fail.store(fail, Ordering::Relaxed);
     }
 
+    /// Like `set_writes_fail`, for erases only.
+    pub fn set_erases_fail(&self, fail: bool) {
+        self.erases_fail.store(fail, Ordering::Relaxed);
+    }
+
     fn check_writable(&self) -> Result<(), RamFlashError> {
         self.check_power()?;
         if self.writes_fail.load(Ordering::Relaxed) {
@@ -214,6 +249,7 @@ impl ReadNorFlash for RamFlash {
 
     async fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), RamFlashError> {
         self.check_power()?;
+        self.reads.fetch_add(1, Ordering::Relaxed);
         let flash = self.memory.lock().unwrap();
         let start = offset as usize;
         let source = flash
@@ -234,6 +270,9 @@ impl NorFlash for RamFlash {
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), RamFlashError> {
         self.check_writable()?;
+        if self.erases_fail.load(Ordering::Relaxed) {
+            return Err(RamFlashError::Failed);
+        }
         let (from, to) = (from as usize, to as usize);
         if from % SECTOR_SIZE != 0 || to % SECTOR_SIZE != 0 {
             return Err(RamFlashError::NotAligned);

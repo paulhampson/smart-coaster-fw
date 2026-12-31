@@ -354,9 +354,12 @@ fn log_commands_read_fill_and_clear_the_history() {
         ["2026-03-14T07:58", "2026-03-14T07:59", "2026-03-14T08:00"]
     );
     // A full log drops the oldest records
-    coaster.send("log fill 1000");
+    coaster.send("log fill 43600");
     let count = number(&coaster.get("log count"));
-    assert!((596.0..=680.0).contains(&count), "the log holds {count}");
+    assert!(
+        (43_436.0..=43_520.0).contains(&count),
+        "the log holds {count}"
+    );
     refused(&mut coaster, "log dump all", "bad-argument");
 }
 
