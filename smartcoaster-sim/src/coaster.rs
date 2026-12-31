@@ -41,7 +41,9 @@ use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::{move_former_log, process_log_queues};
+use smartcoaster_core::storage::historical::manager::{
+    finish_interrupted_clear, move_former_log, process_log_queues,
+};
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -310,6 +312,8 @@ fn spawn_tasks(
             storage_range: FORMER_LOG_RANGE,
             allow_overwrite_old: true,
         };
+        let finished = finish_interrupted_clear(&STORAGE, &former_log, &log_config()).await;
+        finished.expect("an interrupted clear can be finished");
         let moved = move_former_log(&STORAGE, &former_log, &log_config()).await;
         moved.expect("the former log can be moved");
         loop {

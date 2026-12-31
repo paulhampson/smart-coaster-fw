@@ -106,7 +106,9 @@ use smartcoaster_core::drink_monitor::messaging::{
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::{move_former_log, process_log_queues};
+use smartcoaster_core::storage::historical::manager::{
+    finish_interrupted_clear, move_former_log, process_log_queues,
+};
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -445,6 +447,9 @@ async fn storage_task(storage_resources: StorageResources) {
     initialise_settings(&NV_STORAGE).await;
     let former_log = Logs::FormerConsumptionLog.get_config();
     let log = Logs::ConsumptionLog.get_config();
+    if let Err(e) = finish_interrupted_clear(&NV_STORAGE, &former_log, &log).await {
+        error!("Unable to finish clearing the log: {}", e);
+    }
     if let Err(e) = move_former_log(&NV_STORAGE, &former_log, &log).await {
         // It is still there, and the next start tries again
         error!("Unable to move the former log: {}", e);

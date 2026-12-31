@@ -490,6 +490,9 @@ own default.
 
 Keys and type tags are part of the stored format. Add new ones at the end and never renumber them.
 
+Key 12 is in the same place, but is not a setting. It is 1 while the consumption log is being cleared, and 0 or missing
+otherwise (section 6.3). Do not use this number for a setting.
+
 ### 6.3 Consumption log
 
 The log is a `sequential_storage::queue`. When it is full, the oldest entries are erased. Each entry has 40 bytes of
@@ -518,8 +521,12 @@ KB sector, from the newest sector back, until one is before that time. It reads 
 tasks run after each 4 KB. The time of every entry is checked, because the clock can have been changed. The drink
 monitor leaves out entries that are more than a day ahead of the clock, which come from a wrong date. Smaller
 differences come from daylight saving time or another time zone. Clearing erases one sector at a time and leaves out
-empty ones, because interrupts are off during an erase. A request to read the log during clearing is answered as if it
-were empty.
+empty ones, because interrupts are off during an erase. A request to read the log during clearing gets only the entries
+that have been logged since and wait to be written.
+
+Clearing a full log takes about 25 seconds. A mark, key 12 in the settings area, is stored before the first sector is
+erased and removed after the last. If the power is lost in between, the storage task finishes the clear at the next start,
+before old entries are moved. Reads are answered in the same way in that time, unless there are old entries to move.
 
 Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
 copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
@@ -876,7 +883,7 @@ sequenceDiagram
     AM->>DM: APP_CHANNEL ClearHistoricalConsumptionLog
     DM->>ST: Queue log clear
     DM->>DM: Set totals to 0 and publish them
-    ST->>ST: Erase the log area
+    ST->>ST: Store the mark, erase the log area, remove the mark
 ```
 
 ### 7.8 LED patterns

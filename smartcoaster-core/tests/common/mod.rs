@@ -128,6 +128,7 @@ const ERASED: u8 = 0xFF;
 pub struct RamFlash {
     memory: Arc<Mutex<Vec<u8>>>,
     writes_fail: Arc<AtomicBool>,
+    erases_fail: Arc<AtomicBool>,
     /// How much more can be written before the power is lost
     steps_left: Arc<AtomicUsize>,
     erases: Arc<AtomicUsize>,
@@ -165,6 +166,7 @@ impl RamFlash {
         Self {
             memory: Arc::new(Mutex::new(vec![ERASED; bytes as usize])),
             writes_fail: Arc::default(),
+            erases_fail: Arc::default(),
             steps_left: Arc::new(AtomicUsize::new(usize::MAX)),
             erases: Arc::default(),
             reads: Arc::default(),
@@ -224,6 +226,11 @@ impl RamFlash {
         self.writes_fail.store(fail, Ordering::Relaxed);
     }
 
+    /// Like `set_writes_fail`, for erases only.
+    pub fn set_erases_fail(&self, fail: bool) {
+        self.erases_fail.store(fail, Ordering::Relaxed);
+    }
+
     fn check_writable(&self) -> Result<(), RamFlashError> {
         self.check_power()?;
         if self.writes_fail.load(Ordering::Relaxed) {
@@ -263,6 +270,9 @@ impl NorFlash for RamFlash {
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), RamFlashError> {
         self.check_writable()?;
+        if self.erases_fail.load(Ordering::Relaxed) {
+            return Err(RamFlashError::Failed);
+        }
         let (from, to) = (from as usize, to as usize);
         if from % SECTOR_SIZE != 0 || to % SECTOR_SIZE != 0 {
             return Err(RamFlashError::NotAligned);

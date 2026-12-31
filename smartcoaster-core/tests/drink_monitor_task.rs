@@ -21,10 +21,12 @@ mod common;
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use common::drink_monitor::{
-    APPLICATION, NOTICED_MS, Scale, Sent, assert_last, clean_start, log_config, run_monitor,
-    run_monitor_with_reader, substates,
+    APPLICATION, NOTICED_MS, STORAGE, Scale, Sent, assert_last, clean_start, log_config,
+    run_monitor, run_monitor_with_reader, run_monitor_with_storage, substates,
 };
-use common::{MemorySettings, RamFlash, run_slowly, storage_after_restart, wait_ms};
+use common::{
+    MemorySettings, RamFlash, SECTOR_SIZE, run_slowly, storage_after_restart, wait_ms, with_pauses,
+};
 use smartcoaster_core::application::messaging::{ApplicationData, ApplicationMessage};
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::drink_monitor::messaging::{
@@ -34,7 +36,7 @@ use smartcoaster_core::hmi::messaging::HmiMessage;
 use smartcoaster_core::hmi::rotary_encoder::Direction;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
-use smartcoaster_core::storage::historical::manager::LOG_STORE;
+use smartcoaster_core::storage::historical::manager::{LOG_STORE, process_log_queues};
 use smartcoaster_core::storage::historical::{
     DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
 };
@@ -784,5 +786,54 @@ fn drinks_count_after_the_clock_is_corrected_by_a_few_seconds_and_a_restart() {
             assert_last(&updates, Update::TotalConsumed(150.0));
             assert_last(&updates, Update::LastHourConsumptionRate(150.0));
         }
+    });
+}
+
+/// The last hour is read from the log each minute, and the record of the drink has to wait until the log is cleared.
+#[test]
+#[req("MON-07", "SET-10")]
+fn a_drink_while_the_log_is_cleared_stays_in_the_last_hour() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    let pause_ms = Cell::new(1);
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, morning()).await;
+        let sectors = log_config().storage_range.len() / SECTOR_SIZE;
+        for _ in 0..sectors * 100 {
+            let mut storage = STORAGE.lock().await;
+            let written = storage.write_log_data(&log_config(), &[0; 40]).await;
+            written.unwrap();
+        }
+        let storage_task = async {
+            loop {
+                wait_ms(200).await;
+                process_log_queues(&STORAGE).await;
+            }
+        };
+        let script = async {
+            wait_ms(START_MS).await;
+            let erased = flash.erases();
+            let clear = ApplicationMessage::ClearHistoricalConsumptionLog;
+            APPLICATION.publisher().unwrap().publish(clear).await;
+            while flash.erases() == erased {
+                wait_ms(1).await;
+            }
+            pause_ms.set(15_000);
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::LastHourConsumptionRate(150.0));
+
+            // The next one comes from the update of each minute
+            let is_last_hour =
+                |update: &Update| matches!(update, Update::LastHourConsumptionRate(_));
+            while !sent.0.borrow().iter().any(is_last_hour) {
+                wait_ms(10).await;
+            }
+            assert!(flash.erases() < erased + sectors, "the clear was over");
+            assert_last(&sent.take(), Update::LastHourConsumptionRate(150.0));
+        };
+        let storage_task = with_pauses(&pause_ms, storage_task);
+        run_monitor_with_storage(&scale, &settings(), &sent, 0, storage_task, script).await;
     });
 }

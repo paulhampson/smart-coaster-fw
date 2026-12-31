@@ -45,6 +45,10 @@ const MINUTES_A_DAY: u32 = 24 * 60;
 /// Records for drinks and changes, besides the one each minute
 const MORE_A_DAY: u32 = 100;
 
+/// Clearing the log leaves a mark there
+const SETTINGS: core::ops::Range<u32> =
+    FULL_LOG_RANGE.end..FULL_LOG_RANGE.end + 2 * SECTOR_SIZE as u32;
+
 const LOG: StoredLogConfig = StoredLogConfig {
     storage_range: FULL_LOG_RANGE,
     allow_overwrite_old: true,
@@ -86,9 +90,12 @@ async fn write(numbers: core::ops::Range<u32>) {
 
 /// Starts with a new log, and writes this many records.
 async fn start(records: u32) -> RamFlash {
-    let flash = RamFlash::with_size(FULL_LOG_RANGE.end);
-    // The settings are not used
-    STORAGE.lock().await.initialise(flash.clone(), 0..0).await;
+    let flash = RamFlash::with_size(SETTINGS.end);
+    STORAGE
+        .lock()
+        .await
+        .initialise(flash.clone(), SETTINGS)
+        .await;
     process_log_queues(&STORAGE).await;
     write(0..records).await;
     flash
@@ -103,7 +110,11 @@ async fn start_full() -> RamFlash {
         let _ = WRITTEN.set(start(FULL).await);
     }
     let flash = WRITTEN.get().unwrap().copy();
-    STORAGE.lock().await.initialise(flash.clone(), 0..0).await;
+    STORAGE
+        .lock()
+        .await
+        .initialise(flash.clone(), SETTINGS)
+        .await;
     flash
 }
 
@@ -245,6 +256,44 @@ fn the_log_can_be_used_while_it_is_being_cleared() {
         let (erased, ()) = join(user, process_log_queues(&STORAGE)).await;
         assert!(erased < 20, "it waited until the end");
         assert_eq!(read(time(0)).await, [records]);
+    });
+}
+
+/// A drink during a clear would otherwise be missing from the last hour until the next minute.
+#[test]
+#[req("MON-07", "SET-10")]
+fn new_records_are_read_while_the_log_is_being_cleared() {
+    run_slowly(async {
+        for is_cleared_again in [false, true] {
+            let records = 20 * SECTOR_RECORDS;
+            let flash = start(records).await;
+            let mut log = HistoricalLogAccessor::new(LOG);
+            log.clear_log().await;
+            let user = async {
+                while flash.erases() < 5 {
+                    yield_now().await;
+                }
+                for n in records..records + 3 {
+                    log.log_data(time(n), Record(n)).await;
+                }
+                let mut expected = vec![records + 1, records + 2];
+                if is_cleared_again {
+                    log.clear_log().await;
+                    log.log_data(time(records + 3), Record(records + 3)).await;
+                    expected = vec![records + 3];
+                }
+                assert_eq!(receive(time(records + 1)).await, expected);
+                assert!(flash.erases() < 20, "it waited until the end");
+            };
+            join(user, process_log_queues(&STORAGE)).await;
+            let first = if is_cleared_again {
+                records + 3
+            } else {
+                records
+            };
+            let expected: Vec<_> = (first..records + 3 + u32::from(is_cleared_again)).collect();
+            assert_eq!(read(time(0)).await, expected, "after the clear");
+        }
     });
 }
 

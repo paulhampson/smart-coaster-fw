@@ -42,6 +42,7 @@ pub enum StoredSettings {
     MonitoringTargetHourly(SettingValue) = 9,
     MonitoringDisplayIndex(SettingValue) = 10,
     EmptyCoasterLimitGrams(SettingValue) = 11,
+    // 12 is in use: `CLEAR_MARK_KEY` of the log
 }
 
 impl StoredSettings {
