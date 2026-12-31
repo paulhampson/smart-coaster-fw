@@ -284,7 +284,8 @@ last-hour figure to 0.
 | 3. Add a 500 g mass | Press | 2, while it measures the mass |
 | 4. Complete | None | Settings menu after 2 s |
 
-The encoder has no effect, and there is no way to cancel. If the scale fails, the error screen (7.7) appears.
+The encoder has no effect, and there is no way to cancel. A press during step 2 is ignored. If the scale fails, or the
+500 g mass is not detected, the error screen (7.7) appears and the old calibration is kept.
 
 ### 7.5 Diagnostics
 
@@ -314,7 +315,7 @@ up or down by one line; turning back stops at the first line. Press to leave.
 
 | Message | Cause |
 |---|---|
-| `Scale calibration failed` | The scale failed during calibration |
+| `Scale calibration failed` | The scale failed during calibration, or the 500 g mass was not detected |
 | `Scale reading failed` | The scale failed in test mode |
 
 Both error screens ignore all input. The coaster must be restarted.

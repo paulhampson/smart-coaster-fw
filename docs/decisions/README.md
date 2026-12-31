@@ -41,6 +41,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0034](DR-0034-chunk-sizes-and-progress.md) | Refuse impossible chunk sizes and empty images, and count the chunks sent | Approved |
 | [DR-0035](DR-0035-say-when-an-update-has-completed.md) | Say when an update from the command-line tool has completed | Approved |
 | [DR-0036](DR-0036-start-the-new-day-first.md) | Start the new day before anything uses the total, and send the reset | Approved |
+| [DR-0038](DR-0038-refuse-bad-calibration-measurements.md) | Refuse bad calibration measurements and early button presses | Approved |
 
 ## Status
 
