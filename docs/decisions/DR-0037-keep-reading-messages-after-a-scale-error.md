@@ -439,23 +439,33 @@ Architecture, section 7.5:
 | **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Makes the 30 g of [follow-up 3](#follow-up-3-only-a-nearly-empty-coaster-sets-the-empty-weight) a setting |
 
 **Context.** Follow-up 3 takes a weight of 30 g or less for the empty coaster. The best limit depends on the user's vessels: a
-light cup needs a lower one, and a scale that drifts needs a higher one. The developer has asked for a setting.
+light cup needs a lower one, and a scale that drifts needs a higher one. The developer has asked for a setting, entered as a
+number of three digits.
 
-**Decision.** Device & System gets a new item, **Empty up to**, with the choices **10, 20, 30, 50 and 100 g**. The default is
-30 g, as now.
+**Decision.** Device & System gets a new item, **Empty up to**. It opens the number screen that the targets use, with **three
+digits, from 0 to 999 g**. The default is 30 g, as now.
 
-- It works like the display timeout: each press goes to the next choice, which applies and is saved at once.
-- The drink monitor reads it at start-up, and uses a change from the next time a vessel is lifted.
-- **Stored data:** it is a new entry with the next free key, 11, of type `u8` in grams. Settings that are already stored do
-  not change. A coaster that has none uses 30 g. Older firmware does not read the key.
-- A stored value that is not one of the choices is used as it is, and the menu shows 30 g.
-- The test command `setting` gets the name `empty-limit`.
+- Each digit is changed on its own, then the user chooses Save or Cancel. The value stops at 0 and at 999.
+- The drink monitor reads the limit at start-up, and uses a new one from the next time a vessel is lifted.
+- At 0 g, no weight is taken for the empty coaster unless the scale shows exactly 0. The empty weight then stays at 0 g.
+- **Stored data:** it is a new entry with the next free key, 11, of type `u32` in grams, like the targets. Settings that are
+  already stored do not change. A coaster that has none uses 30 g. Older firmware does not read the key.
+- The test command `setting` gets the name `empty-limit`, and takes 0 to 999.
+- **Number screen:** subtracting more than is left gives 0 today only because release builds let the number wrap round. A
+  debug build stops there. With a default of 30 g, turning the first digit back does this at once, so the screen now
+  stops at 0 on purpose. What the user sees does not change.
 
 **User interface.** These are reference images from the real screen code, with a trial version.
 
-| Now | After | Highlighted |
+| Menu now | Menu after | New item highlighted |
 |---|---|---|
 | ![Device and System](../images/decisions/DR-0037-4-now.png) | ![With the new item](../images/decisions/DR-0037-4-after.png) | ![New item highlighted](../images/decisions/DR-0037-4-selected.png) |
+
+Pressing the button on the new item opens this screen, which is new:
+
+| Moving between digits | Editing a digit | Save highlighted |
+|---|---|---|
+| ![First digit underlined](../images/decisions/DR-0037-4-digit.png) | ![Second digit inverted](../images/decisions/DR-0037-4-editing.png) | ![Save highlighted](../images/decisions/DR-0037-4-save.png) |
 
 The LEDs, the web page and the command-line tool do not change.
 
@@ -464,39 +474,44 @@ The LEDs, the web page and the command-line tool do not change.
 | Alternative | Benefits | Why it was not adopted |
 |---|---|---|
 | Do nothing, and keep 30 g | One item less in the menu | The developer has asked for a setting |
-| Type any number, as for the target | Any limit is possible | A larger change, and a high number would undo follow-up 3. Five choices cover the useful range |
+| A list in the menu with 10, 20, 30, 50 and 100 g | Fewer steps, and the menu shows the value. No limit so high that it undoes follow-up 3 | The developer has decided on a number field |
+| Allow only a smaller range, such as 5 to 200 g | Keeps out limits that make little sense | The highest useful limit depends on the vessels. The number screen already works with any range, so this is easy to change |
 | Put it under Drink Monitoring | Next to the other monitoring settings | That page would no longer fit on the screen without scrolling. The limit is about the scale, so it is next to Calibration |
-| Another name, such as `Empty limit` | Shorter | `Empty up to 30 g` reads as a sentence and explains itself |
+| Another name, such as `Empty limit` | Shorter | With the number, `Empty up to 030 g` reads as a sentence and explains itself |
 
 **Risks**
 
 | Risk | How likely, and how serious | What we will do about it |
 |---|---|---|
 | The user does not know what the setting does | Likely, minor. It matters only after a scale error | The default suits most users. The UI specification explains it |
-| At 100 g, a light cup with something taken out is taken for the empty coaster, and a drink during a fault is missed until the cup is next put back | Possible, minor | It is the user's choice |
+| With a high limit, a light vessel, or one that something was taken out of, is taken for the empty coaster. A drink during a fault is then missed until the vessel is next put back | Possible, minor. It takes a limit above the weight of a vessel | It is the user's choice. The UI specification says what the limit does |
+| With a limit below the drift of the scale, a vessel lifted during a fault can count as one big drink | Unlikely, moderate | The same |
+| The menu does not show the value | Certain, minor. The targets do not show theirs either | Pressing the button shows it |
 
 **Verification.** Before the code is accepted, each test is seen to fail without the part it checks.
 
 | Test | Requirement |
 |---|---|
-| UT-SET, new: each choice converts to grams and back, and anything else gives 30 g | SET-15 |
+| UI-SET, new: the number screen stops at 0 and at 999, and saves the limit | SET-15 |
 | CT-MON, new: the limit is used when it is stored, when it is changed while running, and when it is missing | SET-15 |
 | CT-STO: the test of all settings and their keys also covers the new one | NVM-01 |
-| UI-MENU: five new reference images. Five of the same page change, because the new item is on them | SET-15 |
-| SIM-SET, new: the limit is chosen in the menu, kept through a restart, and used | SET-15, NVM-01 |
+| UI-MENU: one new reference image. Five of the same page change, because the new item is on them | SET-15 |
+| UI-SET: eight new reference images, of each digit, Save and Cancel | SET-15 |
+| CT-APP: the test of screens that are entered and left also covers this one | SET-15 |
+| SIM-SET, new: the limit is entered on the coaster, kept through a restart, and used | SET-15, NVM-01 |
 
 **Changes to grounding documents**
 
 Requirements, section 5:
 
 ```diff
-+| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error to 10, 20, 30, 50 or 100 g. | Implemented | `settings_menu/empty_limit_options.rs` |
++| SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 0 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
 ```
 
 Architecture, section 6.2:
 
 ```diff
-+| 11 | `EmptyCoasterLimitGrams` | u8 | Drink monitor | 30 |
++| 11 | `EmptyCoasterLimitGrams` | u32 | Drink monitor | 30 |
 ```
 
 Architecture, section 7.5:
@@ -505,13 +520,44 @@ Architecture, section 7.5:
 -  The empty coaster is the last weight of 30 g or less when a vessel was removed, or 0 g before that. More than 30 g is a
 -  vessel that something was taken out of.
 +  The empty coaster is the last weight up to a limit when a vessel was removed, or 0 g before that. More than the limit is
-+  a vessel that something was taken out of. The user chooses the limit (`EmptyCoasterLimitGrams`).
++  a vessel that something was taken out of. The user sets the limit (`EmptyCoasterLimitGrams`).
+```
+
+UI specification, section 3, in the state diagram:
+
+```diff
+-    state "Target, Target time, Confirmation,<br/>Date and time, Calibration,<br/>Test mode, Heap status, About" as Screen
++    state "Target, Target time, Confirmation,<br/>Date and time, Calibration, Empty limit,<br/>Test mode, Heap status, About" as Screen
 ```
 
 UI specification, section 6.1, after Calibration. The picture of the scrolled Device & System menu also changes:
 
 ```diff
-+| | Empty up to | Selector | 10, 20, 30, 50, 100 g. After a scale error, a coaster that shows this or less when a vessel is lifted counts as empty | 30 g |
++| | Empty up to | Action | Empty limit screen (7.1) | 30 g |
+```
+
+UI specification, section 7.1. It also gets the picture of the new screen:
+
+```diff
+-### 7.1 Target
++### 7.1 Target and empty limit
+```
+
+```diff
+-| Target type | Title | Range | Digits |
++| Setting | Title | Range | Digits |
+ |---|---|---|---|
+-| Daily | `Daily Target` | 0 to 10000 ml/day | 5 |
+-| Hourly | `Hourly Target` | 0 to 1000 ml/hour | 4 |
++| Daily target | `Daily Target` | 0 to 10000 ml/day | 5 |
++| Hourly target | `Hourly Target` | 0 to 1000 ml/hour | 4 |
++| Empty limit | `Empty up to` | 0 to 999 g | 3 |
+```
+
+```diff
++- **The empty limit** matters only after a scale error (SET-15). The last weight up to this limit when a vessel was lifted
++  counts as the empty coaster. More than that is a vessel that something was taken out of. The coaster uses this to tell a
++  drink during the error from a lifted vessel.
 ```
 
 Verification plan, section 4.2, the names of `setting get|set`:
@@ -524,5 +570,5 @@ Verification plan, section 4.2, the names of `setting get|set`:
 Verification plan, section 9:
 
 ```diff
-+| SET-15 | UT-SET, CT-MON, UI-MENU, SIM-SET | HT-10 |
++| SET-15 | CT-MON, CT-APP, UI-MENU, UI-SET, SIM-SET | HT-10 |
 ```
