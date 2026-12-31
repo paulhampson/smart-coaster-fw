@@ -327,6 +327,8 @@ fn core1_main(spawner: Spawner, resources: Core1Resources, heap: &'static Heap) 
         APP_CHANNEL.subscriber().unwrap(),
         UI_ACTION_CHANNEL.publisher().unwrap(),
     ));
+    #[cfg(feature = "test-cli")]
+    test_cli::spawn_reset(spawner);
 
     let ws = WeighingSystemOverChannel::new(
         WEIGHT_CHANNEL.subscriber().unwrap(),

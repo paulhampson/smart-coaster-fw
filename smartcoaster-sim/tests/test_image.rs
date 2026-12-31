@@ -582,7 +582,7 @@ fn connect(port: &FakePort) -> FakeConnection<'_> {
 /// Carries out requests as the test image does, until the computer does nothing more.
 #[track_caller]
 fn serve(connection: &mut FakeConnection, commands: &mut Commands) {
-    run(connection.serve(&mut commands.0, async |_| {}));
+    run(connection.serve(&mut commands.0));
 }
 
 #[test]

@@ -33,6 +33,8 @@ use embassy_rp::Peri;
 use embassy_rp::pac::IO_BANK0;
 use embassy_rp::pac::io::vals::{Inover, Irqover, Oeover, Outover};
 use embassy_rp::peripherals::USB;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use embassy_time::{Instant, Timer};
 use portable_atomic::AtomicUsize;
 use smart_leds::RGB8;
@@ -47,6 +49,7 @@ static WEIGHT_CONTROL: WeightControl = WeightControl::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static LEDS: LedMirror<LED_COUNT> = LedMirror::new();
 static OBSERVER: Observer = Observer::new();
+static RESET: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 /// The heap, and the most that was ever in use.
 struct MeasuredHeap {
@@ -71,9 +74,7 @@ unsafe impl GlobalAlloc for MeasuredHeap {
     }
 }
 
-struct Coaster {
-    resetting: bool,
-}
+struct Coaster;
 
 impl Hardware for Coaster {
     const BUILD: &str = "test";
@@ -124,7 +125,7 @@ impl Hardware for Coaster {
     }
 
     fn reset(&mut self) {
-        self.resetting = true;
+        RESET.signal(());
     }
 }
 
@@ -159,6 +160,22 @@ pub fn spawn(spawner: SendSpawner, usb: Peri<'static, USB>) {
     spawner.must_spawn(command_task(usb));
 }
 
+/// Call this with the executor of the display task. A write to the display blocks that executor, so a reset from one of its
+/// tasks never comes in the middle of a transfer.
+pub fn spawn_reset(spawner: Spawner) {
+    spawner.must_spawn(reset_task());
+}
+
+#[embassy_executor::task]
+async fn reset_task() {
+    RESET.wait().await;
+    // Time for the computer to collect the reply, and then to see that the port has gone
+    Timer::after_millis(50).await;
+    usb::detach();
+    Timer::after_millis(50).await;
+    SCB::sys_reset();
+}
+
 #[embassy_executor::task]
 async fn observer_task() {
     OBSERVER.run(APP_CHANNEL.subscriber().unwrap()).await;
@@ -172,7 +189,7 @@ async fn command_task(usb: Peri<'static, USB>) {
     let mut connection = usb::connect(usb, spawner);
     let mut commands =
         CommandInterface::<_, StorageManagerSequentialStorage<BlockingAsyncPartition>> {
-            hardware: Coaster { resetting: false },
+            hardware: Coaster,
             storage: &NV_STORAGE,
             log: Logs::ConsumptionLog.get_config(),
             display: &DISPLAY_MIRROR,
@@ -194,15 +211,6 @@ async fn command_task(usb: Peri<'static, USB>) {
         };
     loop {
         connection.reader().wait_connection().await;
-        let restart = async |hardware: &mut Coaster| {
-            if hardware.resetting {
-                // Time for the computer to collect the reply, and then to see that the port has gone
-                Timer::after_millis(50).await;
-                usb::detach();
-                Timer::after_millis(50).await;
-                SCB::sys_reset();
-            }
-        };
-        connection.serve(&mut commands, restart).await;
+        connection.serve(&mut commands).await;
     }
 }

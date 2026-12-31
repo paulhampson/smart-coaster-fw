@@ -82,11 +82,10 @@ impl<W: PacketWriter, R: PacketReader, C: PortControl> PacketConnection<W, R, C>
         &mut self.reader
     }
 
-    /// Carries out requests until the connection closes, with a call of `after` after each one.
+    /// Carries out requests until the connection closes.
     pub async fn serve<H: Hardware, S: StorageManager + Send>(
         &mut self,
         commands: &mut CommandInterface<H, S>,
-        mut after: impl AsyncFnMut(&mut H),
     ) {
         let mut requests = RequestReader::default();
         let mut packet = [0; PACKET_SIZE];
@@ -98,9 +97,7 @@ impl<W: PacketWriter, R: PacketReader, C: PortControl> PacketConnection<W, R, C>
                 let Some(request) = requests.push(*byte) else {
                     continue;
                 };
-                let reopened = self.carry_out(request, commands).await;
-                after(&mut commands.hardware).await;
-                if reopened {
+                if self.carry_out(request, commands).await {
                     // The rest of the packet is from before that too
                     requests.clear();
                     commands.last = LastRequest::default();
