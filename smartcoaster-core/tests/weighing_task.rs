@@ -306,9 +306,10 @@ fn slow_answer_is_not_an_error() {
     with_scale(&chip, &calibrated(), async |_, mut events| {
         wait_ms(1000 + BETWEEN_READINGS_MS).await;
         sent(&mut events);
-        // Twice what the chip needs after a reset
+        // The next reading begins 150 ms from now, and then waits for 800 ms. That is as long as a reset of the chip and a
+        // flash erase take together
         chip.fault.set(Some(Fault::Silent));
-        wait_ms(800).await;
+        wait_ms(150 + 800).await;
         chip.fault.set(None);
         wait_ms(1000).await;
         assert_weights(&sent(&mut events), 500.0);
