@@ -570,15 +570,21 @@ sector with the start time, from the newest back":
 
 ### The problem
 
-On the test coaster, the version with Amendment 3 stopped at start-up. The 2 MB log was full, and the former log had 654
-records to move. After about 21 seconds, no record had been moved. On a computer, the same data is moved without a
-problem.
+On the test coaster, the version with Amendment 3 stopped at start-up, both times that it was tried. The 2 MB log was full,
+and the former log had about 620 records to move. After 45 seconds, no record had been moved. On a computer, the same data
+is moved without a problem.
 
-- To move records, the storage task first reads the whole new log. If that is full, it uses the storage for about 6 seconds.
+This is the explanation:
+
+- To move records, the storage task first reads the whole new log. If that is full, it uses the storage for
+  several seconds.
 - About 200 ms after the start, the LED and weighing tasks ask for settings. Each one first waits for the storage.
 - The queue for the storage has room for one task. When two wait, each one takes the other's place and wakes it, without
   end.
 - Both run in an interrupt on the same core as the storage task, so the storage task never carries on.
+
+A test on a computer shows that the two tasks keep waking each other. That the coaster stops for this reason has not been
+seen directly, but it no longer stops with the change below.
 
 ```mermaid
 sequenceDiagram
@@ -609,6 +615,20 @@ That is now what is needed. The rest of DR-0008 stays.
 
 **Effect for the user:** the screen, the LEDs and the scale start while old records are being moved. No screen has a new
 design. The reference images of the simulated coaster do not change.
+
+### Measured on a coaster
+
+An earlier form of this change was tried once, with the same full log and old records:
+
+| What | Amendment 3 only | With the change |
+|---|---|---|
+| Moving 621 old records | Never ends | Done 10.2 s after the start. All are there, in the right order |
+| Restoring the day's total from 1,441 records | Not reached | 1.0 s, and the right total, 270 ml |
+| Finding the last hour in a full log, about 90 records | Not reached | 0.34 s after the start, 0.04 s a minute later. It was 6.0 s before Amendment 3 |
+| Settings and calibration | Unchanged | Unchanged, byte for byte |
+
+In that form, the LED and weighing tasks still waited until the storage was free, about 3 seconds after the start. In the
+proposed form they do not. It passes all tests on a computer, and is still to be tried on the coaster.
 
 ### Alternatives considered
 
