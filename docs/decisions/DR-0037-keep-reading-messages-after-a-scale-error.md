@@ -6,6 +6,7 @@
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31 |
 | **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Approved, 2026-12-31 |
+| **Follow-up** | [Follow-up 2](#follow-up-2-show-a-warning-icon-after-the-scale-has-failed): Proposed, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -263,4 +264,104 @@ Verification plan, sections 3.3 and 9:
 ```diff
 -| MON-03 | UT-CALC, CT-MON | HT-04 |
 +| MON-03 | UT-CALC, CT-MON, SIM-ERR | HT-04 |
+```
+
+## Follow-up 2: Show a warning icon after the scale has failed
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | *Name and date, once approved* |
+| **Requirements** | DSP-17, new |
+| **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). An error log is separate: [#100](https://github.com/paulhampson/smart-coaster-fw/issues/100) |
+
+**Context.** With follow-up 1, the screen goes back to the normal figures by itself, and a drink may have been worked out
+from the weights before and after a fault. Nothing then shows that the scale has failed. The developer has asked for a
+small warning icon in the status bar until things are back to normal.
+
+**Decision.** The status bar shows a warning icon from the moment the scale fails until **a vessel is next placed normally**.
+That is a vessel being put down, with the scale working since the steady weight before it. From then on, the coaster has
+seen the whole change for itself.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> NoIcon
+    NoIcon --> Icon: scale fails
+    Icon --> Icon: scale works again,<br/>vessel lifted, new day
+    Icon --> NoIcon: vessel placed normally
+```
+
+- The first steady weight after the error does not remove the icon, even if it counts as a drink.
+- The icon is not kept through a restart.
+- The drink monitor decides, and tells the screen with a new update, `ScaleWarning`. It does not count as activity for the
+  display timeout.
+
+**User interface.** The icon is 11 x 10 pixels, to the left of the time. It is on all five layouts and with the error
+message. The screenshots come from the real screen code, with a trial version.
+
+| | Scale error | Working again, layout 1 | Working again, layout 5 |
+|---|---|---|---|
+| **Now** | ![Error](../images/decisions/DR-0037-2-error-now.png) | ![Layout 1](../images/decisions/DR-0037-2-placed-now.png) | As after, without the icon |
+| **After** | ![Error with icon](../images/decisions/DR-0037-2-error.png) | ![Layout 1 with icon](../images/decisions/DR-0037-2-placed.png) | ![Layout 5 with icon](../images/decisions/DR-0037-2-layout-5.png) |
+
+Only the monitoring screen has a status bar, so the settings and other screens do not show it. The LEDs, the web page and
+the command-line tool do not change.
+
+**Alternatives considered**
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing | No change | The user cannot tell that the scale has failed |
+| Remove the icon as soon as the scale works | Simplest | The error message is shown then anyway, and stays until a vessel is moved. The icon would add nothing |
+| Remove it after a time, or at midnight | Seen by more users | Arbitrary. It could go while the scale is still failing, or stay long after all is well |
+| Keep it until the user confirms it | It cannot be missed | Needs a new screen or menu item. The error log would serve this better |
+| An icon from the library already used | No drawing of our own | Its smallest icons are too tall for the status bar, which is 10 pixels high |
+
+**Risks**
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| The user does not know what the icon means | Possible, minor | The error message comes with it. The error log can explain more |
+| A calibration that fails also shows the icon, because the drink monitor sees it as a scale error | Possible, minor | None. Something did go wrong with the scale |
+| It takes the place planned for the cup icon (DSP-14) | Unlikely, minor | There are about 20 free pixels to its left |
+
+**Verification.** Before the code is accepted, each test is seen to fail without the part it checks.
+
+| Test | Requirement |
+|---|---|
+| CT-MON, new: the warning is sent once, stays through a recovery, a second error, a lifted vessel and the regular updates, and ends when a vessel is placed normally | DSP-17 |
+| UI-MON: reference images of all five layouts with the icon are new. The one of the scale error changes | DSP-17 |
+| SIM-ERR: the test of follow-up 1 also checks that the icon is on the screen, and goes after the next normal drink | DSP-17 |
+
+**Changes to grounding documents**
+
+Requirements, section 4:
+
+```diff
++| DSP-17 | The top status bar shall show a warning icon from when the scale fails until a vessel is next placed with the scale working. | Implemented | `monitoring/top_status_bar.rs`, `drink_monitoring.rs` |
+```
+
+Architecture, section 7.5, at the end of the list about scale errors:
+
+```diff
++- It sends `ScaleWarning` when the scale fails, and again when a vessel is next placed with the scale working since the
++  last stable weight. The status bar shows a warning icon in between.
+```
+
+UI specification, section 5, first paragraph. The picture of the scale error in section 5.1 also gets the icon:
+
+```diff
+ Monitoring is the normal state after start-up. The top 10 pixels are a status bar with the date on the left and the
+ time on the right (DSP-01).
++
++A warning icon to the left of the time shows that the scale has failed (DSP-17). It stays until a vessel is next placed with
++the scale working, also on the layouts in 5.2.
+```
+
+Verification plan, section 9:
+
+```diff
++| DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
 ```
