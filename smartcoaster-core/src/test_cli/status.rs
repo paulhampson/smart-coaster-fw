@@ -98,7 +98,9 @@ impl Status {
                 DrinkMonitoringUpdate::TargetConsumption(target) => self.target = target,
                 DrinkMonitoringUpdate::TargetMode(mode) => self.mode = mode,
                 DrinkMonitoringUpdate::UpdateMonitoringSubstate(state) => self.substate = state,
-                DrinkMonitoringUpdate::Consumption(_) | DrinkMonitoringUpdate::LastHour(_) => {}
+                DrinkMonitoringUpdate::Consumption(_)
+                | DrinkMonitoringUpdate::LastHour(_)
+                | DrinkMonitoringUpdate::ScaleWarning(_) => {}
             },
             _ => {}
         }

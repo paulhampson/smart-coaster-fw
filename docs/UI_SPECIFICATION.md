@@ -143,6 +143,9 @@ Returning from a screen opens the menu with the same item highlighted.
 Monitoring is the normal state after start-up. The top 10 pixels are a status bar with the date on the left and the
 time on the right (DSP-01).
 
+A warning icon to the left of the time shows that the scale has failed (DSP-17). It stays until a vessel is next placed with
+the scale working, also on the layouts in 5.2.
+
 ### 5.1 States
 
 | Waiting for activity | Vessel placed | Vessel removed | Scale error |

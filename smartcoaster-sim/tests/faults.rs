@@ -101,7 +101,7 @@ fn scale_fault_as_a_vessel_is_lifted() {
 }
 
 #[test]
-#[req("WGH-05", "MON-03")]
+#[req("WGH-05", "MON-03", "DSP-17")]
 fn a_drink_during_a_scale_fault() {
     let mut coaster = calibrated_coaster("scale-drink");
     load(&mut coaster, 400.0);
@@ -115,6 +115,21 @@ fn a_drink_during_a_scale_fault() {
     assert_eq!(coaster.value("status", "substate"), "VesselPlaced");
     let total = number(&coaster.value("status", "total"));
     assert_near("the drink", total, 150.0, 0.5);
+
+    // Until a vessel is placed normally
+    assert!(is_warning_shown(&mut coaster));
+    load(&mut coaster, 0.0);
+    assert!(is_warning_shown(&mut coaster));
+    load(&mut coaster, 250.0);
+    assert!(!is_warning_shown(&mut coaster));
+}
+
+/// Whether anything is between the date and the time in the status bar.
+#[track_caller]
+fn is_warning_shown(coaster: &mut Coaster) -> bool {
+    let screen = coaster.screen();
+    let mut bar = screen.chunks(128).take(10);
+    bar.any(|row| row[62..96].contains(&1))
 }
 
 #[test]

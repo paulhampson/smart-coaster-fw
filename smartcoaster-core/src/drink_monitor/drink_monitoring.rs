@@ -59,6 +59,8 @@ pub struct DrinkMonitoring<WS> {
     scale_failed: bool,
     /// The scale has failed since the last stable weight, so a vessel may have been moved unseen
     failed_since_stable: bool,
+    /// The user is being shown that the scale has failed
+    scale_warning: bool,
 }
 
 struct ScaleFailed;
@@ -90,6 +92,7 @@ where
             last_hour_consumption: 0.0,
             scale_failed: false,
             failed_since_stable: false,
+            scale_warning: false,
         }
     }
 
@@ -114,9 +117,18 @@ where
             error!("{}", message);
             self.update_monitoring_substate(MonitoringStateSubstates::Error(message))
                 .await;
+            self.set_scale_warning(true).await;
             self.scale_failed = true;
         }
         Err(ScaleFailed)
+    }
+
+    async fn set_scale_warning(&mut self, on: bool) {
+        if self.scale_warning != on {
+            self.send_monitoring_update(DrinkMonitoringUpdate::ScaleWarning(on))
+                .await;
+            self.scale_warning = on;
+        }
     }
 
     /// Waits for a reading that differs from the one before, or for any reading if there is none before. Keeps trying
@@ -496,6 +508,9 @@ where
                     if stable_delta > MINIMUM_DELTA_FOR_STATE_CHANGE || is_back_after_drink {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselPlaced)
                             .await;
+                        if !failed_since_stable {
+                            self.set_scale_warning(false).await;
+                        }
                         let consumption = drink_volume(vessel_placed_weight, new_stable_weight);
 
                         // this is not strictly accurate, but only for up to a minute and makes things more responsive,

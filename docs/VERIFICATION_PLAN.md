@@ -639,6 +639,7 @@ the pull request that builds it.
 | DSP-08 | CT-APP, CT-STO, SIM-SET | HT-07 |
 | DSP-09 | UI-MON | HT-07 |
 | DSP-10 | CT-APP, SIM-SET | HT-14 |
+| DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
 
 **Settings and input**
 

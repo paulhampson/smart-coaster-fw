@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 //! CT-MON: the drink monitor over time, with a fake scale and flash. MON-01 to MON-05, MON-07 to MON-09, TGT-01, TGT-05,
-//! NVM-03, WGH-05.
+//! NVM-03, WGH-05, DSP-17.
 //!
 //! Each test begins with `clean_start`, because the log, the settings channel and the time are shared through `static`s.
 
@@ -561,6 +561,42 @@ fn a_past_scale_fault_does_not_change_what_a_lift_means() {
         // As without a fault, any loss of weight is a vessel being removed
         put(&scale, 350.0).await;
         assert_eq!(substates(&sent.take()), [Substate::VesselRemoved]);
+    });
+}
+
+fn warnings(updates: &[Update]) -> Vec<bool> {
+    let warnings = updates.iter().filter_map(|update| match update {
+        Update::ScaleWarning(on) => Some(*on),
+        _ => None,
+    });
+    warnings.collect()
+}
+
+#[test]
+#[req("DSP-17")]
+fn the_scale_warning_stays_until_a_vessel_is_placed_normally() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        for _ in 0..2 {
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            assert_eq!(warnings(&sent.take()), [true]);
+
+            // The first weight after the error, which counts a drink, and a second error change nothing
+            put(&scale, 350.0).await;
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            put(&scale, 350.0).await;
+            put(&scale, 0.0).await;
+            wait_ms(MINUTE_MS).await;
+            assert_eq!(warnings(&sent.take()), []);
+
+            put(&scale, 500.0).await;
+            assert_eq!(warnings(&sent.take()), [false]);
+        }
+        put(&scale, 0.0).await;
+        put(&scale, 500.0).await;
+        assert_eq!(warnings(&sent.take()), []);
     });
 }
 

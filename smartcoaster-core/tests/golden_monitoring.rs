@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! UI-MON: every monitoring layout matches its reference image. DSP-01, DSP-03 to DSP-07, DSP-09.
+//! UI-MON: every monitoring layout matches its reference image. DSP-01, DSP-03 to DSP-07, DSP-09, DSP-17.
 
 mod common;
 
@@ -22,7 +22,7 @@ use common::screens::{BUILD_INFO, Screens, with_screens};
 use smartcoaster_core::application::application_state::ApplicationState;
 use smartcoaster_core::application::messaging::ApplicationData;
 use smartcoaster_core::drink_monitor::messaging::DrinkMonitoringUpdate::{
-    self, DayAverageHourlyConsumptionRate, LastHour, LastHourConsumptionRate, TargetConsumption,
+    self, DayAverageHourlyConsumptionRate, LastHour, LastHourConsumptionRate, ScaleWarning, TargetConsumption,
     TargetMode, TargetRate, TotalConsumed, UpdateMonitoringSubstate,
 };
 use smartcoaster_core::drink_monitor::messaging::MonitoringStateSubstates::{
@@ -109,7 +109,9 @@ async fn add_layouts(golden: &mut Golden, screens: &Screens, name: &str) {
 }
 
 #[test]
-#[req("DSP-01", "DSP-03", "DSP-04", "DSP-05", "DSP-06", "DSP-07", "DSP-09")]
+#[req(
+    "DSP-01", "DSP-03", "DSP-04", "DSP-05", "DSP-06", "DSP-07", "DSP-09", "DSP-17"
+)]
 fn monitoring_screens_match_their_references() {
     let mut golden = Golden::new("monitoring");
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
@@ -140,6 +142,9 @@ fn monitoring_screens_match_their_references() {
         add_layouts(&mut golden, &screens, "hourly").await;
         report(&screens, TargetMode(Daily)).await;
 
+        // Until a vessel is placed normally, also once the message has gone
+        report(&screens, ScaleWarning(true)).await;
+        add_layouts(&mut golden, &screens, "scale-warning").await;
         let error = Error("Scale reading failed. Restart device");
         report(&screens, UpdateMonitoringSubstate(error)).await;
         golden.add("scale-error", &screens.frame().await);

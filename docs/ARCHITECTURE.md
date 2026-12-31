@@ -707,6 +707,8 @@ When the scale fails, the drink monitor sends the error once. It must not stop r
   The empty coaster is the weight when a vessel was last removed, or 0 g before that.
 - The error message asks the user to restart the coaster. It stays on the screen until a vessel is next moved, even if the
   scale works before that.
+- It sends `ScaleWarning` when the scale fails, and again when a vessel is next placed with the scale working since the
+  last stable weight. The status bar shows a warning icon in between.
 
 ```mermaid
 sequenceDiagram
