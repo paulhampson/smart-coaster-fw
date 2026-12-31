@@ -40,9 +40,8 @@ use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use smartcoaster_core::test_cli::{
     Channels, CommandInterface, Drive, Hardware, LastRequest, LedMirror, Line, Memory, Observer,
-    PACKET_SIZE, PacketConnection, RequestReader, StackUse, WeightControl,
+    StackUse, WeightControl,
 };
-use usb::Port;
 
 static WEIGHT_CONTROL: WeightControl = WeightControl::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
@@ -170,7 +169,7 @@ async fn command_task(usb: Peri<'static, USB>) {
     // The USB parts cannot be sent to another executor, so they are made in the one that uses them
     // SAFETY: this is an embassy executor
     let spawner = unsafe { Spawner::for_current_executor().await };
-    let mut connection = PacketConnection::new(Port::new(usb, spawner));
+    let mut connection = usb::connect(usb, spawner);
     let mut commands =
         CommandInterface::<_, StorageManagerSequentialStorage<BlockingAsyncPartition>> {
             hardware: Coaster { resetting: false },
@@ -194,26 +193,16 @@ async fn command_task(usb: Peri<'static, USB>) {
             encoder: None,
         };
     loop {
-        connection.port().wait_connection().await;
-        let mut requests = RequestReader::default();
-        let mut packet = [0; PACKET_SIZE];
-        while let Ok(length) = connection
-            .receive(&mut packet, &mut requests, &mut commands.last)
-            .await
-        {
-            for byte in &packet[..length] {
-                let Some(request) = requests.push(*byte) else {
-                    continue;
-                };
-                commands.handle(request, &mut connection).await;
-                if commands.hardware.resetting {
-                    // Time for the computer to collect the reply, and then to see that the port has gone
-                    Timer::after_millis(50).await;
-                    usb::detach();
-                    Timer::after_millis(50).await;
-                    SCB::sys_reset();
-                }
+        connection.reader().wait_connection().await;
+        let restart = async |hardware: &mut Coaster| {
+            if hardware.resetting {
+                // Time for the computer to collect the reply, and then to see that the port has gone
+                Timer::after_millis(50).await;
+                usb::detach();
+                Timer::after_millis(50).await;
+                SCB::sys_reset();
             }
-        }
+        };
+        connection.serve(&mut commands, restart).await;
     }
 }

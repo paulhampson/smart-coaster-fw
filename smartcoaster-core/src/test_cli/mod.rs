@@ -27,7 +27,7 @@ pub use commands::{
 };
 pub use inject::{TestClock, TestGauge, WeightControl};
 pub use observe::{LedMirror, RecordedLeds, TaskWatch};
-pub use packets::{Closed, PACKET_SIZE, PacketConnection, PacketPort};
+pub use packets::{Closed, PACKET_SIZE, PacketConnection, PacketReader, PacketWriter, PortControl};
 pub use protocol::{
     Connection, MAX_REPLY, MAX_REQUEST, Reply, RequestReader, format_request, parse_reply,
 };
