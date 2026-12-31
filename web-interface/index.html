@@ -248,6 +248,9 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                 return;
             }
 
+            // Before the port opens, as a second click would close this connection. closeConnection() enables it again
+            document.getElementById('connect-btn').disabled = true;
+
             if (!navigator.serial) {
                 throw new Error('Web Serial API not supported. Please use Chrome/Edge/Opera.');
             }
@@ -259,7 +262,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             log('Device connected', 'success');
             setStatus('Connected');
 
-            document.getElementById('connect-btn').disabled = true;
             document.getElementById('disconnect-btn').disabled = false;
             document.getElementById('firmware-file').disabled = true;
 

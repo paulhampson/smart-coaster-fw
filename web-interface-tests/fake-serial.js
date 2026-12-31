@@ -34,6 +34,7 @@
                 throw new DOMException('The port is already open.', 'InvalidStateError');
             }
             isOpen = true;
+            await window.fakePort.opening;
             window.fakePort.timesOpened += 1;
             port.readable = new ReadableStream({
                 start(controller) {
@@ -72,6 +73,8 @@
 
     window.fakePort = {
         timesOpened: 0,
+        // A promise that holds back the opening of the port
+        opening: null,
         receive(bytes) {
             if (port.readable) {
                 incoming.enqueue(new Uint8Array(bytes));
@@ -86,5 +89,5 @@
         },
     };
 
-    Object.defineProperty(navigator, 'serial', {value: {requestPort: async () => port}});
+    Object.defineProperty(navigator, 'serial', {configurable: true, value: {requestPort: async () => port}});
 }

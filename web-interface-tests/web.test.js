@@ -292,6 +292,55 @@ check('HOST-03: can connect again after a rejected image', async (t) => {
     await assertCanTryAgain(page, coaster, image(700));
 });
 
+check('HOST-03: choosing Connect again while the port opens does not stop the upload', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t);
+    await chooseFile(page, image(3000));
+    await page.evaluate(async () => {
+        const button = document.getElementById('connect-btn');
+        let finishOpening;
+        window.fakePort.opening = new Promise((resolve) => {
+            finishOpening = resolve;
+        });
+        const pause = () => new Promise((resolve) => setTimeout(resolve, 50));
+        button.click();
+        await pause();
+        button.click();
+        await pause();
+        finishOpening();
+    });
+
+    await page.getByText('Firmware transfer completed').or(page.getByText('Connection error')).first().waitFor();
+    assert.equal(await page.getByText('Connection error').count(), 0, 'the second click stopped the first connection');
+    assertStarts(await flashAfterRestart(), image(3000));
+    assert.equal(await page.evaluate(() => window.fakePort.timesOpened), 1);
+});
+
+for (const [name, breakSerial] of [
+    ['no port is chosen', () => {
+        navigator.serial.requestPort = async () => {
+            throw new DOMException('No port selected by the user.', 'NotFoundError');
+        };
+    }],
+    ['the port does not open', () => {
+        window.fakePort.opening = Promise.reject(new DOMException('Failed to open serial port.', 'NetworkError'));
+    }],
+    ['the browser has no Web Serial', () => {
+        Object.defineProperty(navigator, 'serial', {value: undefined});
+    }],
+]) {
+    check(`HOST-03: can choose Connect again if ${name}`, async (t) => {
+        const {page} = await openPage(t);
+        await chooseFile(page, image(700));
+        await page.evaluate(breakSerial);
+        await connect(page);
+
+        await waitForLog(page, 'Connection error');
+        await page.getByText('Status: Connection Failed').waitFor();
+        await page.locator('#connect-btn:enabled').waitFor();
+        assert.ok(await page.locator('#disconnect-btn').isDisabled());
+    });
+}
+
 check('HOST-03: can disconnect from a coaster that has stopped reading', async (t) => {
     const {page} = await openPage(t, {stopsReadingAtMessage: 5});
     await chooseFile(page, image(3000));
