@@ -16,6 +16,7 @@ use crate::application::application_state::{ApplicationState, ConfirmationId};
 use crate::application::messaging::{
     ApplicationChannelSubscriber, ApplicationData, ApplicationMessage,
 };
+use crate::drink_monitor::messaging::DrinkMonitoringUpdate;
 use crate::hmi::messaging::{HmiMessage, UiActionChannelPublisher, UiRequestMessage};
 use crate::hmi::rotary_encoder::Direction;
 use crate::hmi::screens::monitoring::MonitoringScreen;
@@ -509,10 +510,15 @@ where
                                                 );
                                             });
                                     }
-                                    ApplicationData::MonitoringUpdate(_) => {
+                                    ApplicationData::MonitoringUpdate(update) => {
                                         trace!("Monitoring update");
-                                        // Does not keep the display on while another screen is shown
-                                        if self.display_state == ApplicationState::Monitoring {
+                                        // New figures arrive every minute, so they must not keep the display on. Nor
+                                        // does anything that happens while another screen is shown.
+                                        if self.display_state == ApplicationState::Monitoring
+                                            && let DrinkMonitoringUpdate::UpdateMonitoringSubstate(
+                                                _,
+                                            ) = update
+                                        {
                                             last_activity = Instant::now();
                                         }
                                         // Also while another screen is shown, so that it is up to date on the return

@@ -194,7 +194,6 @@ fn check_timeout(coaster: &mut Coaster, minutes: &str) {
     coaster.advance(0.5);
 }
 
-/// Checks this in the settings, because the display never turns off while monitoring (issue #8).
 #[test]
 #[req("SET-07", "DSP-10", "NVM-01")]
 fn display_timeout() {
@@ -221,6 +220,31 @@ fn display_timeout() {
         check_timeout(&mut coaster, minutes);
         restart(&mut coaster);
     }
+}
+
+/// The figures on the monitoring screen are renewed every minute. That must not keep the display on.
+#[test]
+#[req("DSP-10")]
+fn display_timeout_while_monitoring() {
+    let mut coaster = calibrated_coaster("set-timeout-monitoring");
+    coaster.send("setting set display-timeout 5");
+    restart(&mut coaster);
+    for grams in [500.0, 0.0, 350.0] {
+        load(&mut coaster, grams);
+        assert_eq!(coaster.state(), "Monitoring");
+        assert!(is_lit(&mut coaster), "not turned on by {grams} g");
+        // `load` takes 3 s
+        coaster.advance(5.0 * 60.0 - 10.0);
+        assert!(is_lit(&mut coaster), "off too early with {grams} g");
+        coaster.advance(15.0);
+        assert!(!is_lit(&mut coaster), "still on with {grams} g");
+        coaster.advance(10.0 * 60.0);
+        assert!(!is_lit(&mut coaster), "on again with {grams} g");
+    }
+    // The encoder also turns it on, and it goes off again
+    coaster.turn(1);
+    coaster.advance(0.5);
+    check_timeout(&mut coaster, "5");
 }
 
 #[test]

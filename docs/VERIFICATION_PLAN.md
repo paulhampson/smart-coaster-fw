@@ -453,7 +453,7 @@ fails the test, even if its own checks pass.
 | HT-11 | Date and time | Setting them through the screens changes the clock chip; time keeps running across a reset |
 | HT-12 | History | Fill the log past its limit; the oldest records go, the rest read back; clearing asks first and defaults to "No" |
 | HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
-| HT-14 | Display timeout | With a 5-minute timeout the screen blanks at 5 minutes ± 5 s and wakes on input |
+| HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input and when a vessel is lifted |
 | HT-15 | LEDs | The colours sent match the state and thresholds; 30 ± 3 updates per second, including during a 60-second log read |
 | HT-16 | Scale fault | The error screen and LED pattern appear, and input still works |
 | HT-17 | Test mode, About and heap screens | Values match `status`, `version` and `mem`; a 2 s hold leaves test mode |
