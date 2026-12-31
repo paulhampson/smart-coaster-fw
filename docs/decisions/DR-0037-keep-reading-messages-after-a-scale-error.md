@@ -7,6 +7,7 @@
 | **Approved by** | Paul Hampson, 2026-12-31 |
 | **Follow-up** | [Follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails): Approved, 2026-12-31 |
 | **Follow-up** | [Follow-up 2](#follow-up-2-show-a-warning-icon-after-the-scale-has-failed): Approved, 2026-12-31 |
+| **Follow-up** | [Follow-up 3](#follow-up-3-only-a-nearly-empty-coaster-sets-the-empty-weight): Proposed, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -364,4 +365,64 @@ Verification plan, section 9:
 
 ```diff
 +| DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
+```
+
+## Follow-up 3: Only a nearly empty coaster sets the empty weight
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | *Name and date, once approved* |
+| **Requirements** | WGH-05 and MON-03, whose statuses do not change |
+| **Related** | Issue [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Changes one rule of [follow-up 1](#follow-up-1-count-a-drink-taken-while-the-scale-fails) |
+
+**Context.** Follow-up 1 takes the weight when a vessel was last lifted as the empty coaster. Any loss of more than 10 g
+counts as a vessel being lifted, also a spoon taken out of a glass. If that leaves 470 g, the empty coaster is taken to be
+470 g. A drink from the glass during a scale fault then looks like a lifted vessel, and is not counted when the scale works
+again. The developer has decided that only near-empty weights shall set the empty weight.
+
+**Decision.** The empty weight changes only if the coaster shows **30 g or less, above or below 0,** when a vessel is lifted.
+At any other weight, it stays as it was. Nothing else in follow-up 1 changes.
+
+30 g is three times the smallest change that counts as a vessel. That leaves room for a scale that has drifted, and most
+glasses and cups weigh more.
+
+**User interface.** No screen has a new design. The difference is the one in the pictures of follow-up 1: after the fault,
+the screen shows the vessel and the drink, where it showed no vessel and missed the drink.
+
+**Alternatives considered**
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing | No change | The drink is missed until the vessel is next lifted and put back |
+| Always use 0 g | Simplest | If the scale has drifted by more than 10 g, a vessel lifted during a fault counts as one big drink |
+| A limit of 10 g | Nothing but an empty coaster is so light | The drift that the empty weight is there for would be left out |
+| A limit of 50 g or more | Allows more drift | A light cup with something taken out could be taken for the empty coaster |
+
+**Risks**
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| The scale has drifted by more than 30 g, and a vessel is lifted during a fault. Its whole weight counts as a drink | Very unlikely, moderate | None. All weights are wrong by then, and the scale needs calibration |
+| Something is taken out of a very light cup, and 30 g or less is left. A drink from it during a fault is missed until it is next put back | Very unlikely, minor | None |
+| The weight of the spoon counts as part of the drink | Likely in this case, minor | None. It is the same without a fault |
+
+**Verification.** This fails without the follow-up, and passes with a trial version.
+
+| Test | Requirement |
+|---|---|
+| CT-MON, new: a spoon is lifted out of a glass of 500 g, leaving 470 g. The glass is drunk from during a fault. The drink is counted once the scale works | WGH-05, MON-03 |
+
+The tests of follow-up 1 with a scale that has drifted by 15 g still pass. None of this can be tried on a coaster until #57
+is fixed.
+
+**Changes to grounding documents**
+
+Architecture, section 7.5:
+
+```diff
+-  The empty coaster is the weight when a vessel was last removed, or 0 g before that.
++  The empty coaster is the last weight of 30 g or less when a vessel was removed, or 0 g before that. More than 30 g is a
++  vessel that something was taken out of.
 ```
