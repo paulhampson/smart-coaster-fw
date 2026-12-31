@@ -67,7 +67,7 @@ where
         };
         writeln!(
             string_buffer,
-            "Rate: {:.0} ml/hr",
+            "Rate: {:.0} ml/hour",
             data.day_consumption_rate
         )
         .unwrap();

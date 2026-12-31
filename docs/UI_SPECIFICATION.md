@@ -176,7 +176,7 @@ cycle (DSP-08). Layout 1 is the default.
 
 | Label on screen | Value | Layouts |
 |---|---|---|
-| `average ml/hr`, `average ml/hour` | Average rate for the day | 1, 2 |
+| `average ml/hour` | Average rate for the day | 1, 2 |
 | `current ml/hour` | Amount drunk in the last hour | 3 |
 | `target ml/hour` | Daily mode: rate needed to reach the target in time. Hourly mode: the hourly target. | 2, 3 |
 | `today ml`, `today's total ml` | Total since midnight. Returns to 0 within a minute after midnight. | 1, 2, 3 |

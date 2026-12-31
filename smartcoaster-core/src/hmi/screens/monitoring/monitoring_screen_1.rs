@@ -115,7 +115,7 @@ where
         next_pos.y -= unit_char_style.line_height() as i32; // up one line as next unit label is two lines
 
         string_buffer.clear();
-        write!(string_buffer, "average\nml/hr").unwrap();
+        write!(string_buffer, "average\nml/hour").unwrap();
         next_pos = Text::with_text_style(
             string_buffer.as_str(),
             next_pos,
