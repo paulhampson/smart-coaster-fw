@@ -143,9 +143,19 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     let reader = null;
     let writer = null;
     let isConnected = false;
-    let isUploading = false;
     let txPending = false;
     let lastChunk = 0;
+
+    /** Each connection has its own reader. False once the user has chosen Disconnect, even if they have connected again. */
+    const isStillOpen = (connection) => isConnected && reader === connection;
+
+    // One load at a time. A second one would replace the module that an upload is using
+    let moduleLoad = Promise.resolve();
+    const loadModule = () => {
+        // If the load before this one failed, try again
+        moduleLoad = moduleLoad.catch(() => {}).then(() => init());
+        return moduleLoad;
+    };
 
     const BUFFER_SIZE = 4096;
     const READ_TIMEOUT = 5000;
@@ -271,8 +281,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             // Give device time to initialize
             const connection = reader;
             await new Promise(resolve => setTimeout(resolve, 100));
-            // The user may have chosen Disconnect, and even connected again
-            if (!isConnected || reader !== connection) {
+            if (!isStillOpen(connection)) {
                 return;
             }
 
@@ -313,12 +322,12 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         }
     }
 
-    async function runUploadLoop() {
+    async function runUploadLoop(connection) {
         const startTime = Date.now();
         const timeout = 120000; // 120 second timeout
         let loopCount = 0;
 
-        while (isUploading && isConnected) {
+        while (isStillOpen(connection)) {
             loopCount++;
 
             // Check timeout
@@ -360,7 +369,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     // Check if session has ended
                     if (loader.is_session_ended()) {
                         log('Session ended - exiting upload loop', 'debug');
-                        isUploading = false;
                         break;
                     }
                 }
@@ -381,7 +389,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     /** Closes what is open, then lets the user connect again. Never fails, as the connection may already be broken. */
     async function closeConnection() {
         isConnected = false;
-        isUploading = false;
         document.getElementById('disconnect-btn').disabled = true;
 
         const attempt = async (step) => {
@@ -435,15 +442,13 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         const connection = reader;
         try {
             // Initialize Rust logging
-            await init();
+            await loadModule();
             init_logging();  // Add this line to enable Rust logs
             log('Rust logging initialized', 'debug');
-            // The user may have chosen Disconnect, and even connected again
-            if (!isConnected || reader !== connection) {
+            if (!isStillOpen(connection)) {
                 return;
             }
 
-            isUploading = true;
             txPending = false;
             lastChunk = 0;
 
@@ -467,9 +472,9 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             setStatus('Uploading...');
 
             // Main communication loop
-            await runUploadLoop();
+            await runUploadLoop(connection);
 
-            if (loader.is_session_ended()) {
+            if (isStillOpen(connection) && loader.is_session_ended()) {
                 log('Firmware transfer completed', 'success');
                 setStatus('Complete');
                 log('Please wait for device to load firmware and boot', 'info');
@@ -477,11 +482,13 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                 // Auto-disconnect after successful transfer
                 log('Disconnecting from device...', 'info');
                 await new Promise(resolve => setTimeout(resolve, 500)); // Brief delay for device to finalize
-                await disconnectDevice();
+                if (isStillOpen(connection)) {
+                    await disconnectDevice();
+                }
             }
         } catch (err) {
             // Choosing Disconnect is not a failure, and closes the connection and sets the status itself
-            if (isConnected) {
+            if (isStillOpen(connection)) {
                 console.error('Full error:', err);
                 log(`Upload failed: ${err.message}`, 'error');
                 setStatus('Upload Failed');
@@ -490,8 +497,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             } else {
                 log(`Upload stopped by the user: ${err.message}`, 'debug');
             }
-        } finally {
-            isUploading = false;
         }
     }
 
