@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | DSP-10. It stays Partial, for a different reason |
 | **Related** | Fixes [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8). Not fixed here: [#18](https://github.com/paulhampson/smart-coaster-fw/issues/18). Follows [DR-0027](DR-0027-display-timeout-value-and-default.md) |
 

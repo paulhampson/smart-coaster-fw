@@ -75,7 +75,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-07 | One screen shall show how much to drink to stay on track, with a progress bar towards the daily target. | Implemented | `monitoring_screen_5.rs`. The bar has no defined meaning in hourly mode. |
 | DSP-08 | The selected monitoring screen shall be restored after a power cycle. | Implemented | `monitoring/mod.rs` |
 | DSP-09 | Screens 1-4 shall show whether a vessel is on the coaster. | Implemented | `monitoring_screen_1.rs` to `_4.rs` |
-| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | It does not turn off while monitoring. See [#8](https://github.com/paulhampson/smart-coaster-fw/issues/8). |
+| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | Input does not turn it on again during calibration or on a full-screen error. |
 | DSP-11 | The device shall show a celebration screen when the daily target is reached. | Planned | TN: Monitoring functionality |
 | DSP-12 | A screen shall show progress against the target "flight path". | Planned | TN: Display ideas |
 | DSP-13 | A screen shall show consumption rate over the last N hours as a bar graph. | Planned | TN: Display ideas |
