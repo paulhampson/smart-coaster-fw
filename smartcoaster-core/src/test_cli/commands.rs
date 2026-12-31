@@ -595,7 +595,7 @@ where
         Ok(count)
     }
 
-    /// The newest records, with the oldest of them first.
+    /// The newest records, with the oldest of them first. If any cannot be decoded, the others are sent, then an error.
     async fn dump_log(&self, wanted: usize, replies: &mut Replies<'_, impl Connection>) -> Outcome {
         let mut to_skip = self.log_count().await?.saturating_sub(wanted);
         let mut outcome = Ok(());
@@ -610,7 +610,7 @@ where
                 .map(|entry| DrinkMonitorLogData::from_bytes(&entry.data));
             let (Ok(entry), Ok(Ok(data))) = (&entry, data) else {
                 outcome = Err(STORAGE);
-                return ControlFlow::Break(());
+                return ControlFlow::Continue(());
             };
             let (time, drink) = (entry.timestamp, data.get_last_consumption());
             let total = data.total();
