@@ -198,6 +198,7 @@ New tests are written first, and seen to fail. A trial version of this change ex
 | `rainbow_wheel_turns` | All 12 LEDs differ. It now checks that the first and last are the same |
 | Colours and times in `led_task.rs`, `led_controller.rs` | Colours are averaged over four frames and compared with the exact value, to within a quarter step. Times are those above |
 | Simulated scale faults: "every LED shows the same red" | LEDs may differ by one step |
+| `leds_show_progress_after_the_settings_with_an_unsteady_weight`. Added after the review | It compares light added up over four frames, because the LEDs of a steady colour now differ in a single frame |
 
 ### On a coaster, without a person
 
