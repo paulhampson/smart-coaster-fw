@@ -1,10 +1,10 @@
-# DR-0055: Give the LEDs finer light steps, and keep the brightness levels
+# DR-0055: Give the LEDs finer light steps, and light more of them in rotating patterns
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | - |
+| **Approved by** | Paul Hampson, 2026-12-31, with the change in point 6 of the decision |
 | **Requirements** | LED-03, whose text changes. LED-02 and SET-08, whose text and status do not change |
 | **Related** | [#82](https://github.com/paulhampson/smart-coaster-fw/issues/82). Touches [OI-0012](../OPEN_ITEMS.md). Follows [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) and [DR-0052](DR-0052-show-progress-when-monitoring-opens.md) |
 
@@ -37,8 +37,8 @@ Each part of an LED (red, green and blue) has 256 light steps. The code dims the
 | Monitoring, amber | 7, 4, 0 | 7.4, 4.4, 0.2 | 12 |
 | Monitoring, red | 6, 0, 0 | 6.0, 0.1, 0.1 | 7 |
 
-So the fades jump instead of gliding, colours change as they fade, and the LEDs are dark for more of the time. At Medium,
-green has 14 colours. At High and Max the steps are too small to matter.
+So the fades jump instead of gliding, colours change as they fade, and the LEDs are dark for more of the time. At
+Medium, green has 14 colours. At High and Max the steps are too small to matter.
 
 ### Update rate and movement
 
@@ -47,7 +47,8 @@ green has 14 colours. At High and Max the steps are too small to matter.
 | 30 frames a second. The red error pulse goes from dark to bright in 6 frames | Visible steps in fast patterns, at every brightness |
 | After each cycle the pattern stops for a frame or two, and what was left over is lost | A small jerk each time round. The error pulse runs at 2.5 a second, although the code asks for 3 |
 | The rainbow gives the first and last LED the same red, although they are neighbours | A flat spot that stays in one place on the ring |
-| The monitoring colours differ in light: at any setting, green gives about a third of the light of amber | Green is the weakest in a bright room. Not changed here |
+| The monitoring colours differ in light: at any setting, green gives about a third of the light of amber | Green is the weakest in a bright room |
+| In rotating patterns, only one LED in each wave is at full brightness, and only for a moment | Little light reaches the edge of the enclosure. The owner pointed this out |
 
 ## Decision
 
@@ -68,13 +69,28 @@ flowchart LR
    are today. This also stays below the 3 flashes a second that accessibility guidance gives as a limit.
 5. **An even rainbow.** The 12 LEDs are spread over the whole colour wheel.
 
+6. **More LEDs at full brightness in rotating patterns.** The owner asked for this when approving. While monitoring, the
+   ring has three waves of four LEDs. At least two of each four are now always at full brightness, and the others fade
+   down to dark and back. Each LED is fully lit for half of the cycle, and fades for the other half. The rotating green
+   of a completed calibration, with two waves of six LEDs, changes in the same way: at least three of each six.
+
 The new sums use whole numbers only. They run 8 times as often, and the coaster's processor is slow with fractions.
 
 If dithering turns out to flicker on a real coaster, one constant in the code turns it off. The rest still helps.
 
 ## User interface
 
-Colours, brightness levels, directions and the menu do not change. These are calculated drawings, not photographs.
+Colours, brightness levels, directions and the menu do not change. These are calculated drawings, not photographs. The
+two rotating rings and the shape of the fades after the change were drawn after approval, from the owner's request.
+
+**Rotating pattern while monitoring:**
+
+| Now: one LED of each four at full | After: two of each four at full |
+|---|---|
+| ![Green ring with three bright LEDs](../images/decisions/DR-0055-wave-now.png) | ![Green ring with six bright LEDs](../images/decisions/DR-0055-wave-after.png) |
+
+As the pattern turns, a third LED of each four is at full for a moment. On average the ring gives about 2.4 times as
+much light as now, at every brightness level. That is still less than the rainbow or steady red.
 
 **One LED during a 4 second fade while monitoring.** Each strip is lightened by the same amount for now and after, so
 that the steps can be seen. Red has the same steps, but takes 1.3 s.
@@ -111,7 +127,8 @@ At Low, green is still the coarsest, because it gives the least light.
 | Error and calibration pulses | 0.40 s | 0.40 s |
 
 **What is expected to be seen:** at Low and Medium, fades glide instead of jumping, and colours stay truer as they dim.
-At High and Max, only the error pulse and calibration patterns look a little smoother.
+At High and Max, only the error pulse and calibration
+patterns look a little smoother. Rotating patterns are clearly brighter, with a shorter dark part.
 
 ## Why this option
 
@@ -130,6 +147,7 @@ At High and Max, only the error pulse and calibration patterns look a little smo
 | Move High down to about 186, for slightly more even steps | Steps of 27 and 28 instead of 31 and 24 | Hardly visible, and coasters that have stored 200 would not follow |
 | Eighths of a step | Twice as many steps | Repeats only 30 times a second, which can be seen to flicker |
 | 480 frames a second, with eighths | Twice as many steps, still at 60 a second | More work for the processor. Some WS2812 LEDs switch only about 430 times a second themselves, so they could not follow |
+| Two of each four at full for a moment only, with longer fades | Slower, softer fades | Gives less light, and the owner asked for two instead of one |
 | Brighter green | Easier to see in a bright room | Changes a colour. LED-11 covers choosing colours |
 | Fade between patterns | Smoother changes of state | That is LED-12, a separate change |
 
@@ -139,17 +157,21 @@ At High and Max, only the error pulse and calibration patterns look a little smo
   `led_manager.rs` gets the new rate and pulse speed.
 - The LED task wakes 240 times a second instead of 30.
 - `led get`, a test command, can give colours that differ by one step from one call to the next.
+- The ring uses more current while monitoring than today, but less than with the rainbow.
 - Stored data, the update protocol, the host tools and dependencies do not change.
 
 ## Benefits
 
 - Smooth, calm fades at the levels that suit a dim room.
 - Colours that stay recognisable at Low.
+- More light at the edge of the enclosure while monitoring.
 
 ## Risks
 
 | Risk | How likely, and how serious | What we will do about it |
 |---|---|---|
+| Rotating patterns are now too bright, above all at Low in a dark room | Possible, minor | The owner looks at a coaster before merging. The levels and the width of the bright part can be changed |
+| With shorter fades, movement is harder to see | Possible, minor | As above |
 | Dithering flickers. The LEDs also switch themselves on and off, at a rate that differs between WS2812 versions, and the two could beat | Possible, moderate. Most likely at Low | The owner looks at a coaster before merging. One constant turns dithering off |
 | More frequent LED work delays the scale's clock line, which gives wrong readings (OI-0012). Both run in the same group of tasks | Unlikely, because each frame needs less work than today. Moderate | Measure the time for one frame, and count bad readings on the test coaster, with the firmware from before and after |
 | Writing to flash stops the LEDs for a moment. A dithered LED then stays one step off | Certain, minor. LEDs stop at these times today | None |
@@ -164,6 +186,7 @@ New tests are written first, and seen to fail. A trial version of this change ex
 | UT, new: light is within a quarter step of the exact value for every level, and never goes down as the level goes up | SET-08 |
 | CT-LED, new: averaged over four frames, each monitoring colour at Low keeps its red, green and blue parts to within a quarter step, and a fade has at least the number of colours given above | LED-02, SET-08 |
 | CT-LED, new: a dithered value repeats within four frames, and black stays black | LED-02 |
+| CT-LED, new: while monitoring, at least two of each four LEDs are always at full brightness, and every LED gets dark once a cycle | LED-01 |
 | CT-LED, new: cycles take the times given above, with no pause | LED-01, LED-02 |
 
 **Existing tests that must change**, because they check what this record changes:
@@ -171,6 +194,7 @@ New tests are written first, and seen to fail. A trial version of this change ex
 | Test | Change |
 |---|---|
 | `there_are_30_frames_a_second`, and the rate in `leds_carry_on_and_brightness_changes_during_a_log_read` | 240 frames a second |
+| `single_colour_wheel_turns` | More than one LED is at its brightest. It checks which ones |
 | `rainbow_wheel_turns` | All 12 LEDs differ. It now checks that the first and last are the same |
 | Colours and times in `led_task.rs`, `led_controller.rs` | Colours are averaged over four frames and compared with the exact value, to within a quarter step. Times are those above |
 | Simulated scale faults: "every LED shows the same red" | LEDs may differ by one step |
@@ -183,22 +207,24 @@ The frame rate, the time for one frame, and the number of bad scale readings, be
 
 **Untested until then:** smoothness, flicker, colours, and whether the levels suit dim and bright rooms.
 
-1. From the checks of the pull request, download `smartcoaster-application`, and install the `.bin` file from it in update
-   mode, with the web page or the command-line tool. Settings and history are kept.
-2. Under Drink Monitoring, set the target type to Hourly, then set the target. With nothing drunk in the last hour, 0 ml gives green, 100 ml amber
-   and 500 ml red.
+1. From the checks of the pull request, download `smartcoaster-application`, and install the `.bin` file from it in
+   update mode, with the web page or the command-line tool. Settings and history are kept.
+2. Under Drink Monitoring, set the target type to Hourly, then set the target. With nothing drunk
+   in the last hour, 0 ml gives green, 100 ml amber and 500 ml red.
 3. In a dim room, look at each colour at Low and then Medium. Are the fades smooth? Is there any flicker, also when you
    look past the coaster or move your eyes quickly? Does green look green?
 4. In the settings, look at the steady purple at each level. Do Low, Medium, High and Max look evenly spaced?
-5. In a bright room, look at monitoring at High and Max. Is it bright enough?
+5. In a bright room, look at monitoring at High and Max. Is it bright enough, also at the edge of the enclosure? Is the
+   movement still clear?
 6. Open About. Does the rainbow turn evenly, with no flat spot?
 7. To compare, choose **Load Latest Release** on the web page and install it. Look at step 3 again.
 
-The answers will be recorded here. Low, Medium, High, the frame rate and dithering can each be adjusted.
+The answers will be recorded here. The levels, the frame rate, dithering and the width of the bright part
+can each be adjusted.
 
 ## Changes to grounding documents
 
-To be applied after approval.
+Applied after approval.
 
 **Requirements**, section 6:
 
@@ -228,23 +254,28 @@ To be applied after approval.
 +| HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |
 ```
 
-**UI specification**, section 8. "Turns" is also corrected, because the pattern takes several cycles to go round the ring:
+**UI specification**, section 8. "Turns" is also corrected, because the pattern takes several cycles to go round the
+ring:
 
 ```diff
 -| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, 0.25 turns/s |
 -| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, 0.25 turns/s |
 -| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, 0.75 turns/s |
-+| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, each LED fades out and back in 4 s |
-+| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, each LED fades out and back in 4 s |
-+| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, each LED fades out and back in 1.3 s |
++| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, repeats every 4 s |
++| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, repeats every 4 s |
++| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, repeats every 1.3 s |
 ```
 
 ```diff
 -| Calibration: complete | Green (0, 255, 0) | Rotating, 1 turn/s |
-+| Calibration: complete | Green (0, 255, 0) | Rotating, each LED fades out and back in 1 s |
++| Calibration: complete | Green (0, 255, 0) | Rotating, repeats every 1 s |
 ```
 
 ```diff
+-- **Rotating** patterns fade from bright to dark round the ring: three times while monitoring, and twice for
+-  calibration.
++- **Rotating** patterns have waves of light round the ring: three while monitoring, and two for calibration. Half of each
++  wave is at full brightness, and the other half fades to dark and back.
 +- **Smooth fades:** the LEDs are updated 240 times a second. At low brightness, an LED switches quickly between two
 +  neighbouring steps, to show light between them.
 ```

@@ -156,7 +156,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering, or answers late; a request just after an error; errors and their ends are logged |
 | CT-STO | Settings, history and error log storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; many settings changed while the log is cleared or entries are moved; 60-second read with a full log; new entries read while the log is cleared; power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes; errors kept, cleared and read again, also when the power is lost or the area is damaged; settings and history at the same addresses as before the error log; writes and reads that fail, and a display that fails, are logged |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved; a calibration that fails is logged; the error log is cleared only from the screen that asks first |
-| CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; 30 frames per second |
+| CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; smooth fades at low brightness; 240 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
 
@@ -492,7 +492,7 @@ fails the test, even if its own checks pass.
 | HT-12 | History | Fill the log past its limit; the oldest records go, the rest read back; clearing asks first and defaults to "No" |
 | HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
 | HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input and when a vessel is lifted |
-| HT-15 | LEDs | The colours sent match the state and thresholds; 30 ± 3 updates per second, including during a 60-second log read |
+| HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |
 | HT-16 | Scale fault | The error screen and LED pattern appear, and input still works |
 | HT-17 | Test mode, About and heap screens | Values match `status`, `version` and `mem`; a 2 s hold leaves test mode |
 | HT-18 | Load | 15 minutes of combined drinks, menu use and log writes: every task keeps running, input reaches the screen within 500 ms, heap returns to its starting level, and stack has at least 25% spare |

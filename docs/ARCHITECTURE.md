@@ -927,6 +927,11 @@ sequenceDiagram
 Other states keep the last pattern. In the final hour before the daily target time, the amount left to drink is
 used instead of the difference in rates.
 
+Patterns are drawn 240 times a second. Light is worked out in 65,536 steps, with whole numbers only, because the task
+shares its priority with the scale. The LEDs have only 256 steps, so quarters of a step are shown by dithering: an LED
+switches between two neighbouring steps, in a pattern of at most four frames
+([DR-0055](decisions/DR-0055-smoother-leds-at-low-brightness.md)).
+
 ## 8. Bootloader and firmware update
 
 The bootloader is based on [embassy-boot](https://embassy.dev/book/#_bootloader). It keeps the running firmware and

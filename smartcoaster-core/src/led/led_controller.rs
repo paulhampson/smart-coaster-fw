@@ -13,39 +13,19 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::led::led_control::{LedArrayMode, LedControl, LedOutput};
+use crate::led::light::{Dither, Light, pulse, rainbow, rotating};
 use crate::logging::{Debug2Format, warn};
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use embassy_time::Instant;
-use micromath::F32Ext;
-use smart_leds::hsv::{Hsv, hsv2rgb};
-use smart_leds::{RGB8, brightness, gamma};
+use smart_leds::RGB8;
 
 const DEFAULT_BRIGHTNESS: u8 = 128;
 
-/// Input a position 0 to 255 to get a color value associated with that position.
-fn rainbow_wheel(wheel_pos: u8) -> RGB8 {
-    hsv2rgb(Hsv {
-        hue: wheel_pos,
-        sat: 255,
-        val: 255,
-    })
-}
+/// A whole turn of the animation is 2^32, so that the position wraps round by itself
+const TURN: f32 = 4_294_967_296.0;
+const MICROSECONDS_PER_SECOND: f32 = 1_000_000.0;
 
-/// Input a position in range 0-255 to get the brightness of the colour associated with that
-/// position.
-fn single_colour_wheel(colour: RGB8, wheel_pos: u8) -> RGB8 {
-    let intensity = match wheel_pos < 128 {
-        true => 255 - (wheel_pos * 2),
-        false => (wheel_pos - 128) * 2,
-    } as u32;
-
-    (
-        (intensity * colour.r as u32 / 255) as u8,
-        (intensity * colour.g as u32 / 255) as u8,
-        (intensity * colour.b as u32 / 255) as u8,
-    )
-        .into()
-}
+const BLACK: RGB8 = RGB8::new(0, 0, 0);
 
 pub struct LedController<const LED_COUNT: usize, OUT, SA>
 where
@@ -53,14 +33,15 @@ where
     SA: SettingsAccessor,
 {
     output: OUT,
-    led_count: usize,
-    led_state: [RGB8; LED_COUNT],
     array_mode: LedArrayMode,
-    animation_position: f32,
-    speed_factor: f32,
-    repetition_factor: f32,
+    position: u32,
+    /// How far the animation moves in a microsecond, times 2^16
+    step: u32,
+    /// How far round the animation each LED is from the one before
+    spacing: u32,
     base_colour: RGB8,
     brightness: u8,
+    dither: [Dither; LED_COUNT],
     last_update: Instant,
     settings: SA,
 }
@@ -93,18 +74,18 @@ where
             LedArrayMode::StaticColour { colour } => {
                 self.base_colour = colour;
             }
-            LedArrayMode::Off => self.base_colour = RGB8::new(0, 0, 0),
+            LedArrayMode::Off => self.base_colour = BLACK,
             LedArrayMode::Test {} => self.set_speed_factor(0.1),
         }
     }
 
-    /// Speed is in rotations per second
+    /// Speed is in cycles per second. In a cycle, each LED goes through all that the pattern shows
     fn set_speed_factor(&mut self, speed: f32) {
-        self.speed_factor = speed;
+        self.step = (speed * (TURN * 65_536.0 / MICROSECONDS_PER_SECOND)) as u32;
     }
 
     fn set_repetition_factor(&mut self, repetition_factor: f32) {
-        self.repetition_factor = repetition_factor;
+        self.spacing = (repetition_factor * (TURN / LED_COUNT as f32)) as u32;
     }
 
     async fn set_brightness(&mut self, brightness: u8) {
@@ -120,44 +101,20 @@ where
     }
 
     async fn led_update(&mut self) {
-        match self.array_mode {
-            LedArrayMode::Off => self.off(),
-            LedArrayMode::RainbowWheel {
-                speed: _,
-                repetitions: _,
-            } => self.rainbow_wheel(),
-            LedArrayMode::SingleColourWheel {
-                colour: _,
-                speed: _,
-                repetitions: _,
-            } => self.single_colour_wheel(),
-            LedArrayMode::Pulse {
-                colour: _,
-                speed: _,
-            } => self.pulse(),
-            LedArrayMode::StaticColour { colour: _ } => self.static_colour(),
-            LedArrayMode::Test {} => self.test(),
-        };
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_update).as_micros();
+        self.last_update = now;
+        // Only the part of a turn is kept, so the position goes round by itself
+        let moved = u64::from(self.step).wrapping_mul(elapsed) >> 16;
+        self.position = self.position.wrapping_add(moved as u32);
 
-        let mut scaled_leds = [RGB8::default(); LED_COUNT];
-        for (idx, led) in brightness(self.led_state.iter().cloned(), self.brightness).enumerate() {
-            scaled_leds[idx] = led;
+        let mut colours = [BLACK; LED_COUNT];
+        let full = Light::new(self.base_colour, self.brightness);
+        for (index, colour) in colours.iter_mut().enumerate() {
+            let light = self.light(index, full);
+            *colour = self.dither[index].next(light);
         }
-        let mut final_leds = [RGB8::default(); LED_COUNT];
-        for (idx, led) in gamma(scaled_leds.iter().cloned()).enumerate() {
-            final_leds[idx] = led;
-        }
-
-        self.output.write(&final_leds).await;
-
-        let degrees_per_sec = self.speed_factor * 360.0;
-        let degrees_to_progress =
-            (self.last_update.elapsed().as_millis() as f32 / 1000.0) * degrees_per_sec;
-        self.last_update = Instant::now();
-        self.animation_position = match self.animation_position {
-            0.0..360.0 => self.animation_position + degrees_to_progress,
-            _ => 0.0,
-        };
+        self.output.write(&colours).await;
     }
 }
 
@@ -166,19 +123,16 @@ where
     OUT: LedOutput<LED_COUNT>,
     SA: SettingsAccessor,
 {
-    const LED_SINGLE_ROTATION_STEPS: f32 = 360.0;
-
     pub async fn new(output: OUT, settings: SA) -> Self {
         let mut s = Self {
             output,
-            led_count: LED_COUNT,
-            led_state: [RGB8::default(); LED_COUNT],
             array_mode: LedArrayMode::Off,
-            animation_position: 0.0,
-            speed_factor: 1.0,
-            repetition_factor: 1.0,
-            base_colour: RGB8::new(0, 0, 0),
+            position: 0,
+            step: 0,
+            spacing: 0,
+            base_colour: BLACK,
             brightness: DEFAULT_BRIGHTNESS,
+            dither: core::array::from_fn(Dither::new),
             last_update: Instant::now(),
             settings,
         };
@@ -200,86 +154,35 @@ where
         DEFAULT_BRIGHTNESS
     }
 
-    fn animation_position_to_u8(&self) -> u8 {
-        (self.animation_position * u8::MAX as f32 / Self::LED_SINGLE_ROTATION_STEPS) as u8
-    }
-
-    fn off(&mut self) {
-        for i in 0..self.led_count {
-            self.led_state[i] = RGB8::new(0, 0, 0);
-        }
-    }
-
-    fn rainbow_wheel(&mut self) {
-        let scaled_position = self.animation_position_to_u8();
-
-        for i in 0..self.led_count {
-            self.led_state[i] = rainbow_wheel(
-                ((F32Ext::round(((i * 256) / (self.led_count - 1)) as f32 * self.repetition_factor)
-                    as u16
-                    + scaled_position as u16)
-                    & 255) as u8,
-            );
-        }
-    }
-
-    fn single_colour_wheel(&mut self) {
-        let scaled_position = self.animation_position_to_u8();
-        for i in 0..self.led_count {
-            let wheel_pos =
-                (F32Ext::round((i * 255 / (self.led_count)) as f32 * self.repetition_factor) as u32
-                    + scaled_position as u32) as u8;
-            self.led_state[i] = single_colour_wheel(self.base_colour, wheel_pos);
-        }
-    }
-
-    fn pulse(&mut self) {
-        let normalised_position = self.animation_position / Self::LED_SINGLE_ROTATION_STEPS;
-        let brightness_factor = match normalised_position < 0.5 {
-            true => normalised_position,
-            false => 1.0 - normalised_position,
-        } * 2.0;
-
-        let current_colour: RGB8 = (
-            F32Ext::round(brightness_factor * self.base_colour.r as f32) as u8,
-            F32Ext::round(brightness_factor * self.base_colour.g as f32) as u8,
-            F32Ext::round(brightness_factor * self.base_colour.b as f32) as u8,
-        )
-            .into();
-
-        self.led_state.fill(current_colour);
-    }
-
-    fn static_colour(&mut self) {
-        for i in 0..self.led_count {
-            self.led_state[i] = self.base_colour;
-        }
-    }
-
-    fn test(&mut self) {
-        let normalised_position = self.animation_position / Self::LED_SINGLE_ROTATION_STEPS;
-        match normalised_position {
-            0.0..0.3333333 => {
-                self.led_state.fill(RGB8::new(0, 0, 0));
-                let index_as_float = (LED_COUNT - 1) as f32 * normalised_position / 0.3333333;
-                let index = F32Ext::round(index_as_float) as usize;
-                self.led_state[index] = RGB8::new(255, 0, 0);
+    /// What one LED shows now. `full` is the light of the pattern's colour.
+    fn light(&self, index: usize, full: Light) -> Light {
+        let place = self
+            .position
+            .wrapping_add(self.spacing.wrapping_mul(index as u32));
+        match self.array_mode {
+            LedArrayMode::Off | LedArrayMode::StaticColour { .. } => full,
+            LedArrayMode::SingleColourWheel { .. } => full.dimmed(rotating(place)),
+            LedArrayMode::Pulse { .. } => full.dimmed(pulse(self.position)),
+            LedArrayMode::RainbowWheel { .. } => {
+                Light::from_levels(rainbow(place), self.brightness)
             }
-            0.3333333..0.6666666 => {
-                self.led_state.fill(RGB8::new(0, 0, 0));
-                let index_as_float =
-                    (LED_COUNT - 1) as f32 * (normalised_position - 0.3333333) / 0.3333333;
-                let index = F32Ext::round(index_as_float) as usize;
-                self.led_state[index] = RGB8::new(0, 255, 0);
-            }
-            0.6666666..1.0 => {
-                self.led_state.fill(RGB8::new(0, 0, 0));
-                let index_as_float =
-                    (LED_COUNT - 1) as f32 * (normalised_position - 0.666666) / 0.3333333;
-                let index = F32Ext::round(index_as_float) as usize;
-                self.led_state[index] = RGB8::new(0, 0, 255);
-            }
-            _ => {}
+            LedArrayMode::Test {} => Light::new(self.test_colour(index), self.brightness),
+        }
+    }
+
+    /// One LED at a time goes round the ring, in each colour in turn
+    fn test_colour(&self, index: usize) -> RGB8 {
+        const COLOURS: [RGB8; 3] = [
+            RGB8::new(255, 0, 0),
+            RGB8::new(0, 255, 0),
+            RGB8::new(0, 0, 255),
+        ];
+        let steps = (COLOURS.len() * LED_COUNT) as u64;
+        let step = ((u64::from(self.position) * steps) >> 32) as usize;
+        if step % LED_COUNT == index {
+            COLOURS[step / LED_COUNT]
+        } else {
+            BLACK
         }
     }
 }

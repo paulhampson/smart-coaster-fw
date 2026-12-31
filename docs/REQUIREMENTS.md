@@ -110,7 +110,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 |---|---|---|---|
 | LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `CORE/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. While a scale error is shown, the error pattern of LED-02 is used. |
 | LED-02 | The LEDs shall have distinct patterns for settings, calibration steps, test mode, About and errors. | Implemented | `led_manager.rs` |
-| LED-03 | LED animations shall update 30 times per second. | Implemented | `led_manager.rs` |
+| LED-03 | LED animations shall update 240 times per second. | Implemented | `led_manager.rs` |
 | LED-04 | The LEDs shall flash as a reminder when a set time has passed since the last drink. | Planned | TN: Feature list |
 | LED-05 | The LEDs shall become more vigorous the longer the vessel is missing. | Planned | TN: Behaviours when vessel is missing |
 | LED-06 | The user shall be able to set an LED inactivity timeout. | Planned | TN: Settings menu |

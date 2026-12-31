@@ -118,7 +118,11 @@ fn leds_carry_on_and_brightness_changes_during_a_log_read() {
             ring.0.take();
             wait_ms(1000).await;
             let frames = ring.0.take();
-            assert!((30..=31).contains(&frames.len()), "{} in 1 s", frames.len());
+            assert!(
+                (239..=241).contains(&frames.len()),
+                "{} in 1 s",
+                frames.len()
+            );
             assert_ne!(frames[0][0], RGB8::default());
 
             let off = ApplicationData::LedBrightness(0);
