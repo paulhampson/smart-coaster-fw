@@ -60,6 +60,8 @@ pub enum WasmSessionError {
     SessionEnded,
     ChunkRequestOutOfBounds,
     ImageRejected,
+    EmptyImage,
+    UnsupportedChunkSize,
 }
 
 #[wasm_bindgen]
@@ -119,6 +121,12 @@ impl WasmFirmwareLoader {
                              It keeps its old firmware."
                                 .to_string()
                         }
+                        SessionHandlerError::EmptyImage => {
+                            "The firmware file is empty.".to_string()
+                        }
+                        SessionHandlerError::UnsupportedChunkSize(size) => format!(
+                            "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
+                        ),
                     };
 
                     Err(JsError::new(&error_msg).into())

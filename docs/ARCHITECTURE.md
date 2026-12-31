@@ -998,6 +998,10 @@ stateDiagram-v2
 Any other `Goodbye` means that the bootloader rejected the image. The host session then gives an error, as it does for an
 unexpected message, and both tools report that the update failed.
 
+The host session also gives an error for an empty image, before it sends anything, for a chunk size of 0 or over 256, and
+for a chunk number past the end of the image. Its progress is the number of chunks sent, out of the image size divided by
+the chunk size, rounded up.
+
 ```mermaid
 stateDiagram-v2
     direction LR

@@ -166,7 +166,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| HOST-01 | A command-line tool for Linux, Windows and macOS shall send a firmware file to the device and show progress. | Partial | The progress shown stops one chunk short of the total. See [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51). |
+| HOST-01 | A command-line tool for Linux, Windows and macOS shall send a firmware file to the device and show progress. | Implemented | `firmware-loader-cli/src`, `smartcoaster-host-core/src` |
 | HOST-02 | The command-line tool shall let the user choose the serial port and log level. | Implemented | `firmware-loader-cli/src` |
 | HOST-03 | A web page shall update the device through Web Serial, using the latest release or a local file. | Implemented | `web-interface/index.html` |
 | HOST-04 | The host tools shall report whether the device accepted the firmware. | Implemented | `firmware-loader-cli/src`, `web-interface/index.html` |
