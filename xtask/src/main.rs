@@ -19,6 +19,7 @@ use std::process::Command;
 mod coverage;
 mod image_version;
 mod size;
+mod test_code;
 
 /// The test programs of `smartcoaster-core` that compare screens with reference images
 const GOLDEN_TESTS: [&str; 4] = [
@@ -31,10 +32,30 @@ const GOLDEN_TESTS: [&str; 4] = [
 /// Where `web-interface/index.html` loads the web module from, in the repository
 const WASM_OUTPUT: &str = "web-interface/pkg";
 
+static BOOTLOADER_CODE: test_code::Image = test_code::Image {
+    name: "smartcoaster-bootloader",
+    elf_path: "target/thumbv6m-none-eabi/release/smartcoaster-bootloader",
+    for_tests: false,
+};
+
+static APPLICATION_CODE: test_code::Image = test_code::Image {
+    name: "smartcoaster-application",
+    elf_path: "target/thumbv6m-none-eabi/release/smartcoaster-application",
+    for_tests: false,
+};
+
+/// Has its own build profile, so that its files cannot be taken for a release
+static TEST_IMAGE_CODE: test_code::Image = test_code::Image {
+    name: "test image",
+    elf_path: "target/thumbv6m-none-eabi/test-image/smartcoaster-application",
+    for_tests: true,
+};
+
 #[derive(Debug)]
 enum BuildTarget {
     Bootloader,
     Application,
+    TestImage,
     FirmwareLoaderCli,
     HostCore,
     Both,
@@ -56,6 +77,7 @@ enum Command_ {
         target: BuildTarget,
         update: bool,
     },
+    TestCode(&'static test_code::Image),
     UpdateGolden,
     Coverage,
 }
@@ -175,6 +197,12 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
                 _ => Err("size command only supports bootloader, application or both".to_string()),
             }
         }
+        "test-code" => match args.get(1).map(|arg| parse_build_target(arg)) {
+            Some(Ok(BuildTarget::Bootloader)) => Ok(Command_::TestCode(&BOOTLOADER_CODE)),
+            Some(Ok(BuildTarget::Application)) => Ok(Command_::TestCode(&APPLICATION_CODE)),
+            Some(Ok(BuildTarget::TestImage)) => Ok(Command_::TestCode(&TEST_IMAGE_CODE)),
+            _ => Err("test-code needs bootloader, application or test-image".to_string()),
+        },
         "wasm-watch" => Ok(Command_::WasmWatch),
         "update-golden" => match args.get(1) {
             Some(arg) => Err(format!("Unknown update-golden argument: {}", arg)),
@@ -193,6 +221,7 @@ fn parse_build_target(target: &str) -> Result<BuildTarget, String> {
     match target {
         "bootloader" => Ok(BuildTarget::Bootloader),
         "application" => Ok(BuildTarget::Application),
+        "test-image" => Ok(BuildTarget::TestImage),
         "firmware-loader-cli" => Ok(BuildTarget::FirmwareLoaderCli),
         "host-core" => Ok(BuildTarget::HostCore),
         "both" => Ok(BuildTarget::Both),
@@ -209,6 +238,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::Wasm { release, output } => build_wasm(release, output.as_deref()),
         Command_::WasmWatch => watch_wasm(),
         Command_::Size { target, update } => check_size(&target, update),
+        Command_::TestCode(image) => test_code::run(image),
         Command_::UpdateGolden => update_golden(),
         Command_::Coverage => coverage::run(),
         Command_::Help => {
@@ -223,14 +253,20 @@ fn build(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::Bootloader => {
             println!("Building bootloader...");
             run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi")?;
-            generate_bin("smartcoaster-bootloader")?;
+            generate_bin(BOOTLOADER_CODE.elf_path)?;
             println!("✓ Bootloader built successfully");
         }
         BuildTarget::Application => {
             println!("Building application...");
             run_cargo_build("smartcoaster-application", "thumbv6m-none-eabi")?;
-            generate_application_bin()?;
+            generate_application_bin(APPLICATION_CODE.elf_path)?;
             println!("✓ Application built successfully");
+        }
+        BuildTarget::TestImage => {
+            println!("Building test image...");
+            run_test_image_build()?;
+            generate_application_bin(TEST_IMAGE_CODE.elf_path)?;
+            println!("✓ Test image built successfully. Never release it");
         }
         BuildTarget::FirmwareLoaderCli => {
             println!("Building firmware-loader-cli...");
@@ -245,11 +281,11 @@ fn build(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::Both => {
             println!("Building bootloader...");
             run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi")?;
-            generate_bin("smartcoaster-bootloader")?;
+            generate_bin(BOOTLOADER_CODE.elf_path)?;
             println!("✓ Bootloader built successfully");
             println!("Building application...");
             run_cargo_build("smartcoaster-application", "thumbv6m-none-eabi")?;
-            generate_application_bin()?;
+            generate_application_bin(APPLICATION_CODE.elf_path)?;
             println!("✓ Application built successfully");
         }
     }
@@ -261,8 +297,8 @@ fn check_size(target: &BuildTarget, update: bool) -> Result<(), String> {
         BuildTarget::Bootloader => size::run(&[size::BOOTLOADER], update),
         BuildTarget::Application => size::run(&[size::APPLICATION], update),
         BuildTarget::Both => size::run(&[size::BOOTLOADER, size::APPLICATION], update),
-        BuildTarget::FirmwareLoaderCli | BuildTarget::HostCore => {
-            unreachable!("Host targets should have been rejected in parse_command")
+        BuildTarget::TestImage | BuildTarget::FirmwareLoaderCli | BuildTarget::HostCore => {
+            unreachable!("Other targets should have been rejected in parse_command")
         }
     }
 }
@@ -302,6 +338,7 @@ fn flash(target: &BuildTarget) -> Result<(), String> {
             run_cargo_flash("smartcoaster-application")?;
             println!("✓ Application flashed successfully");
         }
+        BuildTarget::TestImage => return Err("the test image can only be built".to_string()),
         BuildTarget::FirmwareLoaderCli => {
             println!("Error: Cannot flash firmware-loader-cli (it's a host tool, not firmware)");
             return Err("firmware-loader-cli cannot be flashed".to_string());
@@ -336,6 +373,7 @@ fn run(target: &BuildTarget, extra_args: Vec<String>) -> Result<(), String> {
             run_cargo_run("smartcoaster-application", "thumbv6m-none-eabi", &[])?;
             println!("✓ Application run completed");
         }
+        BuildTarget::TestImage => return Err("the test image can only be built".to_string()),
         BuildTarget::FirmwareLoaderCli => {
             println!("Building and running firmware-loader-cli...");
             if extra_args.is_empty() {
@@ -372,6 +410,9 @@ fn attach(target: &BuildTarget) -> Result<(), String> {
             run_probe_rs_attach("smartcoaster-application")?;
             println!("✓ Application attach completed");
         }
+        BuildTarget::TestImage => {
+            unreachable!("TestImage should have been rejected in parse_command")
+        }
         BuildTarget::FirmwareLoaderCli => {
             unreachable!("FirmwareLoaderCli should have been rejected in parse_command")
         }
@@ -400,6 +441,22 @@ fn run_cargo_build(package: &str, target: &str) -> Result<(), String> {
 
     if !output.success() {
         return Err(format!("Build failed for {}", package));
+    }
+
+    Ok(())
+}
+
+fn run_test_image_build() -> Result<(), String> {
+    let status = Command::new("cargo")
+        .args(["build", "--profile", "test-image"])
+        .args(["--package", "smartcoaster-application"])
+        .args(["--features", "test-cli"])
+        .args(["--target", "thumbv6m-none-eabi"])
+        .status()
+        .map_err(|e| format!("Failed to run cargo build: {}", e))?;
+
+    if !status.success() {
+        return Err("Build failed for the test image".to_string());
     }
 
     Ok(())
@@ -450,25 +507,21 @@ fn run_cargo_run(package: &str, target: &str, extra_args: &[String]) -> Result<(
     Ok(())
 }
 
-fn generate_application_bin() -> Result<(), String> {
-    let package = "smartcoaster-application";
-    generate_bin(package)?;
-    image_version::check(&bin_path(package))
+/// For the application, and for the test image, which is the application too.
+fn generate_application_bin(elf_path: &str) -> Result<(), String> {
+    image_version::check(&generate_bin(elf_path)?)
 }
 
-fn bin_path(package: &str) -> PathBuf {
-    PathBuf::from(format!("target/thumbv6m-none-eabi/release/{package}.bin"))
-}
-
-fn generate_bin(package: &str) -> Result<(), String> {
-    let elf_path = PathBuf::from(format!("target/thumbv6m-none-eabi/release/{}", package));
-    let bin_path = bin_path(package);
+/// Puts the `.bin` file beside the ELF file, and gives its path.
+fn generate_bin(elf_path: &str) -> Result<PathBuf, String> {
+    let elf_path = PathBuf::from(elf_path);
+    let bin_path = elf_path.with_extension("bin");
 
     if !elf_path.exists() {
         return Err(format!("ELF binary not found at {}", elf_path.display()));
     }
 
-    println!("Generating .bin file for {}...", package);
+    println!("Generating .bin file for {}...", elf_path.display());
 
     let output = Command::new("arm-none-eabi-objcopy")
         .args([
@@ -488,13 +541,13 @@ fn generate_bin(package: &str) -> Result<(), String> {
     if !output.status.success() {
         return Err(format!(
             "Failed to generate .bin file for {}:\n{}",
-            package,
+            elf_path.display(),
             String::from_utf8_lossy(&output.stderr)
         ));
     }
 
     println!("✓ Generated {}", bin_path.display());
-    Ok(())
+    Ok(bin_path)
 }
 
 fn run_probe_rs_reset() -> Result<(), String> {
@@ -653,6 +706,7 @@ fn print_usage() {
          \trun         Build and run the specified target (bootloader, application, or firmware-loader-cli)\n\
          \tattach      Attach to the specified target with probe-rs (bootloader or application)\n\
          \tsize        Check the built firmware against its flash limits and static RAM baseline\n\
+         \ttest-code   Check that the built bootloader or application has no test commands, or that the test image has\n\
          \tcoverage    Check that every requirement that is built has a test\n\
          \tupdate-golden  Accept the current screens as the reference images\n\
          \thelp        Show this help message\n\
@@ -660,6 +714,7 @@ fn print_usage() {
          Targets:\n\
          \tbootloader              Build/flash/run/attach the bootloader\n\
          \tapplication             Build/flash/run/attach the application\n\
+         \ttest-image              Build the application with the test commands. Never release it\n\
          \tfirmware-loader-cli     Build/run the firmware-loader-cli (x86_64)\n\
          \tboth                    Build/flash both (bootloader and application, default if target not specified for build/flash)\n\
          \n\
@@ -680,6 +735,7 @@ fn print_usage() {
          \tcargo xtask attach application                       # Attach to application with probe-rs\n\
          \tcargo xtask size                                     # Check the size of both, after building\n\
          \tcargo xtask size --update                            # Accept the current static RAM as the baseline\n\
+         \tcargo xtask test-code application                    # Check that a release has no test commands, after building\n\
          \nWASM/WEB EXAMPLES:\n\
          \tcargo xtask wasm                                     # Build WASM (dev mode)\n\
          \tcargo xtask wasm --release                           # Build WASM (release/optimized)\n\
@@ -791,5 +847,34 @@ mod tests {
         assert!(parse(&["size", "--other"]).is_err());
         assert!(parse(&["size", "firmware-loader-cli"]).is_err());
         assert!(parse(&["size", "host-core"]).is_err());
+    }
+
+    #[test]
+    fn test_code_takes_one_firmware_image() {
+        for (name, for_tests) in [
+            ("bootloader", false),
+            ("application", false),
+            ("test-image", true),
+        ] {
+            let Ok(Command_::TestCode(image)) = parse(&["test-code", name]) else {
+                panic!("{name} was refused");
+            };
+            assert_eq!(image.for_tests, for_tests, "{name}");
+        }
+        assert!(parse(&["test-code"]).is_err());
+        assert!(parse(&["test-code", "both"]).is_err());
+        assert!(parse(&["test-code", "host-core"]).is_err());
+    }
+
+    #[test]
+    fn the_test_image_can_only_be_built() {
+        assert!(matches!(
+            parse(&["build", "test-image"]),
+            Ok(Command_::Build(BuildTarget::TestImage))
+        ));
+        assert!(parse(&["size", "test-image"]).is_err());
+        assert!(parse(&["attach", "test-image"]).is_err());
+        assert!(execute_command(Command_::Flash(BuildTarget::TestImage)).is_err());
+        assert!(execute_command(Command_::Run(BuildTarget::TestImage, vec![])).is_err());
     }
 }

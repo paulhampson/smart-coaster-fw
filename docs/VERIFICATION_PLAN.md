@@ -2,8 +2,8 @@
 
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
-- **Status:** partly built. The off-device layers run in CI, except for the checks listed under "Starting point". The
-  on-target rig, its tests and the release gate are not built yet.
+- **Status:** partly built. The off-device layers run in CI. The test image is built too. The on-target rig, its tests
+  and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -66,12 +66,11 @@ Three decisions shape the plan:
 
 ### Starting point
 
-- CI builds the bootloader, application, command-line tool and web page, and runs the L0 static checks except ST-4.
+- CI builds the bootloader, application, test image, command-line tool and web page, and runs all the L0 static checks.
   The `unit and component` job runs all the unit tests (section 3.2) and component tests (section 3.3). It also
   compares every screen in section 3.4 with its reference image, and runs XFR. The `system` job runs SIM and CLI, and the
   `web` job runs WEB.
-- T1 to T6 (section 2) are done. Of T7, the commands themselves are done, and run in the simulated coaster. The USB
-  serial device is not. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
+- T1 to T7 (section 2) are done. All the application logic is in `smartcoaster-core`, and the bootloader's download loop
   is in `smartcoaster-bootloader-core`.
 - Those two crates, `smartcoaster-messages`, `smartcoaster-host-core` and `smartcoaster-shared-utils` build and run tests
   on a computer. The application and bootloader crates do not, because they depend on `embassy-rp`.
@@ -120,8 +119,8 @@ settings can be faked without further change.
 |---|---|---|
 | ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference, or any warning not in the crate's list of allowed existing findings (`[lints.clippy]` in its `Cargo.toml`) |
 | ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails, or the application's `.bin` file does not hold its version |
-| ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated |
-| ST-4 | The release image contains no test command code | A `test_cli` symbol is found |
+| ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated. The test image is not measured, but does not link if it exceeds 2 MB |
+| ST-4 | The release bootloader and application contain no test command code | The text `test_cli` is anywhere in the ELF file, which holds the names of all modules, also of code that was merged into other functions. It also fails if the names were removed from the file, or if the test image does not have the text, because the check would then prove nothing |
 | ST-5 | `cargo deny` | A dependency has a known vulnerability, an incompatible licence, or comes from an unapproved source. Unsound, unmaintained and yanked dependencies are reported but do not fail |
 | ST-6 | Requirement coverage: `cargo xtask coverage` | An Implemented or Partial requirement has no test, or the tables in section 9 are wrong |
 
@@ -218,8 +217,18 @@ A text interface over USB serial, compiled only with the `test-cli` feature.
 - **Identity:** the same VID and PID as the bootloader (`0x1209`, `0x4004`), with the product name `SmartCoaster Test`.
   The host uses the product name to tell the two apart.
 - **Test image only:** the release application still does not start the USB peripheral.
+- **Building it:** `cargo xtask build test-image`. It is the application with the feature `test-cli`, in a build profile of
+  its own, `test-image`. The profile has the same settings as a release but its own folder, so one image cannot take the
+  place of the other.
 - **Runs in:** the high-priority executor, for both the USB device task and the command task, so it still answers when the
-  display or storage task is busy or stuck.
+  display or storage task is busy or stuck. If the storage does not answer within 0.5 s, `status` gives `layout=-`.
+  Commands that read or write settings or the history have to wait for the storage.
+- **Nobody reading:** if the computer does not collect a packet within 0.5 s, the coaster drops the rest of that reply. It
+  is then ready for the next request.
+- **With other USB features:** a feature that needs USB in the application (NVM-10, NVM-11) adds its own serial port or
+  other interface to the same USB device. In the test image, the port for test commands comes last, so that a feature has
+  the same interface numbers in both images. The test program takes the last serial port of the device called
+  `SmartCoaster Test`. Until such a feature exists, it is the only one.
 - **Not available:** before the computer has recognised the USB device, after a panic, or while the debug probe has halted
   the processor. Tests use SWD at those times.
 - **Never changes behaviour:** commands act on the coaster's inputs and read its state. They do not call application
@@ -250,7 +259,13 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
   arrives twice, the coaster repeats the final line and does not carry out the command again. A command that only reads
   is carried out again, because its reply can be too long to store. USB does not lose characters while interrupts are off
   for a flash erase, but replies are delayed, and one can be lost if the connection drops.
-- The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line before restarting.
+- The test image forgets the last request, and any unfinished one, when a program opens or closes the port. The next
+  program can therefore use the same sequence numbers. A host must not send a request again after it has opened the port
+  again, because the coaster could carry it out twice. It starts a new sequence. The simulated coaster cannot see its port
+  open or close, so there a program starts with a command that only reads, such as `version`.
+- The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line, takes itself
+  off the USB bus and then restarts. Restarting the processor alone does not take it off the bus. After a reset by the
+  debug probe, the port therefore stays until the application starts again, but does not answer.
   The host never repeats `reset`: it treats the port closing as success, waits for the port to return, with a time limit,
   and starts a new sequence.
 - A reply whose length is an exact multiple of 64 bytes is followed by an empty USB packet, so that the host does not wait
@@ -274,7 +289,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `display dump` | Send the current frame (section 5) |
 | `led get` | The last 12 colours sent to the LEDs |
 | `tasks` | Time since each task last ran, and messages waiting in each channel |
-| `mem` | Heap used and peak, and peak stack use. The simulated coaster cannot measure its stack |
+| `mem` | Heap used, peak and size, and stack peak and size. The simulated coaster cannot measure its stack |
 | `reset` | Restart the coaster |
 
 **How inputs are injected.** The three encoder lines have 5.1 kΩ pull-ups, and the contacts connect them to ground.
@@ -284,8 +299,9 @@ Interrupts, the debouncer and the encoder decoder are all tested. Using the phys
   pulls the line low, then lets go. The pin voltage really changes.
 - **Encoder:** each step changes both lines, and the knob can rest with both contacts closed. Pulling a line low then
   does nothing, and driving it high would short the RP2040's output to ground. The command therefore overrides the level
-  that the chip reads from the pin, and the one that its interrupt sees. The pin voltage does not change, and the
-  physical knob has no effect until the command lets go.
+  that the chip reads from the pin, and the one that its interrupt sees. The pin voltage does not change. The command lets
+  go at its end if the lines are then as the knob itself has them, which is after an even number of steps in all. Until
+  then, the physical knob has no effect.
 
 **How weights are injected.** The replacement is at `AsyncStrainGaugeInterface`, the lowest software level above the
 HX711 driver. Filtering, calibration and drink detection therefore run as normal. `weight set` converts grams to counts
@@ -314,7 +330,7 @@ flowchart LR
   a frame only if the counter is even and the same before and after reading. If the display stops answering part-way
   through a frame, the counter stays odd until the next complete one.
 - **Transfer:** `display dump` sends 16 lines of 64 bytes in hexadecimal, each with the usual CRC. That is about
-  2.4 KB. The time it takes over USB has not been measured.
+  2.4 KB, and took 16 ms over USB on a coaster.
 - **Same decoder everywhere:** L2, L3 and L4 all produce the same PNG format and can share reference images.
 - **Trial:** a recorder of this design, run against the real `sh1106` 0.5.0 driver on a computer, matched the drawn image
   in all 8,192 pixels. The driver writes from column 2 of the controller's 132, so the recorder removes that offset.
@@ -496,11 +512,11 @@ flowchart LR
 
 | Job | Contents | Runs on | Time target |
 |---|---|---|---|
-| `static` | ST-1, ST-4 to ST-6 | Every pull request, push to `main` and tag | 5 min |
+| `static` | ST-1, ST-5 and ST-6 | Every pull request, push to `main` and tag | 5 min |
 | `unit and component` | UT, CT, UI, XFR | Same | 5 min |
 | `system` | SIM, CLI | Same | 10 min |
 | `web` | WEB | Same | 5 min |
-| `build` | ST-2, then ST-3 on the files it built; stores the release files and the test image | Same | As today |
+| `build` | ST-2, then ST-3 and ST-4 on the files it built; stores the release files and the test image | Same | As today |
 | `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |
 | `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
 
@@ -723,6 +739,9 @@ the pull request that builds it.
 | SYS-05 | ST-2 | - |
 | SYS-06 | - | Shown by the release workflow running |
 | SYS-08 | UT-CALC | - |
+| SYS-09 | SIM-CLI, ST-2 | HT-04, HT-08, HT-16, HT-17 |
+| SYS-10 | SIM-CLI | HT-07, RT-03 |
+| SYS-11 | ST-4 | - |
 
 ## 10. What automation does not cover
 
