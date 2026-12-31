@@ -13,13 +13,22 @@
 BOOT-01 says that holding the button for 2 s at power-on starts update mode. The released v2026.1.0 bootloader needs
 4.56 s, and starts the application if the button is let go after 2.5 s.
 
-The current bootloader, which has not been released, has the same steps. It is being measured on a coaster, and the result
-will be added here.
+The current bootloader, which has not been released, does the same. It was built from commit `a8998b5` and measured on a
+coaster with a debug probe, which held the button's line low from start-up. The times come from the coaster's own timer:
+
+| Button | Result |
+|---|---|
+| Held, 3 tries | Update mode after 4.553, 4.551 and 4.557 s |
+| Let go after 2.5 s | The application started |
+| Let go after 1.0 s | The application started |
 
 **The cause.** The check waits 50 ms, asks for the hold message and reads the button, 40 times over. 40 waits of 50 ms are
 2 s only if nothing else takes time. But each request redraws the whole screen, and the drawing blocks the processor. It
 sends about 1,080 bytes over a 100 kHz bus, which takes at least 97 ms. The next check has to wait for it, so each of the
 40 steps takes as long as one drawing. 4.56 s divided by 40 is 114 ms.
+
+This explains the measured time, but the time of one drawing was not measured by itself. The repeat on a coaster, with the
+fix, will confirm the cause.
 
 The test of the check did not find this, because drawing takes no time in it.
 
