@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | HOST-03, HOST-04. Their status does not change |
 | **Related** | Fixes [#68](https://github.com/paulhampson/smart-coaster-fw/issues/68), which was seen in [DR-0017](DR-0017-report-rejected-firmware.md). Follows [DR-0040](DR-0040-connect-again-after-a-failed-upload.md) |
 

@@ -78,6 +78,19 @@ const connect = (page) => page.click('#connect-btn');
 
 const waitForLog = (page, text) => page.locator('#log', {hasText: text}).waitFor();
 
+/** Checks that an upload has failed, and that `message` is the only error in the log. */
+async function assertFailsOnce(page, message) {
+    await page.getByText('Status: Upload Failed').waitFor();
+    // The last line after a failure
+    await waitForLog(page, 'To try again');
+    await assertErrors(page, [`Upload failed: ${message}`]);
+}
+
+const assertErrors = async (page, expected) => {
+    const lines = await page.locator('#log .error').allInnerTexts();
+    assert.deepEqual(lines.map((line) => line.replace(/^\[[\d:]+\] /, '')), expected);
+};
+
 const assertStarts = (flash, firmware) =>
     assert.ok(flash.subarray(0, firmware.length).equals(firmware), 'the wrong firmware starts');
 
@@ -210,8 +223,7 @@ check('HOST-03: reports an empty file', async (t) => {
     await chooseFile(page, image(0));
     await connect(page);
 
-    await page.getByText('Status: Upload Failed').waitFor();
-    await waitForLog(page, 'Upload failed: The firmware file is empty.');
+    await assertFailsOnce(page, 'The firmware file is empty.');
 });
 
 // The messages of the coaster, as it sends them for chunks of 256 bytes
@@ -230,10 +242,17 @@ for (const [name, replace, message] of [
         await chooseFile(page, image(3000));
         await connect(page);
 
-        await page.getByText('Status: Upload Failed').waitFor();
-        await waitForLog(page, `Upload failed: ${message}`);
+        await assertFailsOnce(page, message);
     });
 }
+
+check('HOST-03: reports a failure to send', async (t) => {
+    const {page} = await openPage(t, {failsToSendAtMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+
+    await assertFailsOnce(page, 'The device has been lost.');
+});
 
 check('HOST-04: reports a rejected image', async (t) => {
     const {page, flashAfterRestart} = await openPage(t, {rejectsImage: true});
@@ -244,9 +263,8 @@ check('HOST-04: reports a rejected image', async (t) => {
     // The page either reports an error or says that all is well
     await page.getByText('Upload failed:').or(page.getByText('Firmware transfer completed')).first().waitFor();
     assert.equal(await page.getByText('Firmware transfer completed').count(), 0, 'reported as a success');
-    await waitForLog(
-        page, 'Upload failed: The coaster rejected the firmware because it arrived damaged. It keeps its old firmware.');
-    await page.getByText('Status: Upload Failed').waitFor();
+    await assertFailsOnce(
+        page, 'The coaster rejected the firmware because it arrived damaged. It keeps its old firmware.');
 });
 
 check('HOST-04: reports a coaster that is unplugged', async (t) => {
@@ -254,8 +272,7 @@ check('HOST-04: reports a coaster that is unplugged', async (t) => {
     await chooseFile(page, image(3000));
     await connect(page);
 
-    await page.getByText('Status: Upload Failed').waitFor();
-    await waitForLog(page, 'Upload failed: The device has been lost.');
+    await assertFailsOnce(page, 'The device has been lost.');
     assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
 });
 
@@ -352,6 +369,18 @@ check('HOST-03: can disconnect from a coaster that has stopped reading', async (
     await page.getByText('Status: Disconnected').waitFor();
     assert.ok(await page.locator('#connect-btn').isEnabled(), 'the page does not let the user connect again');
     assert.equal(await page.getByText('To try again').count(), 0, 'advice for a failure, but the user chose to stop');
+    await assertErrors(page, []);
+});
+
+check('HOST-03: can disconnect while waiting for the coaster', async (t) => {
+    const {page} = await openPage(t, {ignoresMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.waitForFunction(() => document.getElementById('log').textContent.match(/Sent \d+ bytes/g)?.length === 5);
+    await page.click('#disconnect-btn');
+
+    await page.getByText('Status: Disconnected').waitFor();
+    await assertErrors(page, []);
 });
 
 check('HOST-05: shows its own version and the latest firmware version', async (t) => {

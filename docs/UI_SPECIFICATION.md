@@ -395,8 +395,9 @@ The log shows successes in green, information in blue and errors in red, each wi
 user to wait while the coaster installs the firmware and starts. Choosing Connect with no firmware loaded only adds an
 error to the log. An upload stops with an error after 120 s.
 
-After a failed upload, the log says "To try again, restart the coaster in update mode, then connect again". The firmware
-file stays loaded.
+A failed upload adds one error to the log, "Upload failed:" with the reason. Then the log says "To try again, restart the
+coaster in update mode, then connect again". The firmware file stays loaded. If the user chooses Disconnect during an
+upload, the log shows no error.
 
 Debug messages are grey, and hidden unless **Show debug messages** is ticked. There are several for each chunk.
 

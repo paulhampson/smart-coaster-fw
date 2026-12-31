@@ -286,31 +286,25 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         await disconnectDevice();
     });
 
-    async function processSessionHandler(incomingBytes) {
-        try {
-            log(`Processing ${incomingBytes.length} bytes from device`, 'debug');
-            loader.handle_incoming_bytes(incomingBytes);
+    // Errors here and in runUploadLoop() are not logged where they happen. startUpload() logs each one once
+    function processSessionHandler(incomingBytes) {
+        log(`Processing ${incomingBytes.length} bytes from device`, 'debug');
+        loader.handle_incoming_bytes(incomingBytes);
 
-            // Check progress
-            const progress = loader.get_progress();
-            if (progress) {
-                log(`Progress: ${progress.current_chunk}/${progress.max_chunks}`, 'debug');
-                if (progress.max_chunks > 0 && progress.current_chunk > lastChunk) {
-                    updateProgress(progress);
-                    lastChunk = progress.current_chunk;
-                }
+        // Check progress
+        const progress = loader.get_progress();
+        if (progress) {
+            log(`Progress: ${progress.current_chunk}/${progress.max_chunks}`, 'debug');
+            if (progress.max_chunks > 0 && progress.current_chunk > lastChunk) {
+                updateProgress(progress);
+                lastChunk = progress.current_chunk;
             }
+        }
 
-            // Check if session ended
-            const sessionEnded = loader.is_session_ended();
-            if (sessionEnded) {
-                log('Session ended', 'success');
-            }
-        } catch (err) {
-            // Log more details about the error
-            log(`Session handler error: ${err.message}`, 'error');
-            console.error('Session handler error details:', err);
-            throw err;
+        // Check if session ended
+        const sessionEnded = loader.is_session_ended();
+        if (sessionEnded) {
+            log('Session ended', 'success');
         }
     }
 
@@ -329,18 +323,12 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
 
             // Send any pending data
             if (!txPending) {
-                try {
-                    const bytesToSend = loader.get_bytes_to_send();
-                    if (bytesToSend && bytesToSend.length > 0) {
-                        log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
-                        await writer.write(new Uint8Array(bytesToSend));
-                        log(`Sent ${bytesToSend.length} bytes`, 'debug');
-                        txPending = true;
-                    }
-                } catch (err) {
-                    log(`Error in get_bytes_to_send: ${err.message}`, 'error');
-                    console.error('get_bytes_to_send error:', err);
-                    throw new Error(`Failed to get/send data: ${err.message}`);
+                const bytesToSend = loader.get_bytes_to_send();
+                if (bytesToSend && bytesToSend.length > 0) {
+                    log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
+                    await writer.write(new Uint8Array(bytesToSend));
+                    log(`Sent ${bytesToSend.length} bytes`, 'debug');
+                    txPending = true;
                 }
             }
 
@@ -362,7 +350,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     txPending = false;
 
                     // Process incoming bytes
-                    await processSessionHandler(value);
+                    processSessionHandler(value);
 
                     // Check if session has ended
                     if (loader.is_session_ended()) {
@@ -377,8 +365,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     log(`[Loop ${loopCount}] Read timeout (expected), continuing...`, 'debug');
                     await new Promise(resolve => setTimeout(resolve, 10));
                 } else {
-                    log(`Error during read: ${err.message}`, 'error');
-                    console.error('Read error details:', err);
                     throw err;
                 }
             }
@@ -464,7 +450,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             log(`Firmware size: ${(firmwareData.byteLength / 1024).toFixed(2)} KB`, 'info');
 
             // Initialize session by sending zero-length buffer (triggers hello message)
-            await processSessionHandler(new Uint8Array(0));
+            processSessionHandler(new Uint8Array(0));
 
             log('Transferring firmware to device...', 'success');
             log('Waiting for device response...', 'info');
@@ -484,13 +470,15 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                 await disconnectDevice();
             }
         } catch (err) {
-            console.error('Full error:', err);
-            log(`Upload failed: ${err.message}`, 'error');
-            // Not if the user chose Disconnect, which closes the connection and sets the status itself
+            // Choosing Disconnect is not a failure, and closes the connection and sets the status itself
             if (isConnected) {
+                console.error('Full error:', err);
+                log(`Upload failed: ${err.message}`, 'error');
                 setStatus('Upload Failed');
                 await closeConnection();
                 log('To try again, restart the coaster in update mode, then connect again', 'info');
+            } else {
+                log(`Upload stopped by the user: ${err.message}`, 'debug');
             }
         } finally {
             isUploading = false;
