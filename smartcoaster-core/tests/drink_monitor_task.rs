@@ -34,6 +34,7 @@ use smartcoaster_core::hmi::messaging::HmiMessage;
 use smartcoaster_core::hmi::rotary_encoder::Direction;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
+use smartcoaster_core::storage::historical::manager::LOG_STORE;
 use smartcoaster_core::storage::historical::{
     DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry,
 };
@@ -671,5 +672,67 @@ fn each_scale_error_is_sent_once() {
             assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
             put(&scale, 500.0).await;
         }
+    });
+}
+
+#[test]
+#[req("MON-05", "MON-08")]
+fn a_drink_logged_as_midnight_passes_stays_in_the_old_day() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        clean_start(&flash, time(30, 23, 59, 50)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            // The storage task keeps the log to itself like this while it uses the flash
+            let log = LOG_STORE.lock().await;
+            put(&scale, 350.0).await;
+            RTC_TIME_UPDATE.sender().send(time(31, 0, 0, 0));
+            drop(log);
+            wait_ms(NOTICED_MS).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(150.0));
+        assert_eq!(drinks_in_flash(&flash).await, [150.0]);
+
+        clean_start(&flash, time(31, 0, 0, 30)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            assert_last(&sent.take(), Update::TotalConsumed(0.0));
+        })
+        .await;
+    });
+}
+
+/// The records stay in the log for weeks, so they must not count in all that time.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_logged_while_the_clock_was_ahead_do_not_count_after_a_restart() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        let ahead = NaiveDate::from_ymd_opt(2027, 5, 1).unwrap();
+        clean_start(&flash, ahead.and_hms_opt(10, 0, 0).unwrap()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            RTC_TIME_UPDATE.sender().send(morning());
+            wait_ms(MINUTE_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 320.0).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(30.0));
+
+        clean_start(&flash, time(30, 10, 5, 0)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::TotalConsumed(30.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(30.0));
+        })
+        .await;
     });
 }

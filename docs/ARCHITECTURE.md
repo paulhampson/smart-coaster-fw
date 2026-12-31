@@ -458,8 +458,9 @@ agree. `FLASH_SIZE` and the storage sizes are repeated as constants in the Rust 
 | `0x10010000` | `0x10011000` | 4 KB | Bootloader state |
 | `0x10011000` | `0x10211000` | 2 MB | Active partition: the running application |
 | `0x10211000` | `0x10412000` | 2 MB + 4 KB | DFU partition: new or previous firmware |
-| `0x10412000` | `0x10FF6000` | About 11.9 MB | Unused |
-| `0x10FF6000` | `0x10FFE000` | 32 KB | Consumption log |
+| `0x10412000` | `0x10DF6000` | About 9.9 MB | Unused |
+| `0x10DF6000` | `0x10FF6000` | 2 MB | Consumption log |
+| `0x10FF6000` | `0x10FFE000` | 32 KB | Former consumption log. Its records are moved at the first start after an update |
 | `0x10FFE000` | `0x11000000` | 8 KB | Settings |
 
 The DFU partition is one 4 KB page larger than the active one because the swap method needs a spare page.
@@ -505,8 +506,21 @@ data:
 | 27-34 | Daily target time |
 | 35-39 | Consumption since the last entry (float) |
 
-Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp and the last
-field. A full log holds 596 to 680 entries, which is 9.9 to 11.3 hours at one entry a minute.
+Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp, the total and the
+last field. A full log holds 43,436 to 43,520 entries, which is about 30 days at one entry a minute.
+
+The timestamp is the time that the total was worked out, not the time of writing. After a restart, the day's total is
+restored from today's entries, oldest first. After each one it is the larger of the total so far plus the entry's
+consumption, and the entry's own total. Drinks that have been erased from the log are therefore still counted. The first
+entry after a restart has a total of 0, because it is written before the total is restored.
+
+Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. The time of every
+entry is checked, because the clock can have been changed. The drink monitor leaves out entries with a time that is still
+to come. Clearing erases one sector at a time and leaves out empty ones, because interrupts are off during an erase. A
+request to read the log during clearing is answered as if it were empty.
+
+Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
+copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
 
 ## 7. Application behaviour
 
@@ -761,10 +775,10 @@ sequenceDiagram
     DM->>LS: Queue read from one hour ago
     DM->>DM: Subscribe to LOG_READ_CHANNEL and wait
     Note over ST: Up to 200 ms later
-    ST->>LS: Take the request and keep the lock
-    ST->>FL: Find the first entry, 5 at a time
+    ST->>LS: Take the request
+    ST->>FL: Skip the entries before the start time
     loop Until there are no more entries
-        ST->>FL: Read up to 5 entries
+        ST->>FL: Read an entry
         ST->>DM: Record, one at a time (depth 1)
         DM->>DM: Add to last-hour total
     end

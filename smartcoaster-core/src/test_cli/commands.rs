@@ -28,14 +28,15 @@ use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeri
 use crate::hmi::screens::settings_screens::about::BuildInfo;
 use crate::rtc::accessor::{RtcAccessor, set_date_time};
 use crate::storage::historical::manager::{LOG_STORE, process_log_queues};
-use crate::storage::historical::{DATA_BUFFER_SIZE, LogEncodeDecode, RetrievedLogEntry};
+use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
 use crate::storage::settings::accessor::FlashSettingsAccessor;
 use crate::storage::settings::messaging::SETTINGS_CHANNEL;
 use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::storage::storage_manager::{StorageManager, StoredLogConfig};
+use crate::storage::storage_manager::{LogRecord, StorageManager, StoredLogConfig};
 use crate::weight::messaging::{WeightChannel, WeightRequestChannel};
 use chrono::{NaiveDateTime, TimeDelta};
 use core::fmt::{Arguments, Write};
+use core::ops::ControlFlow;
 use core::sync::atomic::{AtomicBool, Ordering};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
@@ -581,41 +582,45 @@ where
 
     async fn log_count(&self) -> Result<usize, &'static str> {
         let mut storage = self.storage.lock().await;
-        let mut buffer = [[0; DATA_BUFFER_SIZE]; 5];
         let mut count = 0;
-        loop {
-            let found = storage
-                .get_log_items(&self.log, count, buffer.len(), &mut buffer)
-                .await;
-            count += match found.map_err(|_| STORAGE)? {
-                0 => return Ok(count),
-                found => found,
-            };
-        }
+        let add = async |_: &LogRecord| {
+            count += 1;
+            ControlFlow::Continue(())
+        };
+        storage
+            .read_log(&self.log, add)
+            .await
+            .map_err(|_| STORAGE)?;
+        Ok(count)
     }
 
     /// The newest records, with the oldest of them first.
     async fn dump_log(&self, wanted: usize, replies: &mut Replies<'_, impl Connection>) -> Outcome {
-        let count = self.log_count().await?;
-        for index in count.saturating_sub(wanted)..count {
-            let mut buffer = [[0; DATA_BUFFER_SIZE]; 1];
-            {
-                let mut storage = self.storage.lock().await;
-                let found = storage
-                    .get_log_items(&self.log, index, 1, &mut buffer)
-                    .await;
-                if found.map_err(|_| STORAGE)? == 0 {
-                    break;
-                }
+        let mut to_skip = self.log_count().await?.saturating_sub(wanted);
+        let mut outcome = Ok(());
+        let send = async |record: &LogRecord| {
+            if to_skip > 0 {
+                to_skip -= 1;
+                return ControlFlow::Continue(());
             }
-            let entry = RetrievedLogEntry::from_buffer(&buffer[0]).map_err(|_| STORAGE)?;
-            let data = DrinkMonitorLogData::from_bytes(&entry.data).map_err(|_| STORAGE)?;
+            let entry = RetrievedLogEntry::from_buffer(record.buffer());
+            let data = entry
+                .as_ref()
+                .map(|entry| DrinkMonitorLogData::from_bytes(&entry.data));
+            let (Ok(entry), Ok(Ok(data))) = (&entry, data) else {
+                outcome = Err(STORAGE);
+                return ControlFlow::Break(());
+            };
             let (time, drink) = (entry.timestamp, data.get_last_consumption());
             let total = data.total();
             let line = format_args!("time={time:?} drink={drink:.1} total={total:.1}");
             replies.data(line).await;
-        }
-        Ok(())
+            ControlFlow::Continue(())
+        };
+        let mut storage = self.storage.lock().await;
+        let read = storage.read_log(&self.log, send).await;
+        read.map_err(|_| STORAGE)?;
+        outcome
     }
 
     /// Adds records of no consumption, one minute apart, the last of them now.

@@ -16,12 +16,13 @@ use crate::logging::{Debug2Format, debug, error, trace, warn};
 use crate::storage::historical::DATA_BUFFER_SIZE;
 use crate::storage::settings::StorageError;
 use core::future::Future;
-use core::ops::Range;
+use core::ops::{ControlFlow, Range};
+use embassy_futures::yield_now;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_time::{Duration, Timer};
 use embedded_storage_async::nor_flash::NorFlash;
-use sequential_storage::cache::NoCache;
+use sequential_storage::cache::{NoCache, PageStateCache};
 use sequential_storage::map;
 use sequential_storage::map::Value;
 
@@ -29,6 +30,27 @@ use sequential_storage::map::Value;
 pub struct StoredLogConfig {
     pub storage_range: Range<u32>,
     pub allow_overwrite_old: bool,
+}
+
+/// The most sectors that a log can have
+pub const MAX_LOG_SECTORS: usize = 512;
+
+/// One record of a log, as it is in flash
+#[derive(Clone, Copy, PartialEq)]
+pub struct LogRecord {
+    /// Zeros follow the record
+    buffer: [u8; DATA_BUFFER_SIZE],
+    length: usize,
+}
+
+impl LogRecord {
+    pub fn buffer(&self) -> &[u8; DATA_BUFFER_SIZE] {
+        &self.buffer
+    }
+
+    pub fn data(&self) -> &[u8] {
+        &self.buffer[..self.length]
+    }
 }
 
 pub trait StorageManager {
@@ -52,9 +74,27 @@ pub trait StorageManager {
         data: &[u8],
     ) -> impl Future<Output = Result<(), StorageError>>;
 
+    /// Erases one sector of a log, unless it is empty already. Gives `false` if the log has no sector with this number.
+    ///
+    /// Interrupts are off during an erase, so a log must not be erased in one go.
+    fn clear_log_sector(
+        &mut self,
+        config: &StoredLogConfig,
+        sector: usize,
+    ) -> impl Future<Output = Result<bool, StorageError>>;
+
+    /// Erases a log. Other tasks can run after each sector.
     fn clear_log_data(
         &mut self,
         config: &StoredLogConfig,
+    ) -> impl Future<Output = Result<(), StorageError>>;
+
+    /// Gives each record of a log to `visit`, from the oldest to the newest, until it breaks. Other tasks can run after
+    /// about each sector.
+    fn read_log(
+        &mut self,
+        config: &StoredLogConfig,
+        visit: impl AsyncFnMut(&LogRecord) -> ControlFlow<()>,
     ) -> impl Future<Output = Result<(), StorageError>>;
 
     fn get_space_remaining(
@@ -231,20 +271,88 @@ where
         Ok(())
     }
 
-    async fn clear_log_data(&mut self, config: &StoredLogConfig) -> Result<(), StorageError> {
-        if !self.flash.is_some() {
-            error!("Trying to read from storage before initialisation");
+    async fn clear_log_sector(
+        &mut self,
+        config: &StoredLogConfig,
+        sector: usize,
+    ) -> Result<bool, StorageError> {
+        let Some(flash) = self.flash.as_mut() else {
+            error!("Trying to clear a log before initialisation");
             return Err(StorageError::NotInitialized);
+        };
+        let sector_size = F::ERASE_SIZE as u32;
+        let start = config.storage_range.start + sector as u32 * sector_size;
+        let end = start + sector_size;
+        if end > config.storage_range.end {
+            return Ok(false);
         }
 
-        let flash = self.flash.as_mut().unwrap();
-        sequential_storage::erase_all(flash, config.storage_range.clone())
-            .await
-            .map_err(|_| {
-                error!("Unable to erase data.");
-                StorageError::EraseError
+        let mut buffer = [0; DATA_BUFFER_SIZE];
+        for offset in (start..end).step_by(buffer.len()) {
+            flash.read(offset, &mut buffer).await.map_err(|_| {
+                error!("Unable to read a log sector.");
+                StorageError::RetrieveError
             })?;
+            if buffer != [0xFF; DATA_BUFFER_SIZE] {
+                flash.erase(start, end).await.map_err(|_| {
+                    error!("Unable to erase data.");
+                    StorageError::EraseError
+                })?;
+                break;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn clear_log_data(&mut self, config: &StoredLogConfig) -> Result<(), StorageError> {
+        let mut sector = 0;
+        while self.clear_log_sector(config, sector).await? {
+            sector += 1;
+            yield_now().await;
+        }
         Ok(())
+    }
+
+    async fn read_log(
+        &mut self,
+        config: &StoredLogConfig,
+        mut visit: impl AsyncFnMut(&LogRecord) -> ControlFlow<()>,
+    ) -> Result<(), StorageError> {
+        let Some(flash) = self.flash.as_mut() else {
+            error!("Trying to read a log before initialisation");
+            return Err(StorageError::NotInitialized);
+        };
+        // The cache would go past its end
+        assert!(config.storage_range.len() <= MAX_LOG_SECTORS * F::ERASE_SIZE);
+        let mut cache = PageStateCache::<MAX_LOG_SECTORS>::new();
+        let mut records =
+            sequential_storage::queue::iter(flash, config.storage_range.clone(), &mut cache)
+                .await
+                .map_err(|_| {
+                    error!("Unable to get iterator for NVM queue");
+                    StorageError::RetrieveError
+                })?;
+
+        let mut bytes_read = 0;
+        loop {
+            let mut buffer = [0; DATA_BUFFER_SIZE];
+            let entry = records.next(&mut buffer).await.map_err(|_| {
+                error!("Failed to read a log record");
+                StorageError::RetrieveError
+            })?;
+            let Some(entry) = entry else {
+                return Ok(());
+            };
+            let length = entry.len();
+            if visit(&LogRecord { buffer, length }).await.is_break() {
+                return Ok(());
+            }
+            bytes_read += length;
+            if bytes_read >= F::ERASE_SIZE {
+                bytes_read = 0;
+                yield_now().await;
+            }
+        }
     }
 
     async fn get_space_remaining(&mut self, config: &StoredLogConfig) -> Result<u32, StorageError> {

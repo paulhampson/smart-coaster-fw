@@ -12,8 +12,8 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! CT-STO, in part: the power is lost at every step of each flash write and erase in turn. NVM-01, NVM-04, SET-10,
-//! WGH-04, DSP-08.
+//! CT-STO, in part: the power is lost at every step of each flash write and erase in turn. NVM-01, NVM-02, NVM-04,
+//! SET-10, WGH-04, DSP-08.
 //!
 //! After each, the storage is started again from what is in the flash.
 

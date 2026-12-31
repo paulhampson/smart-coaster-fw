@@ -18,7 +18,7 @@ mod common;
 
 use chrono::{NaiveDateTime, NaiveTime, TimeDelta};
 use common::golden::Golden;
-use common::{assert_near, calibrated_coaster, load, number};
+use common::{assert_near, calibrated_coaster, load, number, restart};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 
@@ -209,5 +209,38 @@ fn a_day_of_drinks_is_counted() {
     load(&mut coaster, vessel - 70.0);
     diary.check(&mut coaster);
     screens.add_pixels("next-day", coaster.screen());
+    screens.check();
+}
+
+#[test]
+#[req("MON-08")]
+fn the_total_of_a_long_day_survives_a_restart() {
+    let mut coaster = calibrated_coaster("long-day");
+    coaster.send(&format!("setting set target-daily {DAILY_TARGET}"));
+    coaster.send("setting set target-time 20:00:00");
+    let today = now(&mut coaster).date();
+    let mut diary = Diary::default();
+    load(&mut coaster, FULL);
+    // By the evening, the log has no room left for the first two
+    for (hour, amount) in [(8, 500.0), (9, 400.0), (14, 500.0), (19, 500.0)] {
+        wait_until(&mut coaster, today.and_hms_opt(hour, 30, 0).unwrap());
+        load(&mut coaster, 0.0);
+        diary.0.push((now(&mut coaster), amount));
+        load(&mut coaster, FULL - amount);
+        load(&mut coaster, 0.0);
+        load(&mut coaster, FULL);
+    }
+    wait_until(&mut coaster, today.and_hms_opt(21, 0, 0).unwrap());
+    diary.check(&mut coaster);
+
+    restart(&mut coaster);
+    // Placing the vessel shows the monitoring screen
+    load(&mut coaster, FULL);
+    diary.check(&mut coaster);
+    let mut screens = Golden::new("long-day");
+    // A layout that shows the total and its target
+    coaster.turn(1);
+    coaster.advance(1.0);
+    screens.add_pixels("after-restart", coaster.screen());
     screens.check();
 }
