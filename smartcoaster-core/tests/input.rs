@@ -16,15 +16,16 @@
 
 mod common;
 
-use common::{run_slowly, wait_ms};
+use common::{run_in_steps, wait_ms};
 use core::convert::Infallible;
 use core::future::poll_fn;
 use core::task::Poll;
 use embassy_futures::select::select3;
 use embassy_sync::pubsub::PubSubChannel;
-use embassy_time::Duration;
+use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{ErrorType, InputPin};
 use embedded_hal_async::digital::Wait;
+use proptest::prelude::*;
 use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
 use smartcoaster_core::hmi::debouncer::Debouncer;
 use smartcoaster_core::hmi::inputs::hmi_input_handler;
@@ -138,6 +139,15 @@ fn messages(script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
 
 /// Like `messages`, with the controls as they are when the coaster starts.
 fn messages_from(controls: Controls, script: impl AsyncFnOnce(&Controls)) -> Vec<HmiMessage> {
+    messages_polled_every(Duration::from_millis(1), controls, script)
+}
+
+/// Like `messages_from`, for a script that changes the controls at other times than whole milliseconds.
+fn messages_polled_every(
+    interval: Duration,
+    controls: Controls,
+    script: impl AsyncFnOnce(&Controls),
+) -> Vec<HmiMessage> {
     let channel: HmiChannel = PubSubChannel::new();
     let mut subscriber = channel.subscriber().unwrap();
     let button = Debouncer::new(controls.button.clone(), DEBOUNCE);
@@ -150,15 +160,18 @@ fn messages_from(controls: Controls, script: impl AsyncFnOnce(&Controls)) -> Vec
             sent.push(subscriber.next_message_pure().await);
         }
     };
-    run_slowly(select3(
-        receiver,
-        hmi_input_handler(channel.publisher().unwrap(), button, &mut encoder),
-        async {
-            wait_ms(SETTLED_MS).await;
-            script(&controls).await;
-            wait_ms(SETTLED_MS).await;
-        },
-    ));
+    run_in_steps(
+        interval,
+        select3(
+            receiver,
+            hmi_input_handler(channel.publisher().unwrap(), button, &mut encoder),
+            async {
+                wait_ms(SETTLED_MS).await;
+                script(&controls).await;
+                wait_ms(SETTLED_MS).await;
+            },
+        ),
+    );
     sent
 }
 
@@ -295,10 +308,7 @@ fn check_every_step_counts(step_ms: u64, lead_ms: u64) {
     const STEPS: usize = 50;
     for direction in [Direction::Clockwise, Direction::CounterClockwise] {
         let sent = messages(async |controls| {
-            let (first, second) = match direction {
-                Direction::Clockwise => (&controls.clk, &controls.dt),
-                _ => (&controls.dt, &controls.clk),
-            };
+            let (first, second) = lines_in_order(controls, direction);
             for step in 0..STEPS {
                 first.set(step % 2 == 1);
                 wait_ms(lead_ms).await;
@@ -428,10 +438,7 @@ fn spike_on_the_second_line_during_a_step_is_ignored() {
 fn direction_is_right_when_the_first_line_bounces_past_the_second() {
     for direction in [Direction::Clockwise, Direction::CounterClockwise] {
         let sent = messages(async |controls| {
-            let (first, second) = match direction {
-                Direction::Clockwise => (&controls.clk, &controls.dt),
-                _ => (&controls.dt, &controls.clk),
-            };
+            let (first, second) = lines_in_order(controls, direction);
             for level in [false, true] {
                 for (line, high) in [
                     (first, level),
@@ -460,4 +467,119 @@ fn button_held_at_start_up_counts_only_when_pressed_again() {
         controls.button.set(false);
     });
     assert_eq!(sent, [HmiMessage::PushButtonPressed(true)]);
+}
+
+const HALF_MS: Duration = Duration::from_micros(500);
+
+/// In half milliseconds, at 200 steps a second
+const QUICK_STEP: usize = 10;
+
+/// The first and second line of a step in this direction.
+fn lines_in_order(controls: &Controls, direction: Direction) -> (&Pin, &Pin) {
+    match direction {
+        Direction::Clockwise => (&controls.clk, &controls.dt),
+        _ => (&controls.dt, &controls.clk),
+    }
+}
+
+/// The level of a line that changes once in each quick step. After each change it touches the new level for half a
+/// millisecond, then goes back for the time in `bounces`. Times are in half milliseconds.
+fn level_in_quick_turn(time: usize, first_change: usize, bounces: &[usize]) -> bool {
+    let Some(since_first) = time.checked_sub(first_change) else {
+        return true;
+    };
+    let last = bounces.len() - 1;
+    let change = (since_first / QUICK_STEP).min(last);
+    let bouncing = (1..=bounces[change]).contains(&(since_first - change * QUICK_STEP));
+    (change % 2 == 1) != bouncing
+}
+
+/// Turns at 200 steps a second, one step for each entry in `bounces`, then stops. An entry has the bounces of the first
+/// and second line. Gives the directions sent.
+fn quick_bouncing_turn(
+    direction: Direction,
+    lead: usize,
+    bounces: &[(usize, usize)],
+) -> Vec<HmiMessage> {
+    let (first_bounces, second_bounces): (Vec<_>, Vec<_>) = bounces.iter().copied().unzip();
+    messages_polled_every(HALF_MS, Controls::new(), async |controls| {
+        let (first, second) = lines_in_order(controls, direction);
+        for time in 0..(bounces.len() + 1) * QUICK_STEP {
+            first.set(level_in_quick_turn(time, 0, &first_bounces));
+            second.set(level_in_quick_turn(time, lead, &second_bounces));
+            Timer::after(HALF_MS).await;
+        }
+    })
+}
+
+#[test]
+#[req("SET-01")]
+fn quick_turn_with_a_bouncing_second_line_is_not_reversed() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = quick_bouncing_turn(direction, 4, &[(0, 2); 3]);
+        // The second line settles only when the knob stops, so three steps look like one
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction)]);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn quick_turn_with_a_late_second_line_is_not_reversed() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        // The second line settles low in the first step. It is still high from the second step when the first line
+        // settles low in the third.
+        let sent = quick_bouncing_turn(direction, 9, &[(2, 0), (2, 2), (0, 0)]);
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction)]);
+    }
+}
+
+proptest! {
+    /// Steps may be lost when the lines bounce for a large part of each step.
+    #[test]
+    #[req("SET-01")]
+    fn quick_turn_with_bounces_is_never_reversed(
+        clockwise: bool,
+        lead in 1..QUICK_STEP,
+        bounces in prop::collection::vec((0..=2_usize, 0..=2_usize), 1..12),
+    ) {
+        let direction = match clockwise {
+            true => Direction::Clockwise,
+            false => Direction::CounterClockwise,
+        };
+        let sent = quick_bouncing_turn(direction, lead, &bounces);
+        let steps = sent.len();
+        prop_assert!(steps <= bounces.len());
+        prop_assert_eq!(sent, vec![HmiMessage::EncoderUpdate(direction); steps]);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn spike_just_before_a_step_does_not_reverse_it() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = messages(async |controls| {
+            let (first, second) = lines_in_order(controls, direction);
+            second.set(false);
+            wait_ms(1).await;
+            second.set(true);
+            wait_ms(1).await;
+            first.set(false);
+            wait_ms(2).await;
+            second.set(false);
+        });
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction)]);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn button_held_at_start_up_is_not_pressed_by_a_spike() {
+    let controls = Controls::new();
+    controls.button.set(false);
+    let sent = messages_from(controls, async |controls| {
+        controls.button.set(true);
+        wait_ms(1).await;
+        controls.button.set(false);
+    });
+    assert_eq!(sent, []);
 }

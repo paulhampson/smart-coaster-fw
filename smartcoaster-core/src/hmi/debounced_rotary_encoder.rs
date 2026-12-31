@@ -49,8 +49,8 @@ where
     async fn state_change(&mut self) -> Direction {
         loop {
             select(
-                self.debounced_dt.wait_for_change(),
-                self.debounced_clk.wait_for_change(),
+                self.debounced_dt.wait_until_settled(),
+                self.debounced_clk.wait_until_settled(),
             )
             .await;
 
@@ -59,6 +59,12 @@ where
                 continue;
             };
             if dt.level != clk.level || self.rest == Some(dt.level) {
+                continue;
+            }
+            // In a quick turn, one line may have left the level before the other one came to it
+            if dt.left.is_some_and(|left| left <= clk.since)
+                || clk.left.is_some_and(|left| left <= dt.since)
+            {
                 continue;
             }
             if self.rest.replace(dt.level).is_some() {
