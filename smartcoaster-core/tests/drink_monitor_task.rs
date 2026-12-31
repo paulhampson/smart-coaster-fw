@@ -538,6 +538,16 @@ fn a_drink_taken_during_a_scale_fault_is_counted() {
     }
 }
 
+/// The weight after a spoon is lifted out must not be taken for the empty coaster.
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_during_a_scale_fault_is_counted_after_a_spoon_is_lifted_out() {
+    let updates = after_a_fault(&[500.0, 470.0], 320.0);
+    assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+    // From the weight when the vessel was placed, so with the spoon, as without a fault
+    assert_last(&updates, Update::TotalConsumed(180.0));
+}
+
 #[test]
 #[req("WGH-05", "MON-02")]
 fn a_vessel_lifted_during_a_scale_fault_is_not_a_drink() {

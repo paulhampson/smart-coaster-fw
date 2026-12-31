@@ -443,6 +443,7 @@ where
         settings: impl SettingsAccessor,
     ) {
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
+        const MAXIMUM_EMPTY_WEIGHT: f32 = 30.0;
         // None until the scale has worked once
         let mut last_stable_weight = self.get_stabilised_weight().await.ok();
         let mut vessel_placed_weight = last_stable_weight.unwrap_or_default();
@@ -542,7 +543,10 @@ where
                     } else if stable_delta < -MINIMUM_DELTA_FOR_STATE_CHANGE {
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselRemoved)
                             .await;
-                        empty_weight = new_stable_weight;
+                        // More than this is a vessel that something was taken out of, such as a spoon
+                        if new_stable_weight.abs() <= MAXIMUM_EMPTY_WEIGHT {
+                            empty_weight = new_stable_weight;
+                        }
                         trace!("New removed weight {}", new_stable_weight);
                     }
                     last_stable_weight = Some(new_stable_weight);
