@@ -201,7 +201,19 @@ New tests are written first, and seen to fail. A trial version of this change ex
 
 ### On a coaster, without a person
 
-The frame rate, the time for one frame, and the number of bad scale readings, before and after, through the test bench.
+The frame rate and the scale readings, before and after, on the test coaster on 2026-12-31 with test images:
+
+| | Before | After |
+|---|---|---|
+| Time since the LED task last ran, 600 samples | 0 to 32 ms | 0 to 4 ms, which fits 240 frames a second |
+| Purple at Low (exact 3.69, 0.17, 3.69), average | 4.00, 0.00, 4.00 | 3.75, 0.24, 3.76, from neighbouring steps only |
+| Changes of the raw weight in 240 s, coaster untouched | 811 | 811 |
+| False readings among them | 1, of -1 | 0 |
+| Others more than 200 steps from the median | 0 | 0 |
+| Highest stack use seen in the two runs | 13.3 KB of 228 KB | 13.4 KB of 228 KB |
+
+So there is no sign that the scale gets worse. One run is too short to say whether false readings are now rarer or more
+frequent, because there is only about one in 800. The time for one frame was not measured by itself.
 
 ### To be looked at by the owner before merging
 
