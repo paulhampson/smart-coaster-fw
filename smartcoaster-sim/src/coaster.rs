@@ -258,7 +258,7 @@ fn spawn_tasks(
     let application = APP_CHANNEL.subscriber().unwrap();
     let drink_monitor = DRINK_MONITOR_CHANNEL.subscriber().unwrap();
     scheduler.spawn("led", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let control = LedController::<LED_COUNT, _, _>::new(leds, settings).await;
         LedManager::new(control, application, drink_monitor)
             .run()
@@ -272,7 +272,7 @@ fn spawn_tasks(
             gauge: LoadCell::new(),
             control: &WEIGHT_CONTROL,
         };
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let scale = WeightScale::new(gauge, settings).await.unwrap();
         WeighingManager::new(requests, readings, scale).run().await;
     });
@@ -311,7 +311,7 @@ fn spawn_tasks(
     let application = APP_CHANNEL.subscriber().unwrap();
     let requests = UI_ACTION_CHANNEL.publisher().unwrap();
     scheduler.spawn("display", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         let display = Recorder::graphics_mode(Panel, &DISPLAY_MIRROR);
         let mut manager =
             DisplayManager::new(display, application, requests, &settings, &BUILD_INFO).await;
@@ -338,7 +338,7 @@ fn spawn_tasks(
         DrinkMonitoring::new(DRINK_MONITOR_CHANNEL.publisher().unwrap(), scale(), log);
     let application = APP_CHANNEL.subscriber().unwrap();
     scheduler.spawn("drink-monitor", async move {
-        let settings = FlashSettingsAccessor::new(&STORAGE);
+        let settings = FlashSettingsAccessor;
         monitor.run(application, settings).await;
     });
 }

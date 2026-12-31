@@ -510,9 +510,7 @@ where
     }
 
     async fn setting(&self, id: SettingsAccessorId) -> Option<SettingValue> {
-        FlashSettingsAccessor::new(self.storage)
-            .get_setting(id)
-            .await
+        FlashSettingsAccessor.get_setting(id).await
     }
 
     async fn get_setting(&self, name: &str, replies: &mut Replies<'_, impl Connection>) -> Outcome {
@@ -532,7 +530,7 @@ where
     async fn set_setting(&self, name: &str, value: &str) -> Outcome {
         let id = setting_id(name)?;
         let value = setting_value(id, value).ok_or(BAD_ARGUMENT)?;
-        let settings = FlashSettingsAccessor::new(self.storage);
+        let settings = FlashSettingsAccessor;
         let saved = settings.save_setting(id, value).await;
         saved.map_err(|_| STORAGE)?;
         let stored = async {
