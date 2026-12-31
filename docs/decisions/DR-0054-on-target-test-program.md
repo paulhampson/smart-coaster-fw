@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved. Two amendments are Proposed: [a build for ARM Linux](#amendment-a-build-for-arm-linux) and [stricter checks](#amendment-stricter-checks) |
+| **Status** | Accepted by the project owner on 2026-12-31, relayed by the coordinator (decision 0049), with two amendments: [a build for ARM Linux](#amendment-a-build-for-arm-linux) and [stricter checks](#amendment-stricter-checks) |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SYS-01, in part (HT-01). No status changes |
@@ -366,8 +366,8 @@ index ab714cd..d6cdc76 100644
 
 ## Amendment: a build for ARM Linux
 
-*Status: Proposed. The developer asked for this build when approving the record, on 2026-12-31. How it is done, below, is
-new.*
+*Status: Accepted by the project owner on 2026-12-31, relayed by the coordinator (decision 0049). The developer
+asked for this build when approving the record, on 2026-12-31. How it is done, below, is new.*
 
 The computer with the test coaster is a Raspberry Pi 5. A cloud computer with an x86 processor must be able to build the
 test program for it.
@@ -400,7 +400,7 @@ smartcoaster-on-target --bootloader smartcoaster-bootloader --image smartcoaster
 
 ## Amendment: stricter checks
 
-*Status: Proposed.*
+*Status: Accepted by the project owner on 2026-12-31, relayed by the coordinator (decision 0049).*
 
 A review found three ways in which a test could pass although it saw too little. Each of them now fails the test:
 
