@@ -226,6 +226,90 @@ check('HOST-03: reports an empty file', async (t) => {
     await assertFailsOnce(page, 'The firmware file is empty.');
 });
 
+const MAX_IMAGE_SIZE = 2 * 1024 * 1024;
+const NO_ANSWER =
+    'The coaster did not answer. Turn it off, then turn it on again with the button held, and try again.';
+
+check('HOST-06: refuses a file that is too large before sending anything', async (t) => {
+    let messages = 0;
+    const {page} = await openPage(t, {isLost: () => ++messages > 0});
+    await chooseFile(page, Buffer.alloc(MAX_IMAGE_SIZE + 1));
+    await connect(page);
+
+    await assertFailsOnce(page, 'The firmware file is too large. The coaster has room for 2 MB.');
+    assert.equal(messages, 0, 'something was sent to the coaster');
+});
+
+check('HOST-07: reports a coaster that does not answer', async (t) => {
+    const {page} = await openPage(t, {isLost: () => true});
+    await page.clock.install();
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.clock.runFor(1000);
+    await page.getByText('Status: Uploading...').waitFor();
+    await page.clock.runFor(8000);
+    assert.equal(await page.getByText('Status: Uploading...').count(), 1, 'gave up too early');
+    await page.clock.runFor(3000);
+
+    await assertFailsOnce(page, NO_ANSWER);
+});
+
+check('HOST-07: reports a coaster that has stopped reading', async (t) => {
+    const {page} = await openPage(t, {stopsReadingAtMessage: 5});
+    await page.clock.install();
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.clock.runFor(1000);
+    await page.getByText('3/12 chunks').waitFor();
+    await page.clock.runFor(11_000);
+
+    await assertFailsOnce(page, NO_ANSWER);
+});
+
+check('HOST-03: an upload can take longer than two minutes', async (t) => {
+    const {page, flashAfterRestart} = await openPage(t);
+    await chooseFile(page, image(3000));
+    // The clock jumps ahead by an hour during the upload
+    await page.evaluate(() => {
+        const text = document.getElementById('progress-text');
+        new MutationObserver(() => {
+            const now = Date.now;
+            window.jumped ??= Date.now = () => now() + 3_600_000;
+        }).observe(text, {childList: true});
+    });
+    await connect(page);
+
+    await page.getByText('Firmware transfer completed').or(page.getByText('Upload failed')).first().waitFor();
+    assert.equal(await page.getByText('Upload failed').count(), 0, 'stopped an upload that was going well');
+    assert.ok(await page.evaluate(() => Boolean(window.jumped)), 'the clock did not jump');
+    assertStarts(await flashAfterRestart(), image(3000));
+});
+
+check('BOOT-12: installs firmware after the page was reloaded during an upload', async (t) => {
+    let lost;
+    const lostMessage = new Promise((resolve) => {
+        lost = resolve;
+    });
+    const {page, flashAfterRestart} = await openPage(t, {
+        isLost: (number) => {
+            if (number === 5) {
+                lost();
+            }
+            return number === 5;
+        },
+    });
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await lostMessage;
+
+    await page.reload();
+    await waitForLog(page, 'Firmware Loader Ready');
+    await chooseFile(page, image(700));
+    await connect(page);
+    await waitForLog(page, 'Firmware transfer completed');
+    assertStarts(await flashAfterRestart(), image(700));
+});
+
 // The messages of the coaster, as it sends them for chunks of 256 bytes
 const READY = [0, 7, 130, 1, 129, 129, 25, 1, 0];
 const FIRST_REQUEST = [0, 5, 130, 2, 129, 129, 0];

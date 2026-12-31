@@ -182,6 +182,10 @@ fn goodbye_wire_format() {
         goodbye(GoodbyeReason::DownloadHashMismatch),
         &[0, 7, 0x82, 4, 0x81, 0x81, 0x82, 1, 0x80],
     );
+    assert_wire_format(
+        goodbye(GoodbyeReason::ImageTooLarge),
+        &[0, 7, 0x82, 4, 0x81, 0x81, 0x82, 2, 0x80],
+    );
 }
 
 #[test]

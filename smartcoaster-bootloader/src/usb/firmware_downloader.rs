@@ -14,7 +14,7 @@
 
 use core::cell::RefCell;
 use defmt::info;
-use embassy_boot_rp::{AlignedBuffer, BlockingFirmwareUpdater, FirmwareUpdaterConfig};
+use embassy_boot_rp::{AlignedBuffer, BootLoaderConfig, FirmwareUpdaterConfig};
 use embassy_executor::Spawner;
 use embassy_rp::peripherals::USB;
 use embassy_rp::{Peri, bind_interrupts};
@@ -24,7 +24,7 @@ use embassy_rp::usb::{Driver, InterruptHandler};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
-use embedded_storage::nor_flash::NorFlash;
+use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
 use smartcoaster_bootloader_core::firmware_download::{VersionNumber, firmware_download};
 use static_cell::StaticCell;
 
@@ -62,9 +62,11 @@ impl FirmwareDownloader {
 
         let config = FirmwareUpdaterConfig::from_linkerfile_blocking(&flash, &flash);
         let mut aligned = AlignedBuffer([0; 1]);
-        let mut updater = BlockingFirmwareUpdater::new(config, &mut aligned.0);
+        // The incoming partition is one sector larger than the application's, which is what limits an image
+        let active = BootLoaderConfig::from_linkerfile_blocking(&flash, &flash, &flash).active;
+        let max_image_size = active.capacity();
 
-        let config = {
+        let usb_config = {
             let mut config = embassy_usb::Config::new(USB_VID, USB_PID);
             config.manufacturer = Some("SmartCoaster");
             config.product = Some("SmartCoaster Bootloader");
@@ -83,7 +85,7 @@ impl FirmwareDownloader {
 
             let builder = embassy_usb::Builder::new(
                 driver,
-                config,
+                usb_config,
                 CONFIG_DESCRIPTOR.init([0; 256]),
                 BOS_DESCRIPTOR.init([0; 256]),
                 &mut [], // no msos descriptors
@@ -113,7 +115,9 @@ impl FirmwareDownloader {
             firmware_download(
                 &mut sender,
                 &mut buffered_rx,
-                &mut updater,
+                config,
+                &mut aligned.0,
+                max_image_size,
                 BOOTLOADER_VERSION,
                 |status| self.status_publisher.publish_immediate(status),
             )

@@ -931,6 +931,9 @@ sequenceDiagram
     B->>H: HelloResp(mode, bootloader version)
     H->>H: Calculate Ascon-Hash256 of the image, and read its version
     H->>B: ReadyToDownload(size, image version, hash)
+    opt Image larger than the active partition
+        B->>H: Goodbye(ImageTooLarge), then wait for Hello
+    end
     B->>H: ReadyToDownloadResponse(chunk size = 256)
     B->>H: ChunkReq(0)
     loop Until the whole image is received
@@ -977,6 +980,8 @@ Every message is a two-byte big-endian length followed by that many bytes of
 - **Versions:** 0.0.0 means "not known". Bootloaders up to release v2026.1.0 send it, and the host sends it for an image
   that does not hold its version. Neither side acts on the version it receives.
 - **Buffers:** 1024 bytes on the device and 4096 on the host.
+- **`Hello` is always the same six bytes.** They cannot appear inside another message from the host. The bootloader looks
+  for them at every byte, so it recognises a new session even if the last one stopped in the middle of a message.
 
 The host finds the image's version in a block of 24 bytes that `memory.x` puts directly after the vector table, 192 bytes
 from the start of the image. It holds the text `SmartCoaster ver`, then major, minor and patch as two bytes each, lowest
@@ -1005,9 +1010,13 @@ stateDiagram-v2
 Any other `Goodbye` means that the bootloader rejected the image. The host session then gives an error, as it does for an
 unexpected message, and both tools report that the update failed.
 
-The host session also gives an error for an empty image, before it sends anything, for a chunk size of 0 or over 256, and
-for a chunk number past the end of the image. Its progress is the number of chunks sent, out of the image size divided by
-the chunk size, rounded up.
+The host session also gives an error for an empty image or one over 2 MB, before it sends anything, for a chunk size of 0
+or over 256, and for a chunk number past the end of the image. Its progress is the number of chunks sent, out of the image
+size divided by the chunk size, rounded up.
+
+What the coaster had still to send to an interrupted session arrives at the start of the next one. The host session skips
+everything before `HelloResp`, and a second `HelloResp`. It does not measure time, but tells the caller how long the
+coaster may be silent: 120 s after the last chunk, because a rejected image is erased first, and 10 s at any other time.
 
 ```mermaid
 stateDiagram-v2
@@ -1018,6 +1027,9 @@ stateDiagram-v2
         WaitingForReadyToDownload --> WaitingForChunk: ReadyToDownload, send ChunkReq
         WaitingForChunk --> WaitingForChunk: more chunks or retry
         WaitingForChunk --> DownloadFinished: last chunk
+        WaitingForReadyToDownload --> WaitingForHello: image too large, send Goodbye
+        WaitingForReadyToDownload --> WaitingForReadyToDownload: Hello
+        WaitingForChunk --> WaitingForReadyToDownload: Hello
         DownloadFinished --> [*]: send Goodbye
     }
 ```

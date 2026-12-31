@@ -18,15 +18,16 @@ mod util;
 pub mod wasm_bindings;
 
 use circular_buffer::CircularBuffer;
-use smartcoaster_messages::BootloaderMessages;
-use smartcoaster_messages::bootloader::CHUNK_SIZE;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
+use smartcoaster_messages::bootloader::{CHUNK_SIZE, MAX_IMAGE_SIZE};
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
 use smartcoaster_messages::image_version;
+use smartcoaster_messages::{BootloaderMessages, GeneralMessages, decode_framed_message};
 use std::io::BufRead;
+use std::time::Duration;
 
 pub use smartcoaster_messages::FrameError;
 
@@ -42,6 +43,8 @@ pub enum SessionHandlerError {
     ImageRejected,
     /// There is no firmware to send. Nothing is sent to the coaster.
     EmptyImage,
+    /// The image is larger than the space for it on the coaster. Either nothing was sent, or the coaster refused it.
+    ImageTooLarge,
     /// The coaster asked for chunks of this many bytes, which do not fit in a `ChunkResp`.
     UnsupportedChunkSize(u32),
 }
@@ -51,6 +54,16 @@ impl From<FrameError> for SessionHandlerError {
         SessionHandlerError::FramingError(err)
     }
 }
+
+/// What both tools say when nothing arrives within `silence_limit`.
+pub const NO_ANSWER_MESSAGE: &str = "The coaster did not answer. Turn it off, then turn it on again with the button held, \
+     and try again.";
+
+/// The coaster answers each message in well under a second, except the last chunk.
+const USUAL_SILENCE_LIMIT: Duration = Duration::from_secs(10);
+
+/// After the last chunk, a coaster that rejects the image first erases 2 MB of flash. That took 24 s on a real one.
+const LAST_CHUNK_SILENCE_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
@@ -118,6 +131,9 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                 if session.firmware_bytes.is_empty() {
                     return Err(SessionHandlerError::EmptyImage);
                 }
+                if session.firmware_bytes.len() > MAX_IMAGE_SIZE {
+                    return Err(SessionHandlerError::ImageTooLarge);
+                }
                 let hello = GeneralMessagesBuilder::new().hello();
                 session.tx_valid_bytes_size =
                     smartcoaster_messages::frame_message(&hello, &mut session.tx_message_buffer)?;
@@ -125,66 +141,69 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                 log::trace!("Generated hello message, waiting for response");
             }
             HostSessionState::WaitingHelloResp => {
-                let (message_buffer, _) = session.rx_message_buffer.as_slices();
-                let (consumed_bytes_count, message) =
-                    match smartcoaster_messages::decode_framed_message(message_buffer) {
-                        Ok(result) => result,
-                        Err(FrameError::BufferTooSmall(expected_len)) => {
-                            log::trace!("Need {expected_len} bytes to decode");
-                            return Ok(session);
+                let (received, _) = session.rx_message_buffer.as_slices();
+                // The end of an earlier session that was cut off can arrive first, and can start in the middle of a
+                // message. So the answer to Hello is looked for from every byte
+                let answer = (0..received.len()).find_map(|start| {
+                    match decode_framed_message(&received[start..]) {
+                        Ok((length, GeneralMessages::HelloResp(hello_resp))) => {
+                            Some((start + length, hello_resp))
                         }
-                        Err(e) => return Err(SessionHandlerError::FramingError(e)),
-                    };
+                        _ => None,
+                    }
+                });
+                let Some((consumed_bytes_count, hello_resp)) = answer else {
+                    log::trace!("No hello response yet in {} bytes", received.len());
+                    return Ok(session);
+                };
                 log::trace!("Consumed {} bytes from rx buffer", consumed_bytes_count);
                 session.rx_message_buffer.consume(consumed_bytes_count);
 
-                match message {
-                    smartcoaster_messages::GeneralMessages::HelloResp(hello_resp) => {
-                        log::trace!("Received hello response: {:?}", hello_resp);
-                        if hello_resp.mode == Bootloader {
-                        } else {
-                            return Err(SessionHandlerError::IncorrectDeviceMode);
-                        }
-
-                        let image_size_bytes = session.firmware_bytes.len() as u32;
-                        log::trace!("Firmware image size: {} bytes", image_size_bytes);
-
-                        log::trace!("Calculating Ascon-Hash256...");
-                        let hash_bytes =
-                            util::calculate_ascon_hash256(session.firmware_bytes.as_slice());
-                        let hash = AsconHash256Bytes::from_bytes(hash_bytes);
-                        log::trace!("Hash calculated successfully");
-
-                        // An image that does not hold its version is sent as 0.0.0
-                        let version = image_version::find(&session.firmware_bytes)
-                            .unwrap_or(VersionNumber::new(0, 0, 0));
-
-                        // Create and send a ReadyToDownload message
-                        log::trace!("Creating ReadyToDownload message...");
-                        let ready_to_download = BootloaderMessagesBuilder::new()
-                            .ready_to_download()
-                            .image_size_bytes(image_size_bytes)
-                            .version(version)
-                            .hash(hash)
-                            .build();
-
-                        log::trace!("ReadyToDownload message: {:?}", ready_to_download);
-
-                        session.tx_valid_bytes_size = smartcoaster_messages::frame_message(
-                            &ready_to_download,
-                            &mut session.tx_message_buffer,
-                        )?;
-
-                        session.session_state = HostSessionState::WaitingReadyToDownloadResp;
-                    }
-                    _ => {
-                        log::trace!("Unexpected message: {:?}", message);
-                        return Err(SessionHandlerError::UnexpectedMessage);
-                    }
+                log::trace!("Received hello response: {:?}", hello_resp);
+                if hello_resp.mode != Bootloader {
+                    return Err(SessionHandlerError::IncorrectDeviceMode);
                 }
+
+                let image_size_bytes = session.firmware_bytes.len() as u32;
+                log::trace!("Firmware image size: {} bytes", image_size_bytes);
+
+                log::trace!("Calculating Ascon-Hash256...");
+                let hash_bytes = util::calculate_ascon_hash256(session.firmware_bytes.as_slice());
+                let hash = AsconHash256Bytes::from_bytes(hash_bytes);
+                log::trace!("Hash calculated successfully");
+
+                // An image that does not hold its version is sent as 0.0.0
+                let version = image_version::find(&session.firmware_bytes)
+                    .unwrap_or(VersionNumber::new(0, 0, 0));
+
+                // Create and send a ReadyToDownload message
+                log::trace!("Creating ReadyToDownload message...");
+                let ready_to_download = BootloaderMessagesBuilder::new()
+                    .ready_to_download()
+                    .image_size_bytes(image_size_bytes)
+                    .version(version)
+                    .hash(hash)
+                    .build();
+
+                log::trace!("ReadyToDownload message: {:?}", ready_to_download);
+
+                session.tx_valid_bytes_size = smartcoaster_messages::frame_message(
+                    &ready_to_download,
+                    &mut session.tx_message_buffer,
+                )?;
+
+                session.session_state = HostSessionState::WaitingReadyToDownloadResp;
             }
             HostSessionState::WaitingReadyToDownloadResp => {
                 let (message_buffer, _) = session.rx_message_buffer.as_slices();
+                // If an earlier session was cut off after its Hello, the coaster answers Hello twice
+                if let Ok((length, GeneralMessages::HelloResp(_))) =
+                    decode_framed_message(message_buffer)
+                {
+                    log::trace!("Ignored a second hello response");
+                    session.rx_message_buffer.consume(length);
+                    return SmartcoasterHostFirmwareLoader::session_handler(session, &[]);
+                }
                 let (consumed_bytes_count, message) =
                     match smartcoaster_messages::decode_framed_message(message_buffer) {
                         Ok(result) => result,
@@ -214,6 +233,11 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             session.firmware_bytes.len().div_ceil(session.chunk_size) as u32;
                         session.session_state = HostSessionState::ChunkTransfer;
                         session.tx_valid_bytes_size = 0;
+                    }
+                    BootloaderMessages::Goodbye(goodbye)
+                        if goodbye.reason == GoodbyeReason::ImageTooLarge =>
+                    {
+                        return Err(SessionHandlerError::ImageTooLarge);
                     }
                     _ => {
                         log::trace!("Unexpected message: {:?}", message);
@@ -301,6 +325,9 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             GoodbyeReason::DownloadHashMismatch => {
                                 return Err(SessionHandlerError::ImageRejected);
                             }
+                            GoodbyeReason::ImageTooLarge => {
+                                return Err(SessionHandlerError::ImageTooLarge);
+                            }
                         }
                     }
                     _ => {
@@ -344,6 +371,16 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
 
     pub fn get_chunk_progress(session: &SmartcoasterHostFirmwareLoader<BUFFER_SIZE>) -> Progress {
         session.download_progress
+    }
+
+    /// How long the coaster can be silent before the caller should give up. Measured from the last bytes received.
+    pub fn silence_limit(session: &SmartcoasterHostFirmwareLoader<BUFFER_SIZE>) -> Duration {
+        let progress = session.download_progress;
+        if progress.max_chunks > 0 && progress.current_chunk == progress.max_chunks {
+            LAST_CHUNK_SILENCE_LIMIT
+        } else {
+            USUAL_SILENCE_LIMIT
+        }
     }
 
     pub fn is_session_ended(session: &SmartcoasterHostFirmwareLoader<BUFFER_SIZE>) -> bool {

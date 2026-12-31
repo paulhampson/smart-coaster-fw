@@ -20,6 +20,9 @@ pub enum GoodbyeReason {
     InstallingNewFirmware,
     #[n(1)]
     DownloadHashMismatch,
+    /// The image does not fit in the application's flash. Bootloaders up to release v2026.1.0 do not send this.
+    #[n(2)]
+    ImageTooLarge,
 }
 
 #[derive(Debug, PartialEq, Encode, Decode, CborLen)]

@@ -367,6 +367,53 @@ fn reports_an_impossible_chunk_size() {
     assert!(update.flash.starts_with(OLD));
 }
 
+#[test]
+#[req("HOST-06")]
+fn refuses_a_file_that_is_too_large_before_sending_anything() {
+    let folder = folder("too_large");
+    let file = folder.join("firmware.bin");
+    fs::write(&file, vec![0; 2 * 1024 * 1024 + 1]).unwrap();
+    let (mut coaster_end, host_end) = pseudo_terminal();
+    let port = host_end.name().unwrap();
+    let tool = Tool::start(&folder, &["--port", &port, file.to_str().unwrap()]).finish();
+
+    let stderr = tool.stderr;
+    assert_eq!(tool.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("The firmware file is too large. The coaster has room for 2 MB."),
+        "{stderr}"
+    );
+    // `host_end` is still open, so anything that was sent is waiting here
+    let received = coaster_end.read(&mut [0]);
+    assert_eq!(received.unwrap_err().kind(), ErrorKind::TimedOut);
+}
+
+/// Takes 10 seconds, which is how long the tool waits.
+#[test]
+#[req("HOST-07")]
+fn reports_a_coaster_that_does_not_answer() {
+    let folder = folder("no_answer");
+    let file = folder.join("firmware.bin");
+    fs::write(&file, image(1000)).unwrap();
+    let (_coaster_end, host_end) = pseudo_terminal();
+    let port = host_end.name().unwrap();
+    let started = Instant::now();
+    let tool = Tool::start(&folder, &["--port", &port, file.to_str().unwrap()]).finish();
+
+    assert!(
+        started.elapsed() >= Duration::from_secs(10),
+        "gave up early"
+    );
+    assert_eq!(tool.status.code(), Some(1));
+    assert!(
+        tool.stderr.contains(
+            "The coaster did not answer. Turn it off, then turn it on again with the button held, and try again."
+        ),
+        "{}",
+        tool.stderr
+    );
+}
+
 /// No arguments come last, so that a tool with this fault fails before it could send anything to a connected coaster.
 #[test]
 #[req("HOST-01")]

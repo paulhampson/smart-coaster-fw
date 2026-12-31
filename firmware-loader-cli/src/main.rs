@@ -15,9 +15,11 @@
 mod util;
 
 use indicatif::{ProgressBar, ProgressStyle};
-use smartcoaster_host_core::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
+use smartcoaster_host_core::{
+    NO_ANSWER_MESSAGE, SessionHandlerError, SmartcoasterHostFirmwareLoader,
+};
 use std::io::{Error as IoError, ErrorKind, Read, Result as IoResult, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn main() -> IoResult<()> {
     let log_level = util::parse_log_level();
@@ -88,6 +90,8 @@ fn main() -> IoResult<()> {
 
     session = updated_session;
 
+    let mut last_received = Instant::now();
+
     // Main communication loop
     loop {
         if SmartcoasterHostFirmwareLoader::is_session_ended(&session) {
@@ -112,6 +116,7 @@ fn main() -> IoResult<()> {
             Ok(n) if n > 0 => {
                 log::trace!("Received {} bytes", n);
                 tx_pending = false;
+                last_received = Instant::now();
 
                 // Process the incoming bytes through the session handler
                 match SmartcoasterHostFirmwareLoader::session_handler(session, &rx_buffer[..n]) {
@@ -153,6 +158,11 @@ fn main() -> IoResult<()> {
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                if last_received.elapsed()
+                    >= SmartcoasterHostFirmwareLoader::silence_limit(&session)
+                {
+                    return Err(IoError::new(ErrorKind::TimedOut, NO_ANSWER_MESSAGE));
+                }
                 // Timeout is expected for blocking reads, just try again
                 std::thread::sleep(Duration::from_millis(10));
             }
@@ -182,6 +192,9 @@ fn session_error(error: SessionHandlerError) -> IoError {
              It keeps its old firmware.",
         ),
         SessionHandlerError::EmptyImage => IoError::other("The firmware file is empty."),
+        SessionHandlerError::ImageTooLarge => {
+            IoError::other("The firmware file is too large. The coaster has room for 2 MB.")
+        }
         SessionHandlerError::UnsupportedChunkSize(size) => IoError::other(format!(
             "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
         )),

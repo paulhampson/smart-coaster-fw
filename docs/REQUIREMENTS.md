@@ -160,7 +160,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-07 | The bootloader and host shall exchange real version numbers: the bootloader its own, and the host that of the firmware image. | Implemented | Bootloaders and images up to release v2026.1.0 give 0.0.0, which means "not known". |
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu. | Proposed | TN: Feature list |
-| BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Planned | Review. Today the write fails part-way and the device resets. |
+| BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 do not. |
+| BOOT-12 | In update mode, the bootloader shall start a new transfer whenever a host tool starts a session, even if an earlier transfer was interrupted. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 must be turned off and on first. |
 
 ## 10. Host update tools (HOST)
 
@@ -171,6 +172,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | HOST-03 | A web page shall update the device through Web Serial, using the latest release or a local file. | Implemented | `web-interface/index.html` |
 | HOST-04 | The host tools shall report whether the device accepted the firmware. | Implemented | `firmware-loader-cli/src`, `web-interface/index.html` |
 | HOST-05 | The web page shall show its own version and the latest firmware version. | Implemented | `index.html`, `rust.yml` |
+| HOST-06 | The host tools shall refuse a firmware file that is too large for the device, before sending anything. | Implemented | `smartcoaster-host-core/src` |
+| HOST-07 | The host tools shall stop with a message that says what to do when the device does not answer. | Implemented | `smartcoaster-host-core/src`, `firmware-loader-cli/src`, `web-interface/index.html` |
 
 ## 11. System, diagnostics and build (SYS)
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Not yet* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | BOOT-10 changes from Planned to Implemented. New: BOOT-12, HOST-06 and HOST-07 |
 | **Related** | Fixes [#46](https://github.com/paulhampson/smart-coaster-fw/issues/46) and [#47](https://github.com/paulhampson/smart-coaster-fw/issues/47). Tests from [DR-0011](DR-0011-testable-download-loop.md) and [DR-0013](DR-0013-host-tool-tests.md). Follows [DR-0034](DR-0034-chunk-sizes-and-progress.md). The proposed DR-0040 changes the same web page |
 

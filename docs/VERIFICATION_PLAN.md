@@ -204,9 +204,9 @@ and start-up swap, with its flash in memory. After each transfer, the tests chec
 
 | ID | Subject | Main cases |
 |---|---|---|
-| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin, with a screen that takes time to draw |
-| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; no port found; options |
-| WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; version display |
+| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; host stopped at each byte, then a new session; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin, with a screen that takes time to draw |
+| CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; coaster that does not answer; file too large; no port found; options |
+| WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; reloaded part-way; coaster that does not answer; file too large; version display |
 
 ## 4. Test command interface
 
@@ -469,8 +469,8 @@ These use the exact files to be released, controlled only by SWD and USB.
 | RT-02 | Start-up and use | Starts to the wait screen; the menu opens, scrolls and closes; no panic in 5 minutes |
 | RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; screens match their references |
 | RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept |
-| RT-05 | Damaged image | A wrong hash is refused, the tool reports failure, and the old application still runs |
-| RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds |
+| RT-05 | Damaged or too large image | A wrong hash is refused, the tool reports failure, and the old application still runs. An image announced as one byte over 2 MB is refused before any chunk |
+| RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds. Stop the tool part-way through; a second attempt succeeds without a reset |
 | RT-07 | Interrupted installation | Reset at 10 points during the swap; the coaster always ends with a working application |
 | RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
 | RT-09 | USB identity | The coaster appears as a serial device with the expected names |
@@ -692,6 +692,8 @@ the pull request that builds it.
 | BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
+| BOOT-10 | XFR | RT-05 |
+| BOOT-12 | XFR, WEB | RT-06 |
 
 **Host tools**
 
@@ -702,6 +704,8 @@ the pull request that builds it.
 | HOST-03 | WEB | - |
 | HOST-04 | UT-HOST, CLI, WEB | RT-05 |
 | HOST-05 | WEB | - |
+| HOST-06 | UT-HOST, CLI, WEB | - |
+| HOST-07 | UT-HOST, CLI, WEB | - |
 
 **System**
 

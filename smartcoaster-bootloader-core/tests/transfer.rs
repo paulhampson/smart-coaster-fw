@@ -17,25 +17,28 @@
 mod common;
 
 use common::{
-    ACTIVE_SIZE, Coaster, CoasterResult, DFU_SIZE, HostResult, Sent, perfect_link, transfer,
-    transfer_from,
+    ACTIVE_SIZE, Coaster, CoasterResult, DFU_SIZE, HostResult, Sent, UpdateMode, perfect_link,
+    transfer, transfer_from,
 };
 use proptest::prelude::*;
+use smartcoaster_host_core::SessionHandlerError;
 use smartcoaster_messages::bootloader::CHUNK_SIZE;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::bootloader::chunk::ChunkResp;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::goodbye::GoodbyeReason::{
-    self, DownloadHashMismatch, InstallingNewFirmware,
+    self, DownloadHashMismatch, ImageTooLarge, InstallingNewFirmware,
 };
 use smartcoaster_messages::{BootloaderMessages, decode_framed_message, frame_message};
 use smartcoaster_shared_utils::bootloader_screens::BootloaderStatusMessage::{
-    self, FirmwareInstalling, TransferringFirmware,
+    self, FirmwareInstalling, TransferringFirmware, WaitingForFirmware,
 };
 use smartcoaster_shared_utils::bootloader_screens::TransferProgress;
 use smartcoaster_test_macros::req;
 
 const OLD: &[u8] = b"old firmware";
+/// What released bootloaders give as their version.
+const RELEASED: VersionNumber = VersionNumber::new(0, 0, 0);
 
 /// An image in which neighbouring chunks differ.
 fn image(length: usize) -> Vec<u8> {
@@ -236,7 +239,7 @@ fn asks_again_for_a_damaged_chunk() {
     coaster.assert_starts(&image, "after a damaged chunk");
 }
 
-/// Neither end has a time limit. USB itself sends lost packets again, so this is not expected in use.
+/// The host tools give up after a time limit, which is not part of this test. USB itself sends lost packets again, so this is not expected in use.
 #[test]
 #[req("BOOT-05")]
 fn a_lost_chunk_stops_the_transfer_and_keeps_the_old_firmware() {
@@ -330,35 +333,44 @@ fn an_image_with_the_wrong_hash_is_not_installed() {
     coaster.assert_starts(OLD, "after a wrong hash");
 }
 
-/// The coaster finds out only when it has no room left (BOOT-10 is planned).
-#[test]
-#[req("BOOT-05")]
-fn an_image_too_large_for_the_flash_is_not_installed() {
-    let coaster = Coaster::running(OLD);
-
-    let result = transfer(&coaster, &image(DFU_SIZE + 1), perfect_link);
-
-    assert_eq!(
-        result.coaster,
-        CoasterResult::Reset("Failed to write to DFU partition: Flash(OutOfBounds)".into())
-    );
-    coaster.assert_starts(OLD, "after an image that is too large");
-}
-
 /// The incoming partition is one sector larger than the application's, so an image can fit one and not the other.
 #[test]
-#[req("BOOT-05")]
-#[should_panic(expected = "issue #46:")]
-fn an_image_too_large_for_the_application_is_not_installed() {
+#[req("BOOT-10")]
+fn an_image_too_large_for_the_application_is_refused_before_the_transfer() {
+    for size in [ACTIVE_SIZE + 1, DFU_SIZE, DFU_SIZE + 1] {
+        let coaster = Coaster::running(OLD);
+        let mut update_mode = UpdateMode::start(&coaster, RELEASED);
+
+        let result = update_mode.session(&image(size), Vec::new(), perfect_link);
+
+        assert_eq!(
+            result.host,
+            HostResult::Failed(SessionHandlerError::ImageTooLarge),
+            "{size}"
+        );
+        assert_eq!(requested(&result.sent), [], "{size}");
+        assert!(ended_with(&result.sent, ImageTooLarge), "{size}");
+        assert_eq!(result.coaster, CoasterResult::Waiting, "{size}");
+        assert_eq!(result.shown, [], "{size}");
+        assert!(coaster.dfu_is_erased(), "{size}");
+
+        // The coaster is ready for the right image
+        let right = image(ACTIVE_SIZE);
+        let result = update_mode.session(&right, Vec::new(), perfect_link);
+        assert_eq!(result.host, HostResult::Finished, "{size}");
+        coaster.assert_starts(
+            &right,
+            &format!("after an image of {size} bytes was refused"),
+        );
+    }
+}
+
+#[test]
+#[req("BOOT-05", "BOOT-10")]
+fn a_refused_image_leaves_the_old_firmware() {
     let coaster = Coaster::running(OLD);
-
-    let result = transfer(&coaster, &image(ACTIVE_SIZE + 1), perfect_link);
-
-    assert!(
-        !ended_with(&result.sent, InstallingNewFirmware),
-        "issue #46: accepted an image larger than the application area"
-    );
-    coaster.assert_starts(OLD, "after an image larger than the application area");
+    transfer(&coaster, &image(ACTIVE_SIZE + 1), perfect_link);
+    coaster.assert_starts(OLD, "after an image that is too large");
 }
 
 // Broken connections
@@ -392,6 +404,57 @@ fn losing_the_link_at_any_message_leaves_a_working_coaster() {
         assert_eq!(second.host, HostResult::Finished, "{lost_from}");
         coaster.assert_starts(&image, &format!("after a second try, {lost_from}"));
     }
+}
+
+// A host that is stopped, and another that starts while the coaster is still in update mode
+
+/// The host is stopped after each possible number of bytes. The next host first receives the end of what the coaster had
+/// sent to the first one, from each possible byte.
+#[test]
+#[req("BOOT-12", "BOOT-05")]
+fn a_new_host_can_start_after_one_that_was_stopped_at_any_byte() {
+    let (first, second) = (image(700), image(600));
+    let sent = transfer(&Coaster::running(OLD), &first, perfect_link).sent;
+    let by_host = sent.iter().filter_map(|message| match message {
+        Sent::ByHost(bytes) => Some(bytes.len()),
+        Sent::ByCoaster(_) => None,
+    });
+
+    // After the last byte, the coaster accepts the first image
+    for stopped_after in 0..by_host.sum() {
+        let coaster = Coaster::running(OLD);
+        let unread =
+            UpdateMode::start(&coaster, RELEASED).interrupted_session(&first, stopped_after);
+        for read in 0..=unread.len() {
+            let coaster = Coaster::running(OLD);
+            let mut update_mode = UpdateMode::start(&coaster, RELEASED);
+            update_mode.interrupted_session(&first, stopped_after);
+            let when = format!("stopped after {stopped_after} bytes, {read} read");
+
+            let result = update_mode.session(&second, unread[read..].to_vec(), perfect_link);
+
+            assert_eq!(result.host, HostResult::Finished, "{when}");
+            assert_eq!(result.coaster, CoasterResult::Finished, "{when}");
+            coaster.assert_starts(&second, &when);
+        }
+    }
+}
+
+#[test]
+#[req("BOOT-12", "BOOT-02")]
+fn shows_that_it_is_waiting_when_a_new_host_starts() {
+    let coaster = Coaster::running(OLD);
+    let mut update_mode = UpdateMode::start(&coaster, RELEASED);
+    // Hello, ReadyToDownload and at least one of the three chunks
+    update_mode.interrupted_session(&image(600), 700);
+
+    let result = update_mode.session(&image(1), Vec::new(), perfect_link);
+
+    assert_eq!(result.host, HostResult::Finished);
+    assert_eq!(
+        result.shown,
+        [WaitingForFirmware, progress(1, 1), FirmwareInstalling]
+    );
 }
 
 proptest! {

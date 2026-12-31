@@ -18,16 +18,18 @@
 use core::cell::RefCell;
 use core::convert::Infallible;
 use core::future::poll_fn;
-use core::pin::pin;
+use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use embedded_io_async::{Read, Write};
 use smartcoaster_bootloader_core::firmware_download::firmware_download;
+use smartcoaster_bootloader_sim::STATE_WRITE_SIZE;
 pub use smartcoaster_bootloader_sim::{ACTIVE_SIZE, Coaster, DFU_SIZE};
 use smartcoaster_host_core::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
 use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_shared_utils::bootloader_screens::BootloaderStatusMessage;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
 /// The largest USB packet, so the most that one read or write moves.
 const PACKET_SIZE: usize = 64;
@@ -39,7 +41,7 @@ pub enum Sent {
     ByCoaster(Vec<u8>),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum CoasterResult {
     /// The loop returned, so the bootloader goes on to start the application.
     Finished,
@@ -67,14 +69,14 @@ pub struct Transfer {
 
 /// The coaster's end of the link. A read waits if nothing has arrived, as the RP2040's USB driver does, even after the
 /// cable is pulled out.
-struct Receiver<'a>(&'a RefCell<VecDeque<u8>>);
-struct Sender<'a>(&'a RefCell<Vec<u8>>);
+struct Receiver(Rc<RefCell<VecDeque<u8>>>);
+struct Sender(Rc<RefCell<Vec<u8>>>);
 
-impl embedded_io_async::ErrorType for Receiver<'_> {
+impl embedded_io_async::ErrorType for Receiver {
     type Error = Infallible;
 }
 
-impl Read for Receiver<'_> {
+impl Read for Receiver {
     async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Infallible> {
         poll_fn(|_| {
             let mut waiting = self.0.borrow_mut();
@@ -91,15 +93,134 @@ impl Read for Receiver<'_> {
     }
 }
 
-impl embedded_io_async::ErrorType for Sender<'_> {
+impl embedded_io_async::ErrorType for Sender {
     type Error = Infallible;
 }
 
-impl Write for Sender<'_> {
+impl Write for Sender {
     async fn write(&mut self, bytes: &[u8]) -> Result<usize, Infallible> {
         let length = bytes.len().min(PACKET_SIZE);
         self.0.borrow_mut().extend(&bytes[..length]);
         Ok(length)
+    }
+}
+
+/// A coaster in update mode, from when it starts to wait for a host until the download loop ends.
+pub struct UpdateMode<'c> {
+    download: Pin<Box<dyn Future<Output = ()> + 'c>>,
+    result: CoasterResult,
+    to_coaster: Rc<RefCell<VecDeque<u8>>>,
+    from_coaster: Rc<RefCell<Vec<u8>>>,
+    shown: Rc<RefCell<Vec<BootloaderStatusMessage>>>,
+}
+
+impl<'c> UpdateMode<'c> {
+    pub fn start(coaster: &'c Coaster, bootloader_version: VersionNumber) -> Self {
+        let to_coaster = Rc::new(RefCell::new(VecDeque::new()));
+        let from_coaster = Rc::new(RefCell::new(Vec::new()));
+        let shown = Rc::new(RefCell::new(Vec::new()));
+        let mut sender = Sender(from_coaster.clone());
+        let mut receiver = Receiver(to_coaster.clone());
+        let to_show = shown.clone();
+        let download = async move {
+            firmware_download(
+                &mut sender,
+                &mut receiver,
+                coaster.updater_config(),
+                &mut [0; STATE_WRITE_SIZE],
+                ACTIVE_SIZE,
+                bootloader_version,
+                |status| to_show.borrow_mut().push(status),
+            )
+            .await;
+        };
+        Self {
+            download: Box::pin(download),
+            result: CoasterResult::Waiting,
+            to_coaster,
+            from_coaster,
+            shown,
+        }
+    }
+
+    /// Holds one session with a new host. `unread` is what the coaster sent to the host before it, which this host
+    /// receives first. `link` is given each message, and returns the messages that arrive in its place.
+    pub fn session(
+        &mut self,
+        image: &[u8],
+        unread: Vec<u8>,
+        mut link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
+    ) -> Transfer {
+        type Loader = SmartcoasterHostFirmwareLoader<4096>;
+
+        let mut context = Context::from_waker(Waker::noop());
+        let mut sent = Vec::new();
+        let mut host_result = HostResult::Waiting;
+        let mut host = Loader::session_handler(Loader::new(image.to_vec()), &[]).ok();
+        let mut for_host = VecDeque::from([unread]);
+        for_host.retain(|bytes| !bytes.is_empty());
+        loop {
+            if let Some(bytes) = host.as_mut().and_then(Loader::get_bytes_to_send) {
+                let message = Sent::ByHost(bytes.to_vec());
+                self.to_coaster.borrow_mut().extend(link(&message).concat());
+                sent.push(message);
+            }
+
+            if self.result == CoasterResult::Waiting {
+                let download = self.download.as_mut();
+                match catch_unwind(AssertUnwindSafe(|| download.poll(&mut context))) {
+                    Ok(Poll::Pending) => {}
+                    Ok(Poll::Ready(())) => self.result = CoasterResult::Finished,
+                    Err(panic) => {
+                        let reason = panic.downcast_ref::<String>().cloned();
+                        self.result = CoasterResult::Reset(reason.unwrap_or_default());
+                    }
+                }
+            }
+            for bytes in split_messages(&self.from_coaster.take()) {
+                let message = Sent::ByCoaster(bytes);
+                for_host.extend(link(&message));
+                sent.push(message);
+            }
+
+            let (Some(session), Some(bytes)) = (host.take(), for_host.pop_front()) else {
+                break;
+            };
+            match Loader::session_handler(session, &bytes) {
+                Ok(session) if Loader::is_session_ended(&session) => {
+                    host_result = HostResult::Finished;
+                }
+                Ok(session) => host = Some(session),
+                Err(error) => host_result = HostResult::Failed(error),
+            }
+        }
+
+        Transfer {
+            coaster: self.result.clone(),
+            host: host_result,
+            sent,
+            shown: self.shown.take(),
+        }
+    }
+
+    /// Holds a session with a host that is stopped when it has sent this many bytes. Returns what the coaster sent
+    /// after that, which the host did not read.
+    pub fn interrupted_session(&mut self, image: &[u8], bytes_from_host: usize) -> Vec<u8> {
+        let mut left = bytes_from_host;
+        let mut unread = Vec::new();
+        self.session(image, Vec::new(), |message| match message {
+            Sent::ByHost(bytes) => {
+                let length = bytes.len().min(left);
+                left -= length;
+                vec![bytes[..length].to_vec()]
+            }
+            Sent::ByCoaster(bytes) if left == 0 => {
+                unread.extend(bytes);
+                vec![]
+            }
+            Sent::ByCoaster(_) => perfect_link(message),
+        });
+        unread
     }
 }
 
@@ -118,73 +239,9 @@ pub fn transfer_from(
     bootloader_version: VersionNumber,
     coaster: &Coaster,
     image: &[u8],
-    mut link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
+    link: impl FnMut(&Sent) -> Vec<Vec<u8>>,
 ) -> Transfer {
-    type Loader = SmartcoasterHostFirmwareLoader<4096>;
-
-    let to_coaster = RefCell::new(VecDeque::new());
-    let from_coaster = RefCell::new(Vec::new());
-    let shown = RefCell::new(Vec::new());
-    let mut sent = Vec::new();
-    let mut host_result = HostResult::Waiting;
-    let mut coaster_result = CoasterResult::Waiting;
-
-    coaster.with_updater(|updater| {
-        let (mut sender, mut receiver) = (Sender(&from_coaster), Receiver(&to_coaster));
-        let mut download = pin!(firmware_download(
-            &mut sender,
-            &mut receiver,
-            updater,
-            bootloader_version,
-            |status| shown.borrow_mut().push(status),
-        ));
-        let mut context = Context::from_waker(Waker::noop());
-
-        let mut host = Loader::session_handler(Loader::new(image.to_vec()), &[]).ok();
-        let mut for_host = VecDeque::new();
-        loop {
-            if let Some(bytes) = host.as_mut().and_then(Loader::get_bytes_to_send) {
-                let message = Sent::ByHost(bytes.to_vec());
-                to_coaster.borrow_mut().extend(link(&message).concat());
-                sent.push(message);
-            }
-
-            if coaster_result == CoasterResult::Waiting {
-                let poll = catch_unwind(AssertUnwindSafe(|| download.as_mut().poll(&mut context)));
-                match poll {
-                    Ok(Poll::Pending) => {}
-                    Ok(Poll::Ready(())) => coaster_result = CoasterResult::Finished,
-                    Err(panic) => {
-                        let reason = panic.downcast_ref::<String>().cloned();
-                        coaster_result = CoasterResult::Reset(reason.unwrap_or_default());
-                    }
-                }
-            }
-            for bytes in split_messages(&from_coaster.take()) {
-                let message = Sent::ByCoaster(bytes);
-                for_host.extend(link(&message));
-                sent.push(message);
-            }
-
-            let (Some(session), Some(bytes)) = (host.take(), for_host.pop_front()) else {
-                break;
-            };
-            match Loader::session_handler(session, &bytes) {
-                Ok(session) if Loader::is_session_ended(&session) => {
-                    host_result = HostResult::Finished;
-                }
-                Ok(session) => host = Some(session),
-                Err(error) => host_result = HostResult::Failed(error),
-            }
-        }
-    });
-
-    Transfer {
-        coaster: coaster_result,
-        host: host_result,
-        sent,
-        shown: shown.into_inner(),
-    }
+    UpdateMode::start(coaster, bootloader_version).session(image, Vec::new(), link)
 }
 
 /// A link that loses and changes nothing.

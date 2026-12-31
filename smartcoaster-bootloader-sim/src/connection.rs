@@ -14,7 +14,7 @@
 
 //! Runs the download loop on an ordinary blocking connection, such as a serial port or a pipe.
 
-use crate::Coaster;
+use crate::{ACTIVE_SIZE, Coaster, STATE_WRITE_SIZE};
 use core::convert::Infallible;
 use core::future::pending;
 use core::pin::pin;
@@ -39,21 +39,22 @@ pub enum Outcome {
 impl Coaster {
     /// Receives firmware until the download loop returns or the connection closes.
     pub fn download(&self, from_host: impl Read, to_host: impl Write) -> Outcome {
-        self.with_updater(|updater| {
-            let (mut sender, mut receiver) = (Sender(to_host), Receiver(from_host));
-            let download = pin!(firmware_download(
-                &mut sender,
-                &mut receiver,
-                updater,
-                RELEASED_VERSION,
-                |_| {}
-            ));
-            // Reads and writes block, so the loop stops only when it returns or the connection has closed
-            match download.poll(&mut Context::from_waker(Waker::noop())) {
-                Poll::Ready(()) => Outcome::Finished,
-                Poll::Pending => Outcome::LinkLost,
-            }
-        })
+        let (mut sender, mut receiver) = (Sender(to_host), Receiver(from_host));
+        let mut aligned = [0; STATE_WRITE_SIZE];
+        let download = pin!(firmware_download(
+            &mut sender,
+            &mut receiver,
+            self.updater_config(),
+            &mut aligned,
+            ACTIVE_SIZE,
+            RELEASED_VERSION,
+            |_| {}
+        ));
+        // Reads and writes block, so the loop stops only when it returns or the connection has closed
+        match download.poll(&mut Context::from_waker(Waker::noop())) {
+            Poll::Ready(()) => Outcome::Finished,
+            Poll::Pending => Outcome::LinkLost,
+        }
     }
 }
 
