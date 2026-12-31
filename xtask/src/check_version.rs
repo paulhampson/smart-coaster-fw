@@ -44,6 +44,8 @@ struct Part {
 
 struct Versions<'a> {
     package: &'a str,
+    /// The version of the last full release
+    last_release: &'a str,
     parts: &'a [Part],
     /// Whether another commit has the tag of the package version
     released_elsewhere: bool,
@@ -78,6 +80,7 @@ pub fn run(tag: Option<&str>) -> Result<(), String> {
 
     let problems = problems(&Versions {
         package: &package,
+        last_release: last_release.trim_start_matches('v'),
         parts: &parts,
         released_elsewhere: is_tag_of_another_commit(&format!("v{package}"))?,
         tag,
@@ -127,6 +130,35 @@ fn problems(versions: &Versions) -> Vec<String> {
     }
 
     let package = versions.package;
+    if !package.contains('-') {
+        for part in versions.parts {
+            // The check above reports development versions
+            if part.version.contains('-') && !is_development(&part.version) {
+                problems.push(format!(
+                    "the package has the version of a full release, {package}, but {} has version {}",
+                    part.name, part.version
+                ));
+            }
+        }
+    }
+
+    if is_behind(package, versions.last_release) {
+        problems.push(format!(
+            "the package has version {package}, which is behind the last full release, {}",
+            versions.last_release
+        ));
+    }
+    for part in versions.parts {
+        if let Some(released) = &part.released
+            && is_behind(&part.version, released)
+        {
+            problems.push(format!(
+                "{} has version {}, which is behind {released} in the last full release",
+                part.name, part.version
+            ));
+        }
+    }
+
     if versions.released_elsewhere {
         problems.push(format!(
             "v{package} is already the tag of another commit. Set the development versions"
@@ -165,6 +197,24 @@ fn has_right_form(text: &str) -> bool {
         // Written in another way, such as 01.2.3, it would not match a tag
         right_patch && version.to_string() == text
     })
+}
+
+fn numbers(version: &VersionNumber) -> (u16, u16, u16) {
+    (version.major(), version.minor(), version.patch())
+}
+
+/// Whether a version comes before one that a full release had. With the same numbers, a suffix comes before none.
+fn is_behind(version: &str, released: &str) -> bool {
+    match (
+        VersionNumber::from_text(version),
+        VersionNumber::from_text(released),
+    ) {
+        (Some(version), Some(released)) => {
+            let (own, other) = (numbers(&version), numbers(&released));
+            own < other || own == other && !version.suffix().is_empty()
+        }
+        _ => false,
+    }
 }
 
 fn is_development(version: &str) -> bool {
@@ -206,13 +256,14 @@ fn is_tag_of_another_commit(tag: &str) -> Result<bool, String> {
     }
 }
 
-/// The newest tag of a full release that is older than the package version, from a list with one tag on each line.
+/// The tag of the last full release, from a list with one tag on each line: the newest one for a development version,
+/// and the newest one before a release version, so that an older release can still get a fix.
 fn last_full_release(tags: &str, package: &str) -> Option<String> {
-    let numbers = |version: &VersionNumber| (version.major(), version.minor(), version.patch());
-    let package = numbers(&VersionNumber::from_text(package)?);
+    let before = numbers(&VersionNumber::from_text(package)?);
     tags.lines()
         .filter_map(|tag| Some((VersionNumber::from_text(tag.strip_prefix('v')?)?, tag)))
-        .filter(|(version, _)| version.suffix().is_empty() && numbers(version) < package)
+        .filter(|(version, _)| version.suffix().is_empty())
+        .filter(|(version, _)| is_development(package) || numbers(version) < before)
         .max_by_key(|(version, _)| numbers(version))
         .map(|(_, tag)| tag.to_string())
 }
@@ -272,6 +323,7 @@ mod tests {
     fn check(package: &str, parts: &[Part], tag: Option<&str>) -> Vec<String> {
         problems(&Versions {
             package,
+            last_release: "2026.1.0",
             parts,
             released_elsewhere: false,
             tag,
@@ -286,7 +338,7 @@ mod tests {
     #[test]
     fn accepts_development_versions() {
         let parts = [
-            part("app", "0.3.999-dev"),
+            part("app", "0.4.999-dev"),
             part("bootloader", "0.4.999-dev"),
         ];
         assert_eq!(check("2026.1.999-dev", &parts, None), [""; 0]);
@@ -332,18 +384,43 @@ mod tests {
 
     #[test]
     fn refuses_development_and_release_versions_together() {
-        let development = [part("app", "0.3.999-dev"), part("bootloader", "0.5.0")];
+        let development = [part("app", "0.4.999-dev"), part("bootloader", "0.5.0")];
         for package in ["2026.1.999-dev", "2026.2.0"] {
             assert_one_problem(check(package, &development, None), "development");
         }
-        let parts = [part("app", "0.3.999-dev")];
+        let parts = [part("app", "0.4.999-dev")];
         assert_one_problem(check("2026.2.0", &parts, None), "development");
+    }
+
+    #[test]
+    fn refuses_a_part_from_before_the_final_one_in_a_full_release() {
+        for version in ["0.5.0-alpha", "0.5.0-beta", "0.5.0-rc1"] {
+            let parts = [part("app", version), part("bootloader", "0.5.0")];
+            assert_one_problem(check("2026.2.0", &parts, Some("v2026.2.0")), version);
+            assert_eq!(check("2026.2.0-rc1", &parts, None), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn refuses_versions_that_are_behind_the_last_full_release() {
+        let current = [part("app", "0.4.999-dev")];
+        assert_one_problem(check("2025.9.999-dev", &current, None), "2025.9.999-dev");
+
+        assert_one_problem(
+            check("2026.1.999-dev", &[part("app", "0.3.999-dev")], None),
+            "0.3.999-dev",
+        );
+        for version in ["0.3.5", "0.4.0-rc1"] {
+            let parts = [part("app", version)];
+            assert_one_problem(check("2026.2.0-rc1", &parts, None), version);
+        }
     }
 
     #[test]
     fn refuses_a_package_version_that_was_released_from_another_commit() {
         let problems = problems(&Versions {
             package: "2026.2.0",
+            last_release: "2026.1.0",
             parts: &[part("app", "0.5.0")],
             released_elsewhere: true,
             tag: None,
@@ -376,7 +453,7 @@ mod tests {
 
     #[test]
     fn refuses_a_tag_of_a_development_version() {
-        let parts = [part("app", "0.3.999-dev")];
+        let parts = [part("app", "0.4.999-dev")];
         let problems = check("2026.1.999-dev", &parts, Some("v2026.1.999-dev"));
         assert_one_problem(problems, "development");
     }
@@ -386,7 +463,8 @@ mod tests {
         let tags =
             "v0.3.0\nv2026.1.0\nv2026.10.0\nv2026.2.0\nv2026.2.0-rc1\nv2026.3.0-beta\nvnext\n";
         for (package, release) in [
-            ("2026.1.999-dev", Some("v2026.1.0")),
+            // Development follows the newest one, also if its version was not raised
+            ("2026.1.999-dev", Some("v2026.10.0")),
             ("2026.2.0-rc2", Some("v2026.1.0")),
             ("2026.2.0", Some("v2026.1.0")),
             ("2026.3.0", Some("v2026.2.0")),

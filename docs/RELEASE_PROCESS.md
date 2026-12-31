@@ -45,6 +45,8 @@ application from the latest full release.
 | When | Check | If it fails |
 |---|---|---|
 | Every pull request, push to `main` and tag | `cargo xtask check-version`: the four versions have the right form, and are all for development or all for release | Correct the versions |
+| Same | It also checks that in a full release, no part has a version that ends in `-alpha`, `-beta` or `-rc` and a number | Give the part its final version |
+| Same | It also checks that no version is behind the last full release | Raise the version |
 | Same | It also checks that the package version was not released from another commit | Merge the development versions |
 | Same | It also checks that a part with the version of the last full release has not changed since | Raise its version |
 | Same | `cargo xtask build`: the `.bin` files of the application and bootloader hold their versions | Correct the build |
