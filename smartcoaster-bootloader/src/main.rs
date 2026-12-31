@@ -22,15 +22,15 @@ mod usb;
 use crate::usb::firmware_downloader::FirmwareDownloader;
 use core::cell::RefCell;
 use cortex_m_rt::exception;
-use defmt::info;
+use defmt::{error, info};
 #[cfg(feature = "defmt")]
 use defmt_rtt as _;
 use embassy_boot_rp::*;
 use embassy_executor::Spawner;
 use embassy_rp::flash::Flash;
-use embassy_rp::gpio::{Input, Pull};
+use embassy_rp::gpio::{self, Input, Level, OutputOpenDrain, Pull};
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_time::Timer;
+use embassy_time::{Delay, Timer};
 
 use crate::display::DisplayManager;
 use crate::status_messaging::{BootloaderStatusChannel, BootloaderStatusMessage};
@@ -42,6 +42,7 @@ use embassy_rp::{bind_interrupts, peripherals};
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::{Builder, prelude::*};
 use smartcoaster_bootloader_core::button_check::held_at_power_on;
+use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
 
 static STATUS_CHANNEL: BootloaderStatusChannel = PubSubChannel::new();
 
@@ -145,11 +146,27 @@ async fn main(spawner: Spawner) -> ! {
     unsafe { bl.load(embassy_rp::flash::FLASH_BASE as u32 + active_offset) }
 }
 
+/// An I2C line that is let go. The I2C driver sets the pin up again when it takes it.
+fn open_drain<'d>(pin: Peri<'d, impl gpio::Pin>) -> OutputOpenDrain<'d> {
+    let mut line = OutputOpenDrain::new(pin, Level::High);
+    line.set_pullup(true);
+    line
+}
+
 #[embassy_executor::task]
 async fn display_task(
-    display_i2c_pins: DisplayI2cPins,
+    mut display_i2c_pins: DisplayI2cPins,
     // app_subscriber: BootloaderStatusChannelSubscriber<'static>,
 ) {
+    match free_data_line(
+        &mut open_drain(display_i2c_pins.sda_pin.reborrow()),
+        &mut open_drain(display_i2c_pins.scl_pin.reborrow()),
+        &mut Delay,
+    ) {
+        DataLine::Free => {}
+        DataLine::Freed => info!("The display held its data line, and has let go"),
+        DataLine::Held => error!("The display's I2C lines are held low"),
+    }
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
@@ -161,7 +178,7 @@ async fn display_task(
     info!("Display task started");
 
     let status_subscriber = STATUS_CHANNEL.subscriber().unwrap();
-    let display: GraphicsMode<_> = Builder::new().connect_i2c(i2c).into();
+    let display: GraphicsMode<_> = Builder::new().connect_i2c(TimeLimited(i2c)).into();
     let mut display_manager = DisplayManager::new(display, status_subscriber);
     display_manager.run().await;
 }

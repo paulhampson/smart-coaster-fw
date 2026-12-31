@@ -163,6 +163,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu. | Proposed | TN: Feature list |
 | BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 do not. |
+| BOOT-11 | After any reset, the device shall start the application or update mode, and the application shall keep working, even if the display does not answer or holds its data line low. | Implemented | `display_bus.rs` in `smartcoaster-shared-utils`. Bootloaders up to release v2026.1.0 can still stop until the power is turned off. |
 | BOOT-12 | In update mode, the bootloader shall start a new transfer whenever a host tool starts a session, even if an earlier transfer was interrupted. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 must be turned off and on first. |
 
 ## 10. Host update tools (HOST)
