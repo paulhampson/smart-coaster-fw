@@ -46,6 +46,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0038](DR-0038-refuse-bad-calibration-measurements.md) | Refuse bad calibration measurements and early button presses | Approved |
 | [DR-0039](DR-0039-default-daily-target-time.md) | Use 21:00 as the daily target time until one is set | Approved |
 | [DR-0040](DR-0040-connect-again-after-a-failed-upload.md) | Close the connection after a failed upload, so that the user can connect again | Approved |
+| [DR-0041](DR-0041-default-for-a-timeout-that-is-not-an-option.md) | Use 30 minutes for a stored display timeout that is not an option | Approved |
 | [DR-0042](DR-0042-refuse-large-images-and-restart-updates.md) | Refuse images that are too large, and let an interrupted update start again | Approved |
 | [DR-0043](DR-0043-time-the-button-hold-by-the-clock.md) | Time the button hold at power-on by the clock, and draw the hold message once | Approved |
 | [DR-0044](DR-0044-one-log-message-per-failure.md) | Show one message per failure in the web page log | Approved |

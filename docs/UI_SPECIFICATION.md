@@ -79,6 +79,7 @@ stateDiagram-v2
 ### 2.3 Display timeout
 
 - The display goes blank after a period with no activity (DSP-10). The user can choose 5, 10, 15, 30 or 60 minutes.
+  If any other number is stored, 30 minutes is shown and used.
 - Button and encoder input, a change of screen and a brightness change count as activity. On the monitoring screen, so
   do a vessel being placed or lifted, and the scale failing. New figures do not.
 - Any activity turns the display back on. **Input is also carried out**, so a press on a blank monitoring screen opens

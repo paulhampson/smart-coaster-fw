@@ -476,7 +476,7 @@ own default.
 | 4 | `WeighingSystemBitsToDiscard` | u8 | Scale | Measured at the first reading |
 | 5 | `MonitoringTargetType` | u8 | Drink monitor | 0, daily |
 | 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor | 0 |
-| 7 | `DisplayTimeoutMinutes` | u8 | Display | 30 |
+| 7 | `DisplayTimeoutMinutes` | u8 | Display | 30. Also used for a number that is not an option |
 | 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 21:00 |
 | 9 | `MonitoringTargetHourly` | u32, ml | Drink monitor | 0 |
 | 10 | `MonitoringDisplayIndex` | u8 | Monitoring screen | 0, the first layout |

@@ -29,11 +29,18 @@ impl DisplayTimeoutOptions {
             Self::OPTION_LIST[index]
         }
     }
+
+    /// The option for a number of minutes. Any number that is not an option gives the one for the default.
     pub fn minutes_to_option_index(minutes: u8) -> usize {
-        Self::OPTION_LIST
-            .iter()
-            .position(|&r| r == minutes)
-            .unwrap_or(4)
+        let index_of = |wanted| Self::OPTION_LIST.iter().position(|&m| m == wanted);
+        index_of(minutes)
+            .or_else(|| index_of(Self::DEFAULT))
+            .unwrap_or_default()
+    }
+
+    /// The timeout to use for a number of minutes, which is the one that the menu shows for it.
+    pub fn minutes_to_use(minutes: u8) -> u8 {
+        Self::option_index_to_minutes(Self::minutes_to_option_index(minutes))
     }
 }
 
