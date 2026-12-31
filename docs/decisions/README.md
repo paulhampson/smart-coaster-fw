@@ -36,6 +36,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
 | [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Approved |
 | [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) | Pass on drink updates in every application state | Approved |
+| [DR-0031](DR-0031-display-timeout-while-monitoring.md) | Let the display time out while monitoring | Proposed |
 
 ## Status
 
