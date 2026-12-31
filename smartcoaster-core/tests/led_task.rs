@@ -146,10 +146,8 @@ impl Leds<'_> {
         }
         let seen = seen(&frames);
         let brightest = *seen.iter().flatten().max_by_key(|led| sum(led)).unwrap();
-        if seen.iter().all(|leds| *leds == [leds[0]; LED_COUNT]) {
-            if seen.iter().all(|leds| *leds == seen[0]) {
-                return Seen::Steady(brightest);
-            }
+        if seen.iter().all(|leds| *leds == [brightest; LED_COUNT]) {
+            return Seen::Steady(brightest);
         }
         let differ = |leds: &Leds12| {
             let parts = |led: &Shown| (0..3).any(|part| led[part].abs_diff(leds[0][part]) > 4);

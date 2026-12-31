@@ -43,8 +43,9 @@ pub const DARK: Shown = [0; 3];
 
 /// What the eye sees of the frames: groups of `DITHER_FRAMES`, added up.
 pub fn seen(frames: &[Frame]) -> Vec<[Shown; LED_COUNT]> {
-    let groups = frames.chunks_exact(DITHER_FRAMES);
+    let (groups, _) = frames.as_chunks::<DITHER_FRAMES>();
     groups
+        .iter()
         .map(|group| {
             core::array::from_fn(|led| {
                 let part = |of: fn(&RGB8) -> u8| {

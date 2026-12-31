@@ -21,7 +21,7 @@ use smart_leds::RGB8;
 
 /// The light for a level is the level to the power of 2.8
 const TABLE_STEPS: usize = 256;
-const LIGHT_FOR_LEVEL: [u16; TABLE_STEPS + 1] = light_table();
+static LIGHT_FOR_LEVEL: [u16; TABLE_STEPS + 1] = light_table();
 
 const fn light_table() -> [u16; TABLE_STEPS + 1] {
     let mut table = [0; TABLE_STEPS + 1];
