@@ -250,35 +250,46 @@ fn an_item_can_be_pressed_after_turning_back() {
 
 #[test]
 #[req("DSP-03")]
-#[should_panic(expected = "issue #38:")]
 fn the_largest_total_fits_monitoring_layout_1() {
-    let settings = &MemorySettings::default();
-    let screen = run(MonitoringScreen::new(&settings));
-    let placed = MonitoringStateSubstates::VesselPlaced;
-    let data = [
-        DrinkMonitoringUpdate::UpdateMonitoringSubstate(placed),
-        DrinkMonitoringUpdate::TotalConsumed(10000.0),
-    ];
-    let outside = pixels_outside(screen, data.map(ApplicationData::MonitoringUpdate).to_vec());
-    assert_eq!(outside, 0, "issue #38: pixels outside the display");
+    // The first is shown as 10000
+    for total in [9999.6, 10000.0, 99999.0] {
+        let settings = &MemorySettings::default();
+        let screen = run(MonitoringScreen::new(&settings));
+        let placed = MonitoringStateSubstates::VesselPlaced;
+        let data = [
+            DrinkMonitoringUpdate::UpdateMonitoringSubstate(placed),
+            DrinkMonitoringUpdate::TotalConsumed(total),
+        ];
+        let outside = pixels_outside(screen, data.map(ApplicationData::MonitoringUpdate).to_vec());
+        assert_eq!(outside, 0, "pixels outside the display at {total} ml");
+    }
 }
 
 #[test]
 #[req("TGT-02")]
-#[should_panic(expected = "issue #39:")]
-fn the_target_is_centred() {
+fn the_targets_are_centred() {
     const TOP: usize = 26;
     let daily = SettingsAccessorId::MonitoringTargetDaily;
-    let settings = MemorySettings::with(&[(daily, SettingValue::UInt(2000))]);
-    with_screens(&settings, BUILD_INFO, async |screens| {
-        screens.state(ApplicationState::NumberEntry(daily)).await;
-        // On to Save, so that no digit is underlined
-        screens.input("+++++").await;
-        let actual = pixels(&screens.frame().await);
-        let number = TOP..TOP + 13;
-        assert!(
-            is_centred(&actual, number, "02000 ml/day", TOP as i32, &FONT_8X13),
-            "issue #39: the number is not centred"
-        );
-    });
+    let hourly = SettingsAccessorId::MonitoringTargetHourly;
+    for (target_type, to_save, text) in [(0, "+++++", "02000 ml/day"), (1, "++++", "0250 ml/hour")]
+    {
+        let settings = MemorySettings::with(&[
+            (
+                SettingsAccessorId::MonitoringTargetType,
+                SettingValue::SmallUInt(target_type),
+            ),
+            (daily, SettingValue::UInt(2000)),
+            (hourly, SettingValue::UInt(250)),
+        ]);
+        with_screens(&settings, BUILD_INFO, async |screens| {
+            screens.state(ApplicationState::NumberEntry(daily)).await;
+            // The target type chooses the target that opens. On to Save, so that no digit is underlined
+            screens.input(to_save).await;
+            let actual = pixels(&screens.frame().await);
+            assert!(
+                is_centred(&actual, TOP..TOP + 13, text, TOP as i32, &FONT_8X13),
+                "{text} is not centred"
+            );
+        });
+    }
 }

@@ -232,8 +232,8 @@ where
             * text_style.font.character_size.width as usize;
         let x_offset = ((display.bounding_box().size.width - setting_text_width as u32) / 2) as i32;
 
-        next_point.x =
-            x_offset + (self.num_elements * text_style.font.character_size.width as usize) as i32;
+        next_point.x = x_offset
+            + ((self.num_elements - 1) * text_style.font.character_size.width as usize) as i32;
         next_point.y =
             ((display.bounding_box().size.height / 2) - text_style.line_height() / 2) as i32;
 
@@ -270,7 +270,7 @@ where
         }
 
         next_point.x = x_offset
-            + ((self.num_elements + 2) * text_style.font.character_size.width as usize) as i32;
+            + ((self.num_elements + 1) * text_style.font.character_size.width as usize) as i32;
 
         string_buffer.clear();
         write!(&mut string_buffer, "{}", self.units).unwrap();

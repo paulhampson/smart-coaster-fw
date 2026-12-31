@@ -138,10 +138,10 @@ where
         .draw(&mut right_display_area)?;
 
         next_pos.x += unit_char_style.font.character_size.width as i32;
-        next_pos.y -= 2; // expected text baseline to manage this, but doesn't seem to for different font sizes
+        next_pos.y -= unit_char_style.line_height() as i32; // up one line as next unit label is two lines
 
         string_buffer.clear();
-        write!(string_buffer, "ml today").unwrap();
+        write!(string_buffer, "today\nml").unwrap();
         Text::with_text_style(
             string_buffer.as_str(),
             next_pos,
