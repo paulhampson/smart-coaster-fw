@@ -731,7 +731,8 @@ sequenceDiagram
 A refill makes the result negative, so it counts as 0. Weight is treated as volume: 1 g is 1 ml.
 
 Every 60 seconds the drink monitor also recalculates the last-hour figure from the log, updates the targets and
-rate, resets the total if the date has changed, and writes a log entry:
+rate, and writes a log entry. Every update, also one for a drink, first checks whether the date has changed. If it has,
+the total is set to 0 and sent as `TotalConsumed`, before a drink is added or a target is worked out:
 
 ```mermaid
 sequenceDiagram

@@ -176,7 +176,7 @@ cycle (DSP-08). Layout 1 is the default.
 | `average ml/hr`, `average ml/hour` | Average rate for the day | 1, 2 |
 | `current ml/hour` | Amount drunk in the last hour | 3 |
 | `target ml/hour` | Daily mode: rate needed to reach the target in time. Hourly mode: the hourly target. | 2, 3 |
-| `ml today`, `today's total ml` | Total since midnight | 1, 2, 3 |
+| `ml today`, `today's total ml` | Total since midnight. Returns to 0 within a minute after midnight. | 1, 2, 3 |
 | `target total ml` | Daily target, or `--` in hourly mode | 2, 3 |
 | `Drink N ml to stay on track` | Target rate minus the last hour's consumption, never below 0. In the final hour before the target time, and after it, this is all that is left of the daily target. | 4, 5 |
 | Progress bar | Today's total as a share of the daily target, stopping at full | 5 |

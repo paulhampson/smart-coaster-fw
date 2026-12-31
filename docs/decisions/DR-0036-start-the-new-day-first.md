@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | MON-05, from Partial to Implemented. TGT-04, whose status does not change |
 | **Related** | Issues [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12) and [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md) |
 

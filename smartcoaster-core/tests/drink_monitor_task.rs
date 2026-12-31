@@ -250,7 +250,6 @@ fn a_vessel_off_the_coaster_at_midnight_starts_a_new_total() {
 }
 
 #[test]
-#[should_panic(expected = "issue #54:")]
 #[req("MON-05")]
 fn a_drink_just_after_midnight_is_in_the_new_total() {
     let (scale, sent) = (scale(500.0), Sent::default());
@@ -262,7 +261,7 @@ fn a_drink_just_after_midnight_is_in_the_new_total() {
         assert_last(&updates, Update::Consumption(200.0));
         assert!(
             updates.contains(&Update::TotalConsumed(200.0)),
-            "issue #54: the drink is not in the total in {updates:?}"
+            "the drink is not in the total in {updates:?}"
         );
     });
 }
