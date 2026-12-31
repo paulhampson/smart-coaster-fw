@@ -78,6 +78,19 @@ const connect = (page) => page.click('#connect-btn');
 
 const waitForLog = (page, text) => page.locator('#log', {hasText: text}).waitFor();
 
+/** Checks that an upload has failed, and that `message` is the only error in the log. */
+async function assertFailsOnce(page, message) {
+    await page.getByText('Status: Upload Failed').waitFor();
+    // The last line after a failure
+    await waitForLog(page, 'To try again');
+    await assertErrors(page, [`Upload failed: ${message}`]);
+}
+
+const assertErrors = async (page, expected) => {
+    const lines = await page.locator('#log .error').allInnerTexts();
+    assert.deepEqual(lines.map((line) => line.replace(/^\[[\d:]+\] /, '')), expected);
+};
+
 const assertStarts = (flash, firmware) =>
     assert.ok(flash.subarray(0, firmware.length).equals(firmware), 'the wrong firmware starts');
 
@@ -210,8 +223,7 @@ check('HOST-03: reports an empty file', async (t) => {
     await chooseFile(page, image(0));
     await connect(page);
 
-    await page.getByText('Status: Upload Failed').waitFor();
-    await waitForLog(page, 'Upload failed: The firmware file is empty.');
+    await assertFailsOnce(page, 'The firmware file is empty.');
 });
 
 // The messages of the coaster, as it sends them for chunks of 256 bytes
@@ -230,10 +242,17 @@ for (const [name, replace, message] of [
         await chooseFile(page, image(3000));
         await connect(page);
 
-        await page.getByText('Status: Upload Failed').waitFor();
-        await waitForLog(page, `Upload failed: ${message}`);
+        await assertFailsOnce(page, message);
     });
 }
+
+check('HOST-03: reports a failure to send', async (t) => {
+    const {page} = await openPage(t, {failsToSendAtMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+
+    await assertFailsOnce(page, 'The device has been lost.');
+});
 
 check('HOST-04: reports a rejected image', async (t) => {
     const {page, flashAfterRestart} = await openPage(t, {rejectsImage: true});
@@ -244,9 +263,8 @@ check('HOST-04: reports a rejected image', async (t) => {
     // The page either reports an error or says that all is well
     await page.getByText('Upload failed:').or(page.getByText('Firmware transfer completed')).first().waitFor();
     assert.equal(await page.getByText('Firmware transfer completed').count(), 0, 'reported as a success');
-    await waitForLog(
-        page, 'Upload failed: The coaster rejected the firmware because it arrived damaged. It keeps its old firmware.');
-    await page.getByText('Status: Upload Failed').waitFor();
+    await assertFailsOnce(
+        page, 'The coaster rejected the firmware because it arrived damaged. It keeps its old firmware.');
 });
 
 check('HOST-04: reports a coaster that is unplugged', async (t) => {
@@ -254,8 +272,7 @@ check('HOST-04: reports a coaster that is unplugged', async (t) => {
     await chooseFile(page, image(3000));
     await connect(page);
 
-    await page.getByText('Status: Upload Failed').waitFor();
-    await waitForLog(page, 'Upload failed: The device has been lost.');
+    await assertFailsOnce(page, 'The device has been lost.');
     assertStarts(await flashAfterRestart(), OLD_FIRMWARE);
 });
 
@@ -352,6 +369,146 @@ check('HOST-03: can disconnect from a coaster that has stopped reading', async (
     await page.getByText('Status: Disconnected').waitFor();
     assert.ok(await page.locator('#connect-btn').isEnabled(), 'the page does not let the user connect again');
     assert.equal(await page.getByText('To try again').count(), 0, 'advice for a failure, but the user chose to stop');
+    await assertErrors(page, []);
+});
+
+check('HOST-03: can disconnect while waiting for the coaster', async (t) => {
+    const {page} = await openPage(t, {ignoresMessage: 5});
+    await chooseFile(page, image(3000));
+    await connect(page);
+    await page.waitForFunction(() => document.getElementById('log').textContent.match(/Sent \d+ bytes/g)?.length === 5);
+    await page.click('#disconnect-btn');
+
+    await page.getByText('Status: Disconnected').waitFor();
+    await assertErrors(page, []);
+});
+
+/** Checks that the page has disconnected, and that nothing was added to the visible log or the status after that. */
+async function assertStaysDisconnected(page) {
+    assert.equal(await page.locator('#status').innerText(), 'Status: Disconnected');
+    await assertErrors(page, []);
+    assert.match(await page.locator('#log > div:visible').last().innerText(), /Device disconnected$/);
+}
+
+for (const [name, closingTakesMs] of [
+    ['before the upload starts', 0],
+    // The connection is still closing when the page would start the upload
+    ['before the upload starts, if closing is slow', 300],
+]) {
+    check(`HOST-03: can disconnect ${name}`, async (t) => {
+        const {page} = await openPage(t);
+        await chooseFile(page, image(3000));
+        await page.evaluate(async (closingTakesMs) => {
+            const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const cancel = ReadableStreamDefaultReader.prototype.cancel;
+            ReadableStreamDefaultReader.prototype.cancel = async function () {
+                await pause(closingTakesMs);
+                return cancel.call(this);
+            };
+            const button = document.getElementById('disconnect-btn');
+            const enabled = new Promise((resolve) => {
+                new MutationObserver(resolve).observe(button, {attributeFilter: ['disabled']});
+            });
+            document.getElementById('connect-btn').click();
+            await enabled;
+            button.click();
+            // The page waits 100 ms before it starts the upload. This timer is set later and is longer, so it ends later
+            await pause(200);
+        }, closingTakesMs);
+
+        await page.getByText('Status: Disconnected').waitFor();
+        await assertStaysDisconnected(page);
+    });
+}
+
+check('HOST-03: can disconnect while the web module loads', async (t) => {
+    const {page} = await openPage(t);
+    let release;
+    const held = new Promise((resolve) => {
+        release = resolve;
+    });
+    await page.route('**/pkg/*.wasm', async (route) => {
+        await held;
+        await route.continue();
+    });
+    await chooseFile(page, image(3000));
+    const requested = page.waitForRequest('**/pkg/*.wasm');
+    await connect(page);
+    await requested;
+    await page.click('#disconnect-btn');
+    await page.getByText('Status: Disconnected').waitFor();
+    release();
+
+    // A debug message. The page goes on without a pause from here, until it would wait for the coaster
+    await waitForLog(page, 'Rust logging initialized');
+    await assertStaysDisconnected(page);
+});
+
+for (const [name, endFirstLoad] of [
+    ['ends late', (route) => route.continue()],
+    ['fails', (route) => route.abort()],
+    ['never ends', () => {}],
+]) {
+    check(`HOST-03: can connect again while the web module loads, if the first load ${name}`, async (t) => {
+        const {page, flashAfterRestart} = await openPage(t);
+        let firstLoad;
+        await page.route('**/pkg/*.wasm', async (route) => {
+            if (firstLoad) {
+                await route.continue();
+            } else {
+                firstLoad = route;
+            }
+        });
+        // Large enough that the upload would still be running when the first load ends
+        await chooseFile(page, image(32_000));
+        const requested = page.waitForRequest('**/pkg/*.wasm');
+        await connect(page);
+        await requested;
+        await page.click('#disconnect-btn');
+        await page.locator('#connect-btn:enabled').waitFor();
+        await connect(page);
+        await page.waitForFunction(
+            () => document.getElementById('log').textContent.match(/Starting firmware upload/g)?.length === 2);
+        // Time for the second upload to start
+        await page.waitForTimeout(100);
+        await endFirstLoad(firstLoad);
+
+        await waitForLog(page, 'Firmware transfer completed');
+        await assertErrors(page, []);
+        assertStarts(await flashAfterRestart(), image(32_000));
+    });
+}
+
+check('HOST-03: a completed upload does not close the next connection', async (t) => {
+    const {page} = await openPage(t);
+    await chooseFile(page, image(700));
+    await page.evaluate(() => {
+        const button = (name) => document.getElementById(`${name}-btn`);
+        const log = document.getElementById('log');
+        // The page disconnects by itself 500 ms after this message
+        const observer = new MutationObserver(async () => {
+            if (!log.textContent.includes('Disconnecting from device...')) {
+                return;
+            }
+            observer.disconnect();
+            // The coaster has stopped, so nothing answers the next upload
+            window.sendToCoaster = async () => {};
+            button('disconnect').click();
+            while (button('connect').disabled) {
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+            button('connect').click();
+            setTimeout(() => {
+                window.waited = true;
+            }, 700);
+        });
+        observer.observe(log, {childList: true});
+    });
+    await connect(page);
+
+    await page.waitForFunction(() => window.waited);
+    assert.equal(await page.locator('#status').innerText(), 'Status: Uploading...');
+    assert.ok(await page.locator('#disconnect-btn').isEnabled(), 'the new connection was closed');
 });
 
 check('HOST-05: shows its own version and the latest firmware version', async (t) => {

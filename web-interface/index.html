@@ -143,9 +143,28 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     let reader = null;
     let writer = null;
     let isConnected = false;
-    let isUploading = false;
     let txPending = false;
     let lastChunk = 0;
+
+    /** Each connection has its own reader. False once the user has chosen Disconnect, even if they have connected again. */
+    const isStillOpen = (connection) => isConnected && reader === connection;
+
+    let isModuleLoaded = false;
+    let lastInit = Promise.resolve();
+
+    /** Each call fetches the module for itself, so that a fetch that is stuck holds up nobody else. */
+    async function loadModule() {
+        if (isModuleLoaded) {
+            return;
+        }
+        const response = await fetch('pkg/smartcoaster_host_core_bg.wasm');
+        // Wait for all of it here, not in init()
+        await response.clone().arrayBuffer();
+        // One at a time. After one has worked, init() does nothing, so it never replaces a module that is in use
+        lastInit = lastInit.catch(() => {}).then(() => init({module_or_path: response}));
+        await lastInit;
+        isModuleLoaded = true;
+    }
 
     const BUFFER_SIZE = 4096;
     const READ_TIMEOUT = 5000;
@@ -269,7 +288,11 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             writer = port.writable.getWriter();
 
             // Give device time to initialize
+            const connection = reader;
             await new Promise(resolve => setTimeout(resolve, 100));
+            if (!isStillOpen(connection)) {
+                return;
+            }
 
             log('Starting firmware upload immediately...', 'info');
 
@@ -286,40 +309,34 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         await disconnectDevice();
     });
 
-    async function processSessionHandler(incomingBytes) {
-        try {
-            log(`Processing ${incomingBytes.length} bytes from device`, 'debug');
-            loader.handle_incoming_bytes(incomingBytes);
+    // Errors here and in runUploadLoop() are not logged where they happen. startUpload() logs each one once
+    function processSessionHandler(incomingBytes) {
+        log(`Processing ${incomingBytes.length} bytes from device`, 'debug');
+        loader.handle_incoming_bytes(incomingBytes);
 
-            // Check progress
-            const progress = loader.get_progress();
-            if (progress) {
-                log(`Progress: ${progress.current_chunk}/${progress.max_chunks}`, 'debug');
-                if (progress.max_chunks > 0 && progress.current_chunk > lastChunk) {
-                    updateProgress(progress);
-                    lastChunk = progress.current_chunk;
-                }
+        // Check progress
+        const progress = loader.get_progress();
+        if (progress) {
+            log(`Progress: ${progress.current_chunk}/${progress.max_chunks}`, 'debug');
+            if (progress.max_chunks > 0 && progress.current_chunk > lastChunk) {
+                updateProgress(progress);
+                lastChunk = progress.current_chunk;
             }
+        }
 
-            // Check if session ended
-            const sessionEnded = loader.is_session_ended();
-            if (sessionEnded) {
-                log('Session ended', 'success');
-            }
-        } catch (err) {
-            // Log more details about the error
-            log(`Session handler error: ${err.message}`, 'error');
-            console.error('Session handler error details:', err);
-            throw err;
+        // Check if session ended
+        const sessionEnded = loader.is_session_ended();
+        if (sessionEnded) {
+            log('Session ended', 'success');
         }
     }
 
-    async function runUploadLoop() {
+    async function runUploadLoop(connection) {
         const startTime = Date.now();
         const timeout = 120000; // 120 second timeout
         let loopCount = 0;
 
-        while (isUploading && isConnected) {
+        while (isStillOpen(connection)) {
             loopCount++;
 
             // Check timeout
@@ -329,18 +346,12 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
 
             // Send any pending data
             if (!txPending) {
-                try {
-                    const bytesToSend = loader.get_bytes_to_send();
-                    if (bytesToSend && bytesToSend.length > 0) {
-                        log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
-                        await writer.write(new Uint8Array(bytesToSend));
-                        log(`Sent ${bytesToSend.length} bytes`, 'debug');
-                        txPending = true;
-                    }
-                } catch (err) {
-                    log(`Error in get_bytes_to_send: ${err.message}`, 'error');
-                    console.error('get_bytes_to_send error:', err);
-                    throw new Error(`Failed to get/send data: ${err.message}`);
+                const bytesToSend = loader.get_bytes_to_send();
+                if (bytesToSend && bytesToSend.length > 0) {
+                    log(`[Loop ${loopCount}] Sending ${bytesToSend.length} bytes`, 'debug');
+                    await writer.write(new Uint8Array(bytesToSend));
+                    log(`Sent ${bytesToSend.length} bytes`, 'debug');
+                    txPending = true;
                 }
             }
 
@@ -362,12 +373,11 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     txPending = false;
 
                     // Process incoming bytes
-                    await processSessionHandler(value);
+                    processSessionHandler(value);
 
                     // Check if session has ended
                     if (loader.is_session_ended()) {
                         log('Session ended - exiting upload loop', 'debug');
-                        isUploading = false;
                         break;
                     }
                 }
@@ -377,8 +387,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                     log(`[Loop ${loopCount}] Read timeout (expected), continuing...`, 'debug');
                     await new Promise(resolve => setTimeout(resolve, 10));
                 } else {
-                    log(`Error during read: ${err.message}`, 'error');
-                    console.error('Read error details:', err);
                     throw err;
                 }
             }
@@ -390,7 +398,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     /** Closes what is open, then lets the user connect again. Never fails, as the connection may already be broken. */
     async function closeConnection() {
         isConnected = false;
-        isUploading = false;
         document.getElementById('disconnect-btn').disabled = true;
 
         const attempt = async (step) => {
@@ -441,13 +448,16 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             return;
         }
 
+        const connection = reader;
         try {
             // Initialize Rust logging
-            await init();
+            await loadModule();
             init_logging();  // Add this line to enable Rust logs
             log('Rust logging initialized', 'debug');
+            if (!isStillOpen(connection)) {
+                return;
+            }
 
-            isUploading = true;
             txPending = false;
             lastChunk = 0;
 
@@ -464,16 +474,16 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             log(`Firmware size: ${(firmwareData.byteLength / 1024).toFixed(2)} KB`, 'info');
 
             // Initialize session by sending zero-length buffer (triggers hello message)
-            await processSessionHandler(new Uint8Array(0));
+            processSessionHandler(new Uint8Array(0));
 
             log('Transferring firmware to device...', 'success');
             log('Waiting for device response...', 'info');
             setStatus('Uploading...');
 
             // Main communication loop
-            await runUploadLoop();
+            await runUploadLoop(connection);
 
-            if (loader.is_session_ended()) {
+            if (isStillOpen(connection) && loader.is_session_ended()) {
                 log('Firmware transfer completed', 'success');
                 setStatus('Complete');
                 log('Please wait for device to load firmware and boot', 'info');
@@ -481,19 +491,21 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                 // Auto-disconnect after successful transfer
                 log('Disconnecting from device...', 'info');
                 await new Promise(resolve => setTimeout(resolve, 500)); // Brief delay for device to finalize
-                await disconnectDevice();
+                if (isStillOpen(connection)) {
+                    await disconnectDevice();
+                }
             }
         } catch (err) {
-            console.error('Full error:', err);
-            log(`Upload failed: ${err.message}`, 'error');
-            // Not if the user chose Disconnect, which closes the connection and sets the status itself
-            if (isConnected) {
+            // Choosing Disconnect is not a failure, and closes the connection and sets the status itself
+            if (isStillOpen(connection)) {
+                console.error('Full error:', err);
+                log(`Upload failed: ${err.message}`, 'error');
                 setStatus('Upload Failed');
                 await closeConnection();
                 log('To try again, restart the coaster in update mode, then connect again', 'info');
+            } else {
+                log(`Upload stopped by the user: ${err.message}`, 'debug');
             }
-        } finally {
-            isUploading = false;
         }
     }
 
