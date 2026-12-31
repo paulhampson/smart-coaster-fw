@@ -139,6 +139,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | UT-MSG | USB messages | Round trip of every message; CRC and framing errors; split and joined frames; property tests with random bytes, which must never panic |
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
 | UT-UTIL | Shared drawing helpers | Text fitting and alignment |
+| UT-BUS | Display bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a write that never finishes; the longest write is not given up |
 
 UT-CALC, UT-MSG, UT-HOST and UT-UTIL also use property tests (`proptest`), such as "the total never decreases within a
 day" and "decoding an encoded message gives the original". CI uses a fixed seed, so that a pull request cannot fail on a
@@ -474,6 +475,7 @@ These use the exact files to be released, controlled only by SWD and USB.
 | RT-07 | Interrupted installation | Reset at 10 points during the swap; the coaster always ends with a working application |
 | RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
 | RT-09 | USB identity | The coaster appears as a serial device with the expected names |
+| RT-10 | Display holds its data line | Over SWD, work the display pins by hand until the display holds SDA low, then reset. The application starts and the screen is right. With SDA pulled low while the application runs, the other tasks keep running |
 
 RT-08 needs a small fixture application, kept in the repository and never released.
 
@@ -695,6 +697,7 @@ the pull request that builds it.
 | BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
 | BOOT-10 | XFR | RT-05 |
+| BOOT-11 | UT-BUS | RT-10 |
 | BOOT-12 | XFR, WEB | RT-06 |
 
 **Host tools**

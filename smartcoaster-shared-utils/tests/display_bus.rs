@@ -1,0 +1,309 @@
+// Copyright (C) 2026 Paul Hampson
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License version 3 as  published by the
+// Free Software Foundation.
+//
+// This program is distributed in the hope that it will be useful, but WITHOUT
+// ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+// FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more
+// details.
+//
+// You should have received a copy of the GNU General Public License along with
+// this program.  If not, see <https://www.gnu.org/licenses/>.
+//! UT-UTIL: text on message screens.
+//! UT-BUS: protection against a display that does not answer.
+
+use core::convert::Infallible;
+use embassy_time::{Duration, Instant, MockDriver};
+use embedded_hal::delay::DelayNs;
+use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
+use embedded_hal::i2c::{ErrorKind, ErrorType as I2cErrorType, NoAcknowledgeSource, Operation};
+use embedded_hal_02::blocking::i2c::Write;
+use embedded_hal_async::i2c::I2c;
+use sh1106::{Builder, prelude::*};
+use smartcoaster_shared_utils::bootloader_screens::{
+    BootloaderStatusMessage, draw_bootloader_screen,
+};
+use smartcoaster_shared_utils::display_bus::{
+    DataLine, TimeLimited, WRITE_LIMIT, WriteError, free_data_line,
+};
+use smartcoaster_test_macros::req;
+use std::cell::RefCell;
+use std::future::poll_fn;
+use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard};
+use std::task::Poll;
+
+const DISPLAY_ADDRESS: u8 = 0x3C;
+
+/// The two lines, and a display that holds the data line until it has seen some clock pulses.
+#[derive(Default)]
+struct Lines {
+    data_driven_low: bool,
+    clock_driven_low: bool,
+    clock_stuck: bool,
+    /// Falling clock edges before the display lets go. `None` is never.
+    pulses_to_release: Option<u32>,
+    pulses: u32,
+    stops: u32,
+}
+
+impl Lines {
+    fn data(&self) -> bool {
+        let held = self.pulses_to_release.is_none_or(|n| self.pulses < n);
+        !self.data_driven_low && !held
+    }
+
+    fn clock(&self) -> bool {
+        !self.clock_driven_low && !self.clock_stuck
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Line {
+    Data,
+    Clock,
+}
+
+/// An open-drain pin: high lets go of the line.
+struct Pin(Rc<RefCell<Lines>>, Line);
+
+impl ErrorType for Pin {
+    type Error = Infallible;
+}
+
+impl InputPin for Pin {
+    fn is_high(&mut self) -> Result<bool, Infallible> {
+        let lines = self.0.borrow();
+        Ok(match self.1 {
+            Line::Data => lines.data(),
+            Line::Clock => lines.clock(),
+        })
+    }
+
+    fn is_low(&mut self) -> Result<bool, Infallible> {
+        self.is_high().map(|high| !high)
+    }
+}
+
+impl Pin {
+    fn drive(&mut self, low: bool) {
+        let mut lines = self.0.borrow_mut();
+        let (data, clock) = (lines.data(), lines.clock());
+        match self.1 {
+            Line::Data => lines.data_driven_low = low,
+            Line::Clock => lines.clock_driven_low = low,
+        }
+        if clock && !lines.clock() {
+            lines.pulses += 1;
+        }
+        // Data rises while the clock is high: a stop condition
+        if clock && lines.clock() && !data && lines.data() {
+            lines.stops += 1;
+        }
+    }
+}
+
+impl OutputPin for Pin {
+    fn set_low(&mut self) -> Result<(), Infallible> {
+        self.drive(true);
+        Ok(())
+    }
+
+    fn set_high(&mut self) -> Result<(), Infallible> {
+        self.drive(false);
+        Ok(())
+    }
+}
+
+struct NoDelay;
+
+impl DelayNs for NoDelay {
+    fn delay_ns(&mut self, _: u32) {}
+}
+
+fn free(lines: Lines) -> (DataLine, Rc<RefCell<Lines>>) {
+    let lines = Rc::new(RefCell::new(lines));
+    let mut sda = Pin(lines.clone(), Line::Data);
+    let mut scl = Pin(lines.clone(), Line::Clock);
+    let result = free_data_line(&mut sda, &mut scl, &mut NoDelay);
+    (result, lines)
+}
+
+fn assert_let_go(lines: &Lines) {
+    assert!(!lines.data_driven_low, "the data line is let go");
+    assert!(!lines.clock_driven_low, "the clock line is let go");
+}
+
+#[req("BOOT-11")]
+#[test]
+fn a_held_data_line_is_freed_with_no_more_pulses_than_needed() {
+    for needed in 1..=9 {
+        let (result, lines) = free(Lines {
+            pulses_to_release: Some(needed),
+            ..Default::default()
+        });
+        let lines = lines.borrow();
+        assert_eq!(result, DataLine::Freed, "held for {needed} pulses");
+        assert_eq!(lines.pulses, needed);
+        assert_eq!(lines.stops, 1, "held for {needed} pulses");
+        assert_let_go(&lines);
+    }
+}
+
+#[req("BOOT-11")]
+#[test]
+fn a_free_data_line_gets_no_pulses() {
+    let (result, lines) = free(Lines {
+        pulses_to_release: Some(0),
+        ..Default::default()
+    });
+    let lines = lines.borrow();
+    assert_eq!(result, DataLine::Free);
+    assert_eq!((lines.pulses, lines.stops), (0, 0));
+    assert_let_go(&lines);
+}
+
+#[req("BOOT-11")]
+#[test]
+fn a_data_line_that_is_never_let_go_is_reported_after_nine_pulses() {
+    let (result, lines) = free(Lines::default());
+    let lines = lines.borrow();
+    assert_eq!(result, DataLine::Held);
+    assert_eq!(lines.pulses, 9);
+    assert_let_go(&lines);
+}
+
+#[req("BOOT-11")]
+#[test]
+fn a_held_clock_line_is_reported() {
+    for pulses_to_release in [Some(0), None] {
+        let (result, lines) = free(Lines {
+            clock_stuck: true,
+            pulses_to_release,
+            ..Default::default()
+        });
+        assert_eq!(result, DataLine::Held);
+        assert_let_go(&lines.borrow());
+    }
+}
+
+/// All tests share one clock, so those that use it take turns.
+fn clock() -> MutexGuard<'static, ()> {
+    static CLOCK: Mutex<()> = Mutex::new(());
+    CLOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+const NO_ANSWER: ErrorKind = ErrorKind::NoAcknowledge(NoAcknowledgeSource::Address);
+
+/// An I2C driver whose writes take a set time, or never finish. The clock moves each time that it is asked.
+struct Bus {
+    write_time: Option<Duration>,
+    result: Result<(), ErrorKind>,
+    written: Vec<(u8, Vec<u8>)>,
+}
+
+impl Bus {
+    fn new(write_time: Option<Duration>) -> Self {
+        Self {
+            write_time,
+            result: Ok(()),
+            written: Vec::new(),
+        }
+    }
+}
+
+impl I2cErrorType for Bus {
+    type Error = ErrorKind;
+}
+
+impl I2c for Bus {
+    async fn transaction(
+        &mut self,
+        address: u8,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), ErrorKind> {
+        let [Operation::Write(bytes)] = operations else {
+            panic!("the display is only written to");
+        };
+        let start = Instant::now();
+        poll_fn(|_| {
+            if self.write_time.is_some_and(|time| start.elapsed() >= time) {
+                return Poll::Ready(());
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "the write is still waiting after 10 s"
+            );
+            MockDriver::get().advance(Duration::from_micros(100));
+            Poll::Pending
+        })
+        .await;
+        self.written.push((address, bytes.to_vec()));
+        self.result
+    }
+}
+
+#[req("BOOT-11")]
+#[test]
+fn a_write_that_never_finishes_is_given_up() {
+    let _clock = clock();
+    let mut bus = TimeLimited(Bus::new(None));
+    let start = Instant::now();
+    assert_eq!(bus.write(DISPLAY_ADDRESS, &[0]), Err(WriteError::TimedOut));
+    let taken = start.elapsed();
+    assert!(taken >= WRITE_LIMIT, "given up after {taken}");
+    assert!(taken <= WRITE_LIMIT + Duration::from_millis(1), "{taken}");
+
+    // The bus works again
+    bus.0.write_time = Some(Duration::from_millis(1));
+    assert_eq!(bus.write(DISPLAY_ADDRESS, &[1]), Ok(()));
+}
+
+#[req("BOOT-11")]
+#[test]
+fn the_longest_write_is_not_given_up() {
+    let _clock = clock();
+    // The address, a control byte and 128 columns, each of 9 bits at 100 kHz
+    let longest = Duration::from_micros(130 * 9 * 10);
+    let data = [0x55; 129];
+    // Other tasks can make it take three times as long
+    for time in [longest, longest * 3] {
+        let mut bus = TimeLimited(Bus::new(Some(time)));
+        assert_eq!(bus.write(DISPLAY_ADDRESS, &data), Ok(()));
+        assert_eq!(bus.0.written, [(DISPLAY_ADDRESS, data.to_vec())]);
+    }
+}
+
+#[req("BOOT-11")]
+#[test]
+fn an_error_from_the_bus_is_passed_on() {
+    let _clock = clock();
+    let mut bus = TimeLimited(Bus::new(Some(Duration::from_millis(1))));
+    bus.0.result = Err(NO_ANSWER);
+    assert_eq!(
+        bus.write(DISPLAY_ADDRESS, &[0]),
+        Err(WriteError::Bus(NO_ANSWER))
+    );
+}
+
+#[req("BOOT-11")]
+#[test]
+fn the_display_driver_carries_on_when_no_write_finishes() {
+    let _clock = clock();
+    let start = Instant::now();
+    let mut display: GraphicsMode<_> = Builder::new()
+        .connect_i2c(TimeLimited(Bus::new(None)))
+        .into();
+    assert!(display.init().is_err());
+    assert!(display.flush().is_err());
+    assert!(display.set_contrast(255).is_err());
+    draw_bootloader_screen(&mut display, &BootloaderStatusMessage::StartingApplication).unwrap();
+    assert!(display.flush().is_err());
+    // Each of the four stops at its first write
+    let taken = start.elapsed();
+    assert!(taken < WRITE_LIMIT * 5, "{taken}");
+}

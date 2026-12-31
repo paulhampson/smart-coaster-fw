@@ -31,7 +31,7 @@ mod ws2812_output;
 use core::cell::RefCell;
 use core::ops::Range;
 use embassy_executor::{Executor, InterruptExecutor, SendSpawner, Spawner};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Delay, Duration, Timer};
 #[allow(unused_imports)]
 use {defmt_rtt as _, panic_probe as _};
 
@@ -52,7 +52,7 @@ use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::image_version;
 
 use embassy_rp::Peri;
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{self, Input, Level, Output, OutputOpenDrain, Pull};
 use embassy_rp::i2c::{self, Config};
 #[cfg(feature = "multicore")]
 use embassy_rp::multicore::{Stack, spawn_core1};
@@ -77,6 +77,7 @@ use smartcoaster_core::weight::messaging::{
     WeightRequestSubscriber,
 };
 use smartcoaster_core::weight::weight::WeightScale;
+use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
 use static_cell::StaticCell;
 
 use crate::storage::log_config::Logs;
@@ -422,12 +423,28 @@ async fn hmi_input_task(
     hmi_input_handler(hmi_event_channel, debounced_btn, &mut rotary_encoder).await;
 }
 
+/// An I2C line that is let go. The I2C driver sets the pin up again when it takes it.
+fn open_drain<'d>(pin: Peri<'d, impl gpio::Pin>) -> OutputOpenDrain<'d> {
+    let mut line = OutputOpenDrain::new(pin, Level::High);
+    line.set_pullup(true);
+    line
+}
+
 #[embassy_executor::task]
 async fn display_task(
-    display_i2c_pins: DisplayI2cPins,
+    mut display_i2c_pins: DisplayI2cPins,
     app_subscriber: ApplicationChannelSubscriber<'static>,
     ui_action_publisher: UiActionChannelPublisher<'static>,
 ) {
+    match free_data_line(
+        &mut open_drain(display_i2c_pins.sda_pin.reborrow()),
+        &mut open_drain(display_i2c_pins.scl_pin.reborrow()),
+        &mut Delay,
+    ) {
+        DataLine::Free => {}
+        DataLine::Freed => info!("The display held its data line, and has let go"),
+        DataLine::Held => error!("The display's I2C lines are held low"),
+    }
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
@@ -437,7 +454,7 @@ async fn display_task(
     );
 
     let settings = FlashSettingsAccessor::new(&NV_STORAGE);
-    let display_interface = I2cInterface::new(i2c, DISPLAY_I2C_ADDRESS);
+    let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
     let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
         display,

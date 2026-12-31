@@ -119,7 +119,7 @@ flowchart TD
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
         blcore["smartcoaster-bootloader-core<br/>button check, firmware download loop"]
         msgs["smartcoaster-messages<br/>update protocol"]
-        utils["smartcoaster-shared-utils<br/>message and bootloader screens"]
+        utils["smartcoaster-shared-utils<br/>message and bootloader screens,<br/>display bus protection"]
     end
     subgraph hostside["Runs on a computer"]
         core["smartcoaster-host-core<br/>update session logic"]
@@ -336,6 +336,9 @@ Things to know:
 - **The display blocks its level.** The SH1106 driver uses blocking I2C and sends the whole 1024-byte frame each
   time. At the default 100 kHz that is at least 92 ms (*calculated*). The code limits drawing to 30 frames per
   second, but the bus allows only about 10. The other low-priority tasks wait during each frame.
+- **A display that does not answer cannot stop the coaster.** A reset can leave the display holding the I2C data line low.
+  Before the bootloader and the application set up I2C, they free the line with clock pulses. A write that has not finished
+  after 50 ms is given up and logged. The code is `display_bus` in `smartcoaster-shared-utils`.
 - **Flash work blocks both levels.** Flash is protected by a critical section, and erasing or programming turns
   interrupts off until it finishes.
 - **Core 1 is unused.** The code can be split across cores with the `multicore` feature, but a `compile_error!`
@@ -903,6 +906,9 @@ flowchart TD
 
 The new firmware is installed and started in the same boot, with no restart in between.
 
+Bootloaders up to release v2026.1.0 wait for ever if the display holds its data line low at a reset. Only turning the
+power off and on helps. Newer ones free the line first (section 4).
+
 ### 8.2 Bootloader state
 
 The state partition records what the bootloader must do on the next boot.
@@ -1097,6 +1103,9 @@ The application records its version, git commit and tag at build time with the `
   `publish`.
 - **Keep flash work in the storage task.** Other tasks use the accessors.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
+- **Finish the display transfer before a planned reset.** Reset from a task at the same priority as the display task,
+  because its writes block that level. A reset in the middle of a transfer can leave the display holding its data line
+  low, and older bootloaders then do not start the application.
 - **Errors:**
   - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
     and monitoring carries on once the scale works.

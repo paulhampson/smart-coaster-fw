@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Not yet approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | BOOT-11, new |
 | **Related** | Issue [#81](https://github.com/paulhampson/smart-coaster-fw/issues/81). Open item OI-0017, new. Architecture, sections 3.1, 4, 8.1 and 10. Verification plan, sections 3.2, 7.2 and 9 |
 

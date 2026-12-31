@@ -37,6 +37,7 @@ ds323x = "0.6.0"
 embassy-boot = "0.6.1"
 
 smartcoaster-core = { path = "../smartcoaster-core" }
+smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
 smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }
 
 
