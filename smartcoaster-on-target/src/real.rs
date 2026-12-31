@@ -14,8 +14,10 @@
 
 //! A real coaster, with a debug probe on its SWD pins and a USB cable.
 
-use crate::device::{Device, Kind, LogLine};
+use crate::device::{Device, Kind, LogLine, Screen};
 use crate::log_memory::{Event, ID_WORDS, LogBuffer, Memory};
+use crate::log_reader::{Found, LogReader};
+use crate::mirror;
 use crate::simulated::describe;
 use defmt_decoder::{DecodeError, StreamDecoder, Table};
 use object::{Object, ObjectSymbol};
@@ -25,8 +27,7 @@ use probe_rs::probe::list::Lister;
 use probe_rs::probe::{DebugProbeSelector, Probe, WireProtocol};
 use probe_rs::{Core, MemoryInterface, Permissions, Session, VectorCatchCondition};
 use serialport::{SerialPortType, UsbPortInfo};
-use smartcoaster_core::hmi::display_recorder::{HEIGHT, WIDTH};
-use smartcoaster_sim::{Commands, Failure, screen_from_memory};
+use smartcoaster_sim::{Commands, Failure};
 use std::fmt::Display;
 use std::io::Cursor;
 use std::path::Path;
@@ -50,12 +51,6 @@ const USB_PRODUCT: &str = "SmartCoaster Test";
 /// How long the port may take to appear, and a command to be answered
 const USB_LIMIT: Duration = Duration::from_secs(5);
 
-/// The copy of the screen: a counter, then on, contrast and the pixels from byte 6. `DisplayMirror` describes it
-const MIRROR_WORDS: usize = 258;
-const MIRROR_PIXELS: usize = 6;
-/// Any odd number means that a frame is only partly written
-const PARTLY_WRITTEN: u32 = 1;
-
 fn text(e: impl Display) -> String {
     e.to_string()
 }
@@ -67,6 +62,8 @@ struct Decoder {
     prefix: &'static str,
     table: &'static Table,
     stream: Box<dyn StreamDecoder>,
+    /// Whether there was a message since the coaster was started
+    has_logged: bool,
 }
 
 impl Decoder {
@@ -80,6 +77,7 @@ impl Decoder {
             prefix,
             table,
             stream: table.new_stream_decoder(),
+            has_logged: false,
         })
     }
 
@@ -123,6 +121,7 @@ impl Decoder {
                     continue;
                 }
             };
+            self.has_logged = true;
             let level = frame.level().map_or("print", |level| level.as_str());
             let time = frame.display_timestamp().map_or("-".into(), text);
             let message = frame.display_message().to_string().replace('\n', " ");
@@ -163,22 +162,13 @@ impl Memory for CoreMemory<'_, '_> {
     }
 }
 
-/// What the log thread found, to be decoded later.
-enum Found {
-    /// In the log of the image with this number
-    Log(usize, Event),
-    Fault(String),
-}
-
 /// The debug probe. The log thread and the test take turns with it.
 struct Swd {
     session: Session,
     /// Where the log of each image is, and its reader
     logs: [(u32, LogBuffer); 2],
     mirror: u64,
-    found: Vec<Found>,
-    /// The log is not read before the first start, nor after the probe or the firmware has failed
-    is_reading: bool,
+    reader: LogReader,
 }
 
 impl Swd {
@@ -203,13 +193,12 @@ impl Swd {
         for (_, log) in &mut self.logs {
             log.forget();
         }
-        self.found.clear();
-        self.is_reading = false;
+        self.reader.stop();
 
         let mut core = self.session.core(0).map_err(text)?;
         core.reset_and_halt(HALT_LIMIT).map_err(text)?;
         // Memory keeps its contents, so an old screen or log could be taken for a new one
-        core.write_32(self.mirror, &[PARTLY_WRITTEN; MIRROR_WORDS])
+        core.write_32(self.mirror, &[mirror::PARTLY_WRITTEN; mirror::WORDS])
             .map_err(text)?;
         for (address, _) in &self.logs {
             core.write_32((*address).into(), &[0; ID_WORDS])
@@ -218,13 +207,13 @@ impl Swd {
         core.enable_vector_catch(VectorCatchCondition::HardFault)
             .map_err(text)?;
         core.run().map_err(text)?;
-        self.is_reading = true;
+        self.reader.start();
         Ok(())
     }
 
     /// Leaves the coaster running by itself. A restart also makes its log stop waiting for a reader.
     fn let_go(&mut self) -> Result<(), String> {
-        self.is_reading = false;
+        self.reader.stop();
         let mut core = self.session.core(0).map_err(text)?;
         core.disable_vector_catch(VectorCatchCondition::HardFault)
             .map_err(text)?;
@@ -232,49 +221,41 @@ impl Swd {
     }
 
     fn poll_log(&mut self) {
-        if !self.is_reading {
-            return;
-        }
-        if let Err(e) = self.try_poll_log() {
-            self.is_reading = false;
-            let line = format!("the debug probe could not read the log: {e}");
-            self.found.push(Found::Fault(line));
-        }
+        let (session, logs) = (&mut self.session, &mut self.logs);
+        self.reader.poll(|found| look_at_logs(session, logs, found));
     }
 
-    fn try_poll_log(&mut self) -> Result<(), String> {
+    fn screen(&mut self) -> Result<Option<Screen>, String> {
         let mut core = self.session.core(0).map_err(text)?;
-        // Asked first, so that what the firmware logged before it stopped is still read
-        let is_halted = core.core_halted().map_err(text)?;
-        for (image, (_, log)) in self.logs.iter_mut().enumerate() {
-            if let Some(event) = log.poll(&mut CoreMemory(&mut core))? {
-                self.found.push(Found::Log(image, event));
-            }
-        }
-        if is_halted {
-            self.is_reading = false;
-            let counter = core.program_counter();
-            let address: u32 = core.read_core_reg(counter).map_err(text)?;
-            let line = format!("the processor stopped with a hard fault at {address:#010x}");
-            self.found.push(Found::Fault(line));
-        }
-        Ok(())
-    }
-
-    fn screen(&mut self) -> Result<Option<Vec<u8>>, String> {
-        let mut core = self.session.core(0).map_err(text)?;
-        let mut words = [0; MIRROR_WORDS];
+        let mut words = [0; mirror::WORDS];
         core.read_32(self.mirror, &mut words).map_err(text)?;
         let after = core.read_word_32(self.mirror).map_err(text)?;
-        let number = words[0];
-        // The number is 0 until the first frame
-        if number == 0 || number % 2 == 1 || number != after {
-            return Ok(None);
-        }
-        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-        let pixels = &bytes[MIRROR_PIXELS..][..WIDTH * HEIGHT / 8];
-        Ok(Some(screen_from_memory(pixels)))
+        Ok(mirror::screen(&words, after))
     }
+}
+
+/// Gives a fault if the processor has stopped.
+fn look_at_logs(
+    session: &mut Session,
+    logs: &mut [(u32, LogBuffer)],
+    found: &mut Vec<Found>,
+) -> Result<Option<String>, String> {
+    let mut core = session.core(0).map_err(text)?;
+    // Asked first, so that what the firmware logged before it stopped is still read
+    let is_halted = core.core_halted().map_err(text)?;
+    for (image, (_, log)) in logs.iter_mut().enumerate() {
+        if let Some(event) = log.poll(&mut CoreMemory(&mut core))? {
+            found.push(Found::Log(image, event));
+        }
+    }
+    if !is_halted {
+        return Ok(None);
+    }
+    let counter = core.program_counter();
+    let address: u32 = core.read_core_reg(counter).map_err(text)?;
+    Ok(Some(format!(
+        "the processor stopped with a hard fault at {address:#010x}"
+    )))
 }
 
 pub struct RealCoaster {
@@ -318,8 +299,7 @@ impl RealCoaster {
             session,
             logs,
             mirror,
-            found: Vec::new(),
-            is_reading: false,
+            reader: LogReader::default(),
         };
         swd.flash(&bootloader, &application)
             .map_err(|e| format!("cannot flash the coaster: {e}"))?;
@@ -367,7 +347,7 @@ impl RealCoaster {
 }
 
 fn lock(swd: &Mutex<Swd>) -> MutexGuard<'_, Swd> {
-    // If a thread panicked with it, the next start still puts everything right
+    // If a test panicked with it, the next start still puts everything right. The log thread cannot panic with it
     swd.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -423,6 +403,7 @@ impl Device for RealCoaster {
         self.commands = None;
         for decoder in &mut self.decoders {
             decoder.restart();
+            decoder.has_logged = false;
         }
         let result = lock(&self.swd).start();
         self.started = Instant::now();
@@ -442,12 +423,12 @@ impl Device for RealCoaster {
         self.connect()?.send(command).map_err(describe)
     }
 
-    fn screen(&mut self) -> Result<Option<Vec<u8>>, String> {
+    fn screen(&mut self) -> Result<Option<Screen>, String> {
         lock(&self.swd).screen()
     }
 
     fn log(&mut self) -> Vec<LogLine> {
-        let found = std::mem::take(&mut lock(&self.swd).found);
+        let found = lock(&self.swd).reader.take();
         let mut lines = Vec::new();
         for found in found {
             match found {
@@ -456,6 +437,11 @@ impl Device for RealCoaster {
             }
         }
         lines
+    }
+
+    fn has_logged(&self) -> bool {
+        let [_, application] = &self.decoders;
+        application.has_logged
     }
 }
 

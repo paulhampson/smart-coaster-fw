@@ -409,7 +409,8 @@ flowchart LR
   buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and never writes to it, because
   the application uses the same RAM afterwards. The last few milliseconds of the bootloader's log can be missed.
 - **What fails a test, besides its own checks:** an error-level message that the test does not expect, a panic, a hard
-  fault, a restart that the test did not ask for, and a log that is damaged or incomplete.
+  fault, a restart that the test did not ask for, and a log that is damaged or incomplete, that can no longer be read, or
+  that has no message of the application.
 - **Tests run one at a time, in a fixed order.** This is an ordinary binary with its own list of tests, not `cargo test`
   or `cargo nextest`, which would reconnect to the coaster for every test.
 - **Each test** is a function registered with its ID, requirement IDs, time limit and image (test or release). It gets a
@@ -475,7 +476,7 @@ fails the test, even if its own checks pass.
 
 | ID | Test | Pass when |
 |---|---|---|
-| HT-01 | Start-up | The monitoring wait screen appears within 5 s; no errors in the log |
+| HT-01 | Start-up | The monitoring wait screen appears within 5 s, with the display on; no errors in the log |
 | HT-02 | Real scale | Readings arrive at least 4 times per second; noise with no load is within the agreed limit; driver errors are zero over 60 s |
 | HT-03 | Calibration | Following the screens with injected loads gives a 500 g reading within 1 g, and it survives a reset |
 | HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change is ignored |

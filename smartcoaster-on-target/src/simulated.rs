@@ -14,7 +14,7 @@
 
 //! The simulated coaster, for trying the tests without a real one.
 
-use crate::device::{Device, Kind, LogLine};
+use crate::device::{Device, Kind, LogLine, Screen};
 use smartcoaster_sim::{Coaster, Failure, screen_from_dump};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -70,9 +70,11 @@ impl Device for Simulated {
         coaster.commands.send(command).map_err(describe)
     }
 
-    fn screen(&mut self) -> Result<Option<Vec<u8>>, String> {
-        self.send("display dump")
-            .map(|lines| Some(screen_from_dump(&lines)))
+    fn screen(&mut self) -> Result<Option<Screen>, String> {
+        let pixels = screen_from_dump(&self.send("display dump")?);
+        let info = self.send("display info")?.join(" ");
+        let is_on = info.split(' ').any(|value| value == "on=true");
+        Ok(Some(Screen { pixels, is_on }))
     }
 
     fn log(&mut self) -> Vec<LogLine> {
@@ -101,6 +103,10 @@ impl Device for Simulated {
             lines.push(classify(&text));
         }
         lines
+    }
+
+    fn has_logged(&self) -> bool {
+        self.logged > 0
     }
 }
 

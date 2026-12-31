@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved. The [amendment](#amendment-a-build-for-arm-linux) is Proposed |
+| **Status** | Approved. Two amendments are Proposed: [a build for ARM Linux](#amendment-a-build-for-arm-linux) and [stricter checks](#amendment-stricter-checks) |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SYS-01, in part (HT-01). No status changes |
@@ -397,3 +397,27 @@ smartcoaster-on-target --bootloader smartcoaster-bootloader --image smartcoaster
 | Only build on the Raspberry Pi | Takes over 8 minutes there, and a cloud computer could not test its own build |
 
 **Risk.** The cross build from an x86 computer can only be tried in CI. The same build was tried on a Raspberry Pi 5.
+
+## Amendment: stricter checks
+
+*Status: Proposed.*
+
+A review found three ways in which a test could pass although it saw too little. Each of them now fails the test:
+
+| What happens | Message |
+|---|---|
+| The part of the program that reads the log panics. Before, no later test read the log | `the log could not be read, because the program panicked: ...` |
+| The application's log is not found, or has no message. Every normal start logs some | `the application logged nothing, so its errors cannot be seen` |
+| The right screen was sent to the display, but the display is off | `no wait screen within 5 s. The closest screen had 0 other pixels, but the display was off` |
+
+The next test reads the log again after such a panic.
+
+A `DEFMT_LOG` in the shell could also leave the error messages out of the firmware. `cargo xtask build test-image` and
+`cargo xtask on-target` now always build with `info`, the level in `.cargo/config.toml`. Other builds still follow the
+shell.
+
+**Alternative.** `force = true` in `.cargo/config.toml` would do the same for every build, but a developer could then no
+longer choose a level in the shell.
+
+**Changes to grounding documents:** section 6.1 and HT-01 in VERIFICATION_PLAN.md, and *Logging* in section 10 of
+ARCHITECTURE.md.

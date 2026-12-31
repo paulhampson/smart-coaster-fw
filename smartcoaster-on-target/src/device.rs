@@ -51,6 +51,15 @@ impl LogLine {
     }
 }
 
+/// What the display was sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Screen {
+    /// 1 for each lit pixel, from left to right, then down
+    pub pixels: Vec<u8>,
+    /// While the display is off, nobody can see the pixels
+    pub is_on: bool,
+}
+
 pub trait Device {
     /// Restarts the coaster, with nothing injected and no fault. Its time and its log start again.
     fn start(&mut self) -> Result<(), String>;
@@ -64,9 +73,12 @@ pub trait Device {
     /// Sends a test command, and gives the data lines of its reply.
     fn send(&mut self, command: &str) -> Result<Vec<String>, String>;
 
-    /// 1 for each lit pixel, from left to right, then down. Gives nothing if there is no whole screen at the moment.
-    fn screen(&mut self) -> Result<Option<Vec<u8>>, String>;
+    /// Gives nothing if there is no whole screen at the moment.
+    fn screen(&mut self) -> Result<Option<Screen>, String>;
 
     /// What was logged since the last call.
     fn log(&mut self) -> Vec<LogLine>;
+
+    /// Whether [`Device::log`] has given a message of the application since the start. The bootloader does not count.
+    fn has_logged(&self) -> bool;
 }

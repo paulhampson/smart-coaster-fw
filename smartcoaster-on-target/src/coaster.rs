@@ -14,7 +14,7 @@
 
 //! What a test does with the coaster.
 
-use crate::device::{Device, Kind};
+use crate::device::{Device, Kind, Screen};
 use crate::evidence::TestFiles;
 use crate::runner::Test;
 use crate::screen_png::{difference, from_png};
@@ -105,27 +105,27 @@ impl<'a> Coaster<'a> {
     pub fn save_screen(&mut self, name: &str) -> Result<(), String> {
         loop {
             if let Some(screen) = self.device.screen()? {
-                return self.files.screen(name, &screen);
+                return self.files.screen(name, &screen.pixels);
             }
             self.pause(STEP)?;
         }
     }
 
-    /// Waits for a screen, until this long after the start. Keeps it, or the closest one, with the evidence.
+    /// Waits for a screen, with the display on, until this long after the start. Keeps it, or the closest one, with the evidence.
     pub fn wait_for_screen(&mut self, wanted: &Reference, end: Duration) -> Result<(), String> {
         let expected = wanted.screen();
         let left_out = wanted.rows_left_out * WIDTH;
-        let mut closest: Option<(usize, Vec<u8>)> = None;
+        let mut closest: Option<(usize, Screen)> = None;
         loop {
             let screen = self.device.screen()?;
             if self.time() > end {
                 break;
             }
             if let Some(screen) = screen {
-                let pairs = screen.iter().zip(&expected).skip(left_out);
+                let pairs = screen.pixels.iter().zip(&expected).skip(left_out);
                 let count = pairs.filter(|(a, e)| a != e).count();
-                if count == 0 {
-                    return self.files.screen(wanted.name, &screen);
+                if count == 0 && screen.is_on {
+                    return self.files.screen(wanted.name, &screen.pixels);
                 }
                 if closest.as_ref().is_none_or(|(least, _)| count < *least) {
                     closest = Some((count, screen));
@@ -137,10 +137,15 @@ impl<'a> Coaster<'a> {
         let detail = match closest {
             Some((count, screen)) => {
                 let name = |kind| format!("{}-{kind}", wanted.name);
-                self.files.screen(&name("closest"), &screen)?;
-                let difference = difference(&expected, &screen).to_png();
+                self.files.screen(&name("closest"), &screen.pixels)?;
+                let difference = difference(&expected, &screen.pixels).to_png();
                 self.files.png(&name("difference"), &difference)?;
-                format!("The closest screen had {count} other pixels")
+                let display = if screen.is_on {
+                    ""
+                } else {
+                    ", but the display was off"
+                };
+                format!("The closest screen had {count} other pixels{display}")
             }
             None => "No whole screen was read".into(),
         };
@@ -191,6 +196,11 @@ impl<'a> Coaster<'a> {
         let was_stopped = self.is_stopped;
         let _ = self.device.pause(LAST_LOG);
         self.read_log();
+        if !self.device.has_logged() {
+            // Every start logs something, so the log was not found, or the firmware was built without it
+            let problem = "the application logged nothing, so its errors cannot be seen";
+            self.problems.push(problem.into());
+        }
         if let Err(problem) = result
             && !was_stopped
         {

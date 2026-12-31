@@ -148,6 +148,17 @@ fn a_fault_fails_a_test_at_once_even_if_it_is_expected() {
 }
 
 #[test]
+fn a_test_without_a_message_of_the_application_fails() {
+    let mut device = logs(Kind::Message, "INFO bootloader - Bootloader starting");
+    device.is_silent = true;
+    let outcome = run_one("silent", PASSES, &mut device);
+    assert_eq!(
+        outcome.problems,
+        ["the application logged nothing, so its errors cannot be seen"]
+    );
+}
+
+#[test]
 fn a_panic_of_the_firmware_is_a_fault_and_not_an_error() {
     let line = LogLine::error("3.1 panicked at a.rs".into(), "panicked at a.rs");
     assert_eq!(line.kind, Kind::Fault);
@@ -220,4 +231,24 @@ fn start_up_fails_with_a_wrong_pixel_a_late_screen_or_none() {
         outcome.problems,
         ["no wait screen within 5 s. No whole screen was read"]
     );
+}
+
+#[test]
+fn start_up_needs_the_display_to_be_on() {
+    let mut device = Pretend {
+        screens: vec![(Duration::ZERO, waiting())],
+        display_is_off_until: Duration::MAX,
+        ..Default::default()
+    };
+    let outcome = run_one("display-off", start_up(), &mut device);
+    assert_eq!(
+        outcome.problems,
+        [
+            "no wait screen within 5 s. The closest screen had 0 other pixels, but the display was off"
+        ]
+    );
+
+    device.display_is_off_until = Duration::from_secs(1);
+    let outcome = run_one("display-on-later", start_up(), &mut device);
+    assert_eq!(outcome.problems, [""; 0]);
 }

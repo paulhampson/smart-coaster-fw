@@ -19,7 +19,7 @@
     reason = "each test program uses a different part of this module"
 )]
 
-use smartcoaster_on_target::device::{Device, LogLine};
+use smartcoaster_on_target::device::{Device, LogLine, Screen};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -36,6 +36,10 @@ pub struct Pretend {
     /// What it shows from a time on
     pub screens: Vec<(Duration, Vec<u8>)>,
     pub cannot_start: bool,
+    /// The application's log is empty or was not found. What is in `log` comes from the bootloader
+    pub is_silent: bool,
+    /// Until this time, the display gets its pixels but does not show them
+    pub display_is_off_until: Duration,
 }
 
 impl Device for Pretend {
@@ -67,16 +71,23 @@ impl Device for Pretend {
         }
     }
 
-    fn screen(&mut self) -> Result<Option<Vec<u8>>, String> {
+    fn screen(&mut self) -> Result<Option<Screen>, String> {
         let shown = self.screens.iter().rev();
         let mut shown = shown.filter(|(from, _)| *from <= self.time);
-        Ok(shown.next().map(|(_, screen)| screen.clone()))
+        Ok(shown.next().map(|(_, pixels)| Screen {
+            pixels: pixels.clone(),
+            is_on: self.time >= self.display_is_off_until,
+        }))
     }
 
     fn log(&mut self) -> Vec<LogLine> {
         let now = self.time;
         let due = self.log.extract_if(.., |(time, _)| *time <= now);
         due.map(|(_, line)| line).collect()
+    }
+
+    fn has_logged(&self) -> bool {
+        !self.is_silent
     }
 }
 

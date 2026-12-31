@@ -56,6 +56,9 @@ static TEST_IMAGE_CODE: test_code::Image = test_code::Image {
     for_tests: true,
 };
 
+/// For firmware that is tested on a coaster. Tests look for errors in its log, so a level in the shell must not remove them
+const LOG_LEVEL: (&str, &str) = ("DEFMT_LOG", "info");
+
 #[derive(Debug)]
 enum BuildTarget {
     Bootloader,
@@ -462,39 +465,50 @@ fn attach(target: &BuildTarget) -> Result<(), String> {
 }
 
 fn run_cargo_build(package: &str, target: &str) -> Result<(), String> {
-    let output = Command::new("cargo")
-        .args([
-            "build",
-            "--release",
-            "--package",
-            package,
-            "--target",
-            target,
-        ])
+    run_build(release_build(package, target), package)
+}
+
+fn run_build(mut build: Command, name: &str) -> Result<(), String> {
+    let status = build
         .status()
         .map_err(|e| format!("Failed to run cargo build: {}", e))?;
 
-    if !output.success() {
-        return Err(format!("Build failed for {}", package));
+    if !status.success() {
+        return Err(format!("Build failed for {name}"));
     }
 
     Ok(())
 }
 
-fn run_test_image_build() -> Result<(), String> {
-    let status = Command::new("cargo")
+fn release_build(package: &str, target: &str) -> Command {
+    let mut build = Command::new("cargo");
+    build
+        .args(["build", "--release"])
+        .args(["--package", package])
+        .args(["--target", target]);
+    build
+}
+
+/// The release bootloader, for a test on a real coaster.
+fn bootloader_build_for_tests() -> Command {
+    let mut build = release_build("smartcoaster-bootloader", "thumbv6m-none-eabi");
+    build.env(LOG_LEVEL.0, LOG_LEVEL.1);
+    build
+}
+
+fn test_image_build() -> Command {
+    let mut build = Command::new("cargo");
+    build
         .args(["build", "--profile", "test-image"])
         .args(["--package", "smartcoaster-application"])
         .args(["--features", "test-cli"])
         .args(["--target", "thumbv6m-none-eabi"])
-        .status()
-        .map_err(|e| format!("Failed to run cargo build: {}", e))?;
+        .env(LOG_LEVEL.0, LOG_LEVEL.1);
+    build
+}
 
-    if !status.success() {
-        return Err("Build failed for the test image".to_string());
-    }
-
-    Ok(())
+fn run_test_image_build() -> Result<(), String> {
+    run_build(test_image_build(), "the test image")
 }
 
 fn build_on_target_program() -> Result<(), String> {
@@ -522,7 +536,7 @@ fn missing_images(args: &[String]) -> Vec<(&'static str, (&'static str, Firmware
         return Vec::new();
     }
     let build_bootloader: FirmwareBuild =
-        || run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi");
+        || run_build(bootloader_build_for_tests(), "smartcoaster-bootloader");
     let images = [
         ("--bootloader", (BOOTLOADER_CODE.elf_path, build_bootloader)),
         ("--image", (TEST_IMAGE_CODE.elf_path, run_test_image_build)),
@@ -975,6 +989,15 @@ mod tests {
         assert_eq!(missing_firmware(&given), [""; 0]);
         for option in ["--list", "--help"] {
             assert_eq!(missing_firmware(&["on-target", option]), [""; 0]);
+        }
+    }
+
+    #[test]
+    fn a_log_level_in_the_shell_does_not_silence_the_firmware_under_test() {
+        for build in [test_image_build(), bootloader_build_for_tests()] {
+            let level = build.get_envs().find(|(name, _)| *name == "DEFMT_LOG");
+            let level = level.and_then(|(_, value)| value);
+            assert_eq!(level, Some("info".as_ref()), "{build:?}");
         }
     }
 

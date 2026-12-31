@@ -1162,7 +1162,8 @@ release tag of that package version.
   - Display, clock and storage errors are logged, and the device carries on.
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
-  module. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
+  module. A value in the shell comes first, except in the firmware that `cargo xtask` builds to test a coaster, which
+  always has level `info`. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
   It runs each task of the application by itself with a virtual clock, and stops the storage part-way

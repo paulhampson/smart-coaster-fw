@@ -20,6 +20,8 @@ pub mod coaster;
 pub mod device;
 pub mod evidence;
 pub mod log_memory;
+pub mod log_reader;
+pub mod mirror;
 pub mod options;
 pub mod real;
 pub mod runner;

@@ -60,7 +60,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |
 | [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) | Report a scale that stops answering, and ignore errors from before a request | Approved |
 | [DR-0052](DR-0052-show-progress-when-monitoring-opens.md) | Show progress on the LEDs as soon as the monitoring screen opens | Approved |
-| [DR-0054](DR-0054-on-target-test-program.md) | Build the on-target test program, with the start-up test | Approved, with an amendment that is Proposed |
+| [DR-0054](DR-0054-on-target-test-program.md) | Build the on-target test program, with the start-up test | Approved, with two amendments that are Proposed |
 | [DR-0056](DR-0056-remove-the-wasm-watch-command.md) | Remove the wasm-watch command | Approved |
 | [DR-0057](DR-0057-protocol-schema-number.md) | Exchange a schema number for the update protocol | Approved |
 | [DR-0058](DR-0058-release-tag-of-the-built-commit.md) | Show a tag on the About screen only if it is the release tag of the built commit | Approved |
