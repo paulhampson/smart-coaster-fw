@@ -27,8 +27,7 @@ time.
 - **Default:** when no target time is stored, use 21:00. The drink monitor and the Daily Target Time screen take it from
   one constant, so they cannot disagree.
 - **After the target time:** no change. All that is left stays due until midnight, and OI-0001 is closed with that
-  answer. The developer is asked about this separately. If the answer is different, this record is corrected before it is
-  approved.
+  answer, which Paul Hampson gave on 2026-12-31.
 
 ```mermaid
 flowchart LR
@@ -109,7 +108,7 @@ The web page and the command-line tool do not change.
 |---|---|---|
 | 21:00 does not suit the user, for example one who works nights | Likely for some, minor | The user can set another time, as today |
 | A user who saved 00:00, perhaps by pressing Save on the first screen, still has the old problem | Possible, moderate | They can set another time. OI-0020 asks whether 00:00 should mean the end of the day |
-| After 21:00 the coaster asks for all that is left, which can be a lot to drink late in the evening | Likely on days when the target is missed, moderate | It already does this now, all day. The developer decides, through OI-0001 |
+| After 21:00 the coaster asks for all that is left, which can be a lot to drink late in the evening | Likely on days when the target is missed, moderate | It already does this now, all day. The developer has accepted it (OI-0001) |
 
 ## Verification
 
