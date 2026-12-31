@@ -55,6 +55,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0048](DR-0048-one-unit-label-for-rates.md) | Use ml/hour as the unit label on every monitoring screen | Approved |
 | [DR-0049](DR-0049-test-a-slow-answer-during-an-upload.md) | Test that a slow answer does not hang the web page upload | Approved |
 | [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |
+| [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) | Report a scale that stops answering, and ignore errors from before a request | Approved |
 
 ## Status
 

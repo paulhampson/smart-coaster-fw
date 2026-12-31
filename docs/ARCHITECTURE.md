@@ -224,6 +224,7 @@ classDiagram
         calibrate(mass)
         get_instantaneous_weight_grams()
         get_reading()
+        discard_old_readings()
     }
     class AsyncStrainGaugeInterface {
         <<trait>>
@@ -670,14 +671,12 @@ sequenceDiagram
 - The saved values are checked at start-up. If they cannot be used, the scale counts as not calibrated. Firmware before
   [DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md) could save numbers of bits such as 192. Only the
   lowest 5 bits of the number count, as they did in that firmware.
-- The HX711 driver waits for a conversion with no time limit, so if the scale stops answering, neither a reading nor an
-  error is sent ([#57](https://github.com/paulhampson/smart-coaster-fw/issues/57)).
-  The driver reports only pin errors, and the pins of the RP2040 cannot fail, so the coaster cannot report a scale error
-  today.
-- Replies wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first, and
-  takes an old error among them as the answer to a new request
-  ([#60](https://github.com/paulhampson/smart-coaster-fw/issues/60)).
-- Replies do not say which request they answer. This is safe only while one task at a time makes requests.
+- The HX711 driver waits up to 1 s for a conversion, then returns an error. This is the only scale error that a coaster can
+  report, because the pins of the RP2040 cannot fail. After an error, the next reading begins 250 ms later.
+- Messages wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first. So
+  `WeighingSystemOverChannel` discards what is waiting before it sends a request, and test mode does so when it opens.
+- A reply names the kind of request, and a request takes only a reply of its own kind. It ignores the failure of a regular
+  reading. Replies do not say which task asked, so only one task at a time may make requests.
 - `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
   this as a scale error (section 7.5).
 

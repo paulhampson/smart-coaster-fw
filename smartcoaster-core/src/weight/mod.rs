@@ -28,4 +28,7 @@ pub trait WeighingSystem {
     async fn get_instantaneous_weight_grams(&mut self) -> Result<f32, Self::Error>;
 
     async fn get_reading(&mut self) -> Result<f32, Self::Error>;
+
+    /// Forgets readings and errors that are waiting to be read, so that the next one is new.
+    fn discard_old_readings(&mut self) {}
 }
