@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved, with a [follow-up](#follow-up-the-bar-after-a-successful-update) |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31. Follow-up: Paul Hampson, 2026-12-31 |
 | **Requirements** | HOST-01 becomes Implemented |
 | **Related** | Fixes [#30](https://github.com/paulhampson/smart-coaster-fw/issues/30), [#31](https://github.com/paulhampson/smart-coaster-fw/issues/31) and [#51](https://github.com/paulhampson/smart-coaster-fw/issues/51). Not fixed here: [#50](https://github.com/paulhampson/smart-coaster-fw/issues/50). Tests from [DR-0007](DR-0007-unit-tests-in-ci.md) and [DR-0013](DR-0013-host-tool-tests.md) |
 
@@ -226,4 +226,49 @@ The verification plan does not change. Applied after approval.
  exit code 1.
 +
 +If the file is empty, it stops before it sends anything, with the message "The firmware file is empty." and exit code 1.
+````
+
+## Follow-up: the bar after a successful update
+
+*Added on 2026-12-31, and approved by Paul Hampson on the same day.*
+
+[DR-0035](DR-0035-say-when-an-update-has-completed.md) was approved and merged while this change was in review. It removes the progress bar when the coaster has accepted the image, and then prints a message. This record says
+that the full bar stays on the screen. Both cannot hold.
+
+**Decision:** DR-0035 holds after a successful update. The full bar is still always drawn when the last chunk is sent, and
+stays while the coaster checks the image. It is then removed, and the message takes its place. The full bar stays on the
+screen only if the update fails after the last chunk, such as when the coaster rejects the image.
+
+At the end of a successful 1,000-byte update, as DR-0035 shows it:
+
+```text
+Initiating contact with device
+Firmware transfer completed - please wait for device to load firmware and boot
+```
+
+If the coaster rejects the image, as this record already shows it:
+
+```text
+Initiating contact with device
+  [########################################] 4/4 chunks (0s)
+Error: Custom { kind: Other, error: "The coaster rejected the firmware because it arrived damaged. It keeps its old firmware." }
+```
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Keep the full bar above the message | The user can still see how much was sent. DR-0035 left this open until #51 was fixed | It undoes part of DR-0035, and its test that the bar is removed must change |
+
+In a trial, the tests of both records passed together without changes. No code changes beyond joining the two changes. In
+the UI specification, this replaces the sentence "The full bar stays on the screen after the last chunk." above:
+
+````diff
+--- a/docs/UI_SPECIFICATION.md
++++ b/docs/UI_SPECIFICATION.md
+@@ 9.3 Command-line tool @@
+-It shows a progress bar with the chunk count and time left.
++It shows a progress bar with the time left and the chunk count, which works as on the web page. If the update fails after
++the last chunk, the full bar stays on the screen.
+ 
+ When the coaster has accepted the image, the bar is removed and the tool says "Firmware transfer completed - please wait
+ for device to load firmware and boot", with exit code 0.
 ````

@@ -31,7 +31,6 @@ use smartcoaster_messages::{
     BootloaderMessages, GeneralMessages, decode_framed_message, frame_message,
 };
 use smartcoaster_test_macros::req;
-use std::panic::catch_unwind;
 
 const BUFFER_SIZE: usize = 4096;
 
@@ -395,53 +394,38 @@ fn uses_a_smaller_chunk_size_when_asked() {
     assert_eq!(chunk.chunk_data[64..], [0; 192]);
 }
 
-/// A device that asks for something impossible must give an error, not a panic.
-///
-/// Only the steps that use the chunk size may panic. The set-up is outside `catch_unwind`, so that a failure there is not
-/// taken for issue #30.
-fn assert_chunk_size_refused(chunk_size: u32) {
-    let session = waiting_for_ready_response(image(1000));
-    let (response, request) = (ready_response(chunk_size), chunk_req(0));
-    let result = catch_unwind(|| {
-        let session = Loader::session_handler(session, &response)?;
-        Loader::session_handler(session, &request).map(|_| ())
-    });
-    assert!(
-        matches!(result, Ok(Err(_))),
-        "issue #30: a chunk size of {chunk_size} was not refused with an error"
-    );
+#[test]
+#[req("HOST-01")]
+fn refuses_an_impossible_chunk_size() {
+    for size in [0, CHUNK_SIZE as u32 + 1, u32::MAX] {
+        let session = waiting_for_ready_response(image(1000));
+        assert_eq!(
+            error_of(Loader::session_handler(session, &ready_response(size))),
+            Some(SessionHandlerError::UnsupportedChunkSize(size))
+        );
+    }
 }
 
 #[test]
-#[should_panic(expected = "issue #30:")]
-fn refuses_a_chunk_size_of_zero() {
-    assert_chunk_size_refused(0);
+#[req("HOST-01")]
+fn accepts_the_smallest_and_largest_chunk_sizes() {
+    let image = image(1000);
+    for size in [1, CHUNK_SIZE] {
+        let session = waiting_for_ready_response(image.clone());
+        let session = Loader::session_handler(session, &ready_response(size as u32)).unwrap();
+        let (_, chunk) = request_chunk(session, 3);
+        let end = image.len().min(4 * size);
+        assert_eq!(chunk.chunk_data[..end - 3 * size], image[3 * size..end]);
+    }
 }
 
+/// The error comes before Hello, so the coaster is still ready for the right file.
 #[test]
-#[should_panic(expected = "issue #30:")]
-fn refuses_a_chunk_size_over_the_maximum() {
-    assert_chunk_size_refused(CHUNK_SIZE as u32 + 1);
-}
-
-/// The error may come at any step before the transfer starts. An error for the first chunk is too late: it says that the
-/// device asked for too much, not that the image is empty.
-#[test]
-#[should_panic(expected = "issue #30:")]
-fn refuses_an_empty_image() {
-    let hello_resp = hello_resp(SystemMode::Bootloader);
-    let session = Loader::session_handler(Loader::new(Vec::new()), &[])
-        .and_then(|session| Loader::session_handler(session, &hello_resp));
-    let Ok(session) = session else {
-        return; // Refused
-    };
-
-    // Only this step may panic because of issue #30
-    let response = ready_response(CHUNK_SIZE as u32);
-    let result = catch_unwind(|| Loader::session_handler(session, &response).map(|_| ()));
-    assert!(
-        matches!(result, Ok(Err(_))),
-        "issue #30: an empty image was not refused with an error"
+#[req("HOST-01")]
+fn refuses_an_empty_image_before_sending_anything() {
+    assert_eq!(
+        error_of(Loader::session_handler(Loader::new(Vec::new()), &[])),
+        Some(SessionHandlerError::EmptyImage)
     );
 }
 
@@ -449,7 +433,7 @@ fn refuses_an_empty_image() {
 
 #[test]
 #[req("HOST-01")]
-fn progress_follows_the_requested_chunks() {
+fn progress_counts_the_chunks_sent() {
     let session = waiting_for_ready_response(image(1000));
     let progress = |max_chunks, current_chunk| Progress {
         max_chunks,
@@ -461,8 +445,14 @@ fn progress_follows_the_requested_chunks() {
     assert_eq!(Loader::get_chunk_progress(&session), progress(4, 0));
     for number in 0..4 {
         session = request_chunk(session, number).0;
-        assert_eq!(Loader::get_chunk_progress(&session), progress(4, number));
+        assert_eq!(
+            Loader::get_chunk_progress(&session),
+            progress(4, number + 1)
+        );
     }
+    // Sent again
+    session = request_chunk(session, 3).0;
+    assert_eq!(Loader::get_chunk_progress(&session), progress(4, 4));
 }
 
 fn total_chunks(image_size: usize) -> u32 {
@@ -472,20 +462,19 @@ fn total_chunks(image_size: usize) -> u32 {
 #[test]
 #[req("HOST-01")]
 fn progress_total_is_the_number_of_chunks() {
-    for (size, chunks) in [(2, 1), (255, 1), (256, 1), (258, 2), (512, 2), (1000, 4)] {
+    for (size, chunks) in [
+        (1, 1),
+        (2, 1),
+        (255, 1),
+        (256, 1),
+        (257, 2),
+        (258, 2),
+        (512, 2),
+        (513, 3),
+        (1000, 4),
+    ] {
         assert_eq!(total_chunks(size), chunks, "{size} bytes");
     }
-}
-
-#[test]
-#[req("HOST-01")]
-#[should_panic(expected = "issue #31:")]
-fn progress_total_counts_a_last_chunk_of_one_byte() {
-    let totals = [1, 257, 513].map(total_chunks);
-    assert!(
-        totals == [1, 2, 3],
-        "issue #31: images of 1, 257 and 513 bytes are {totals:?} chunks"
-    );
 }
 
 // The end of the session
@@ -607,6 +596,24 @@ proptest! {
         prop_assert_eq!(transfer(&image, Loader::session_handler), image);
     }
 
+    #[test]
+    #[req("HOST-01")]
+    fn progress_reaches_the_total_for_any_image(size in 1..2000usize, chunk_size in 1..=CHUNK_SIZE) {
+        let session = waiting_for_ready_response(image(size));
+        let ready = ready_response(chunk_size as u32);
+        let mut session = Loader::session_handler(session, &ready).unwrap();
+
+        // Asks for chunks until all bytes have been sent
+        let mut chunks = 0;
+        while chunks * chunk_size < size {
+            session = request_chunk(session, chunks as u32).0;
+            chunks += 1;
+        }
+        let chunks = chunks as u32;
+        let done = Progress { max_chunks: chunks, current_chunk: chunks };
+        prop_assert_eq!(Loader::get_chunk_progress(&session), done);
+    }
+
     /// The bytes form a complete message, so that they are nearly always decoded.
     #[test]
     fn random_messages_never_panic(message in prop::collection::vec(any::<u8>(), 0..600)) {
@@ -624,7 +631,6 @@ proptest! {
         }
     }
 
-    /// Leaves out the ready response, in which one wrong byte can give a chunk size of 0 (issue #30).
     #[test]
     fn a_damaged_message_never_panics(
         number in any::<u32>(),
@@ -639,5 +645,11 @@ proptest! {
         let hello_resp = damage(hello_resp(SystemMode::Bootloader));
         let _ = Loader::session_handler(waiting_for_hello_resp(image(1000)), &hello_resp);
         let _ = Loader::session_handler(transferring(image(1000)), &damage(chunk_req(number)));
+
+        // The chunk size is used when a chunk is asked for
+        let ready = damage(ready_response(CHUNK_SIZE as u32));
+        if let Ok(session) = Loader::session_handler(waiting_for_ready_response(image(1000)), &ready) {
+            let _ = Loader::session_handler(session, &chunk_req(0));
+        }
     }
 }

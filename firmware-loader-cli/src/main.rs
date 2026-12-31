@@ -15,7 +15,7 @@
 mod util;
 
 use indicatif::{ProgressBar, ProgressStyle};
-use smartcoaster_host_core::SmartcoasterHostFirmwareLoader;
+use smartcoaster_host_core::{SessionHandlerError, SmartcoasterHostFirmwareLoader};
 use std::io::{Error as IoError, ErrorKind, Read, Result as IoResult, Write};
 use std::time::Duration;
 
@@ -83,13 +83,7 @@ fn main() -> IoResult<()> {
     let updated_session =
         match SmartcoasterHostFirmwareLoader::session_handler(session, &zero_buffer) {
             Ok(new_session) => new_session,
-            Err(e) => {
-                log::error!("Session handler error: {:?}", e);
-                return Err(IoError::new(
-                    ErrorKind::Other,
-                    format!("Session error: {:?}", e),
-                ));
-            }
+            Err(e) => return Err(session_error(e)),
         };
 
     session = updated_session;
@@ -142,23 +136,16 @@ fn main() -> IoResult<()> {
                             if progress.current_chunk > last_chunk {
                                 pb.set_position(progress.current_chunk as u64);
                                 last_chunk = progress.current_chunk;
+                                // Positions are not all drawn when they change fast, but this one always is. If the
+                                // update then fails, the full bar stays on the screen
+                                if progress.current_chunk == progress.max_chunks {
+                                    pb.finish();
+                                }
                             }
                         }
                     }
-                    Err(smartcoaster_host_core::SessionHandlerError::SessionEnded) => break,
-                    Err(smartcoaster_host_core::SessionHandlerError::ImageRejected) => {
-                        return Err(IoError::other(
-                            "The coaster rejected the firmware because it arrived damaged. \
-                             It keeps its old firmware.",
-                        ));
-                    }
-                    Err(e) => {
-                        log::error!("Session handler error: {:?}", e);
-                        return Err(IoError::new(
-                            ErrorKind::Other,
-                            format!("Session error: {:?}", e),
-                        ));
-                    }
+                    Err(SessionHandlerError::SessionEnded) => break,
+                    Err(e) => return Err(session_error(e)),
                 }
             }
             Ok(_) => {
@@ -185,4 +172,22 @@ fn main() -> IoResult<()> {
     println!("Firmware transfer completed - please wait for device to load firmware and boot");
 
     Ok(())
+}
+
+/// The error that ends the tool when the session fails.
+fn session_error(error: SessionHandlerError) -> IoError {
+    match error {
+        SessionHandlerError::ImageRejected => IoError::other(
+            "The coaster rejected the firmware because it arrived damaged. \
+             It keeps its old firmware.",
+        ),
+        SessionHandlerError::EmptyImage => IoError::other("The firmware file is empty."),
+        SessionHandlerError::UnsupportedChunkSize(size) => IoError::other(format!(
+            "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
+        )),
+        e => {
+            log::error!("Session handler error: {:?}", e);
+            IoError::other(format!("Session error: {:?}", e))
+        }
+    }
 }

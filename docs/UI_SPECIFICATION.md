@@ -396,6 +396,9 @@ error to the log. An upload stops with an error after 120 s.
 
 Debug messages are grey, and hidden unless **Show debug messages** is ticked. There are several for each chunk.
 
+The chunk count is the number of chunks sent, out of the total. It starts at 1 and reaches the total with the last chunk.
+If the firmware file is empty, the upload fails with "The firmware file is empty." and nothing is sent to the coaster.
+
 ### 9.3 Command-line tool
 
 ```text
@@ -407,13 +410,16 @@ firmware-loader-cli [--port <port>] [--log-level <level>] <firmware.bin>
 | `--port` | The first port found | Any serial port. The tool lists those available. |
 | `--log-level` | `info` | `trace`, `debug`, `info`, `warn`, `error` |
 
-It shows a progress bar with the chunk count and time left.
+It shows a progress bar with the time left and the chunk count, which works as on the web page. If the update fails after
+the last chunk, the full bar stays on the screen.
 
 When the coaster has accepted the image, the bar is removed and the tool says "Firmware transfer completed - please wait
 for device to load firmware and boot", with exit code 0.
 
 If the firmware file is left out, it stops before it opens a port, with the message "No firmware file path provided" and
 exit code 1.
+
+If the file is empty, it stops before it sends anything, with the message "The firmware file is empty." and exit code 1.
 
 ## 10. Planned changes
 

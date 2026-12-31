@@ -19,6 +19,7 @@ pub mod wasm_bindings;
 
 use circular_buffer::CircularBuffer;
 use smartcoaster_messages::BootloaderMessages;
+use smartcoaster_messages::bootloader::CHUNK_SIZE;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
@@ -39,6 +40,10 @@ pub enum SessionHandlerError {
     ChunkRequestOutOfBounds,
     /// The coaster received the whole image, but its hash was wrong. The coaster keeps its old firmware.
     ImageRejected,
+    /// There is no firmware to send. Nothing is sent to the coaster.
+    EmptyImage,
+    /// The coaster asked for chunks of this many bytes, which do not fit in a `ChunkResp`.
+    UnsupportedChunkSize(u32),
 }
 
 impl From<FrameError> for SessionHandlerError {
@@ -50,6 +55,7 @@ impl From<FrameError> for SessionHandlerError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Progress {
     pub max_chunks: u32,
+    /// How many chunks have been sent. A chunk that is sent again is not counted again.
     pub current_chunk: u32,
 }
 
@@ -109,6 +115,9 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
 
         match session.session_state {
             HostSessionState::Start => {
+                if session.firmware_bytes.is_empty() {
+                    return Err(SessionHandlerError::EmptyImage);
+                }
                 let hello = GeneralMessagesBuilder::new().hello();
                 session.tx_valid_bytes_size =
                     smartcoaster_messages::frame_message(&hello, &mut session.tx_message_buffer)?;
@@ -196,11 +205,13 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             "Received ready to download response: {:?}",
                             ready_to_download_resp
                         );
-                        session.chunk_size = ready_to_download_resp.desired_chunk_size as usize;
-                        session.download_progress.max_chunks = (session.firmware_bytes.len() - 1
-                            + (ready_to_download_resp.desired_chunk_size as usize - 1))
-                            as u32
-                            / ready_to_download_resp.desired_chunk_size;
+                        let chunk_size = ready_to_download_resp.desired_chunk_size;
+                        if !(1..=CHUNK_SIZE as u32).contains(&chunk_size) {
+                            return Err(SessionHandlerError::UnsupportedChunkSize(chunk_size));
+                        }
+                        session.chunk_size = chunk_size as usize;
+                        session.download_progress.max_chunks =
+                            session.firmware_bytes.len().div_ceil(session.chunk_size) as u32;
                         session.session_state = HostSessionState::ChunkTransfer;
                         session.tx_valid_bytes_size = 0;
                     }
@@ -231,21 +242,23 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             chunk_req.chunk_number
                         );
 
-                        // Calculate byte offset
-                        let byte_offset = (chunk_req.chunk_number as usize) * session.chunk_size;
-
-                        // Verify we have data for this chunk
-                        if byte_offset >= session.firmware_bytes.len() {
+                        // Verify we have data for this chunk. This comes before the offset is worked out, because
+                        // the offset of a very high number does not fit in the 32-bit `usize` of the web page
+                        let total_chunks = session.download_progress.max_chunks;
+                        if chunk_req.chunk_number >= total_chunks {
                             log::error!(
-                                "Chunk request out of bounds: offset {} >= file size {}",
-                                byte_offset,
-                                session.firmware_bytes.len()
+                                "Chunk request out of bounds: chunk {} of {}",
+                                chunk_req.chunk_number,
+                                total_chunks
                             );
                             return Err(SessionHandlerError::ChunkRequestOutOfBounds);
                         }
 
+                        // Calculate byte offset
+                        let byte_offset = (chunk_req.chunk_number as usize) * session.chunk_size;
+
                         // Prepare chunk data (pad with zeros if needed)
-                        let mut chunk_data = [0u8; smartcoaster_messages::bootloader::CHUNK_SIZE];
+                        let mut chunk_data = [0u8; CHUNK_SIZE];
                         let available_bytes = std::cmp::min(
                             session.chunk_size,
                             session.firmware_bytes.len() - byte_offset,
@@ -276,7 +289,7 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                             "ChunkResp for chunk is {} bytes",
                             session.tx_valid_bytes_size
                         );
-                        session.download_progress.current_chunk = chunk_req.chunk_number;
+                        session.download_progress.current_chunk = chunk_req.chunk_number + 1;
                     }
                     BootloaderMessages::Goodbye(goodbye) => {
                         log::trace!("Received Goodbye message: {:?}", goodbye);

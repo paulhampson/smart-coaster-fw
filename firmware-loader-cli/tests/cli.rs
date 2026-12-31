@@ -20,7 +20,7 @@ use serialport::{SerialPort, TTYPort};
 use smartcoaster_bootloader_sim::{Coaster, Outcome, WrongHash};
 use smartcoaster_test_macros::req;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
@@ -122,7 +122,27 @@ impl Drop for Tool {
 enum Behaviour {
     Normal,
     RejectsImage,
+    AsksForLargeChunks,
     UnpluggedAfterBytes(u64),
+}
+
+/// Changes the coaster's `ReadyToDownloadResponse` to ask for chunks of 512 bytes instead of 256.
+struct LargeChunks(TTYPort);
+
+impl Write for LargeChunks {
+    /// The coaster writes the length of a message first, and then the whole message.
+    fn write(&mut self, message: &[u8]) -> io::Result<usize> {
+        let changed = match message {
+            [130, 1, 129, 129, 25, 1, 0] => &[130, 1, 129, 129, 25, 2, 0],
+            _ => message,
+        };
+        self.0.write_all(changed)?;
+        Ok(message.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
 }
 
 /// Runs a coaster in update mode at one end of a connection. Gives how the transfer ended, and what is in the
@@ -139,6 +159,7 @@ fn coaster(port: TTYPort, behaviour: Behaviour) -> JoinHandle<(Outcome, Vec<u8>,
         let outcome = match behaviour {
             Behaviour::Normal => coaster.download(port, to_host),
             Behaviour::RejectsImage => coaster.download(WrongHash::new(port), to_host),
+            Behaviour::AsksForLargeChunks => coaster.download(port, LargeChunks(to_host)),
             Behaviour::UnpluggedAfterBytes(count) => coaster.download(port.take(count), to_host),
         };
         (outcome, coaster.start(), plugged_in)
@@ -293,14 +314,57 @@ fn removes_the_progress_bar_before_it_says_that_the_transfer_completed() {
     assert!(before.ends_with(ERASE_LINE), "{shown:?}");
 }
 
+/// The larger image has more steps than the tool can draw in the time.
 #[test]
 #[req("HOST-01")]
-#[should_panic(expected = "issue #51:")]
 fn progress_reaches_the_total() {
-    let shown = shown_progress("progress_total", &image(1000));
+    for (size, chunks) in [(1, 1), (1000, 4), (30_000, 118)] {
+        let shown = shown_progress(&format!("progress_total_{size}"), &image(size));
 
-    let last = shown.last().expect("no progress was shown");
-    assert_eq!(*last, (4, 4), "issue #51: progress stops too early");
+        assert_eq!(shown.last(), Some(&(chunks, chunks)), "{size} bytes");
+    }
+}
+
+#[test]
+#[req("HOST-01")]
+fn reports_an_empty_file_before_sending_anything() {
+    let folder = folder("empty");
+    let file = folder.join("firmware.bin");
+    fs::write(&file, []).unwrap();
+    let (mut coaster_end, host_end) = pseudo_terminal();
+    let port = host_end.name().unwrap();
+    let tool = Tool::start(&folder, &["--port", &port, file.to_str().unwrap()]).finish();
+
+    assert_eq!(tool.status.code(), Some(1));
+    assert!(
+        tool.stderr.contains("The firmware file is empty."),
+        "{}",
+        tool.stderr
+    );
+    // `host_end` is still open, so anything that was sent is waiting here
+    let received = coaster_end.read(&mut [0]);
+    assert_eq!(received.unwrap_err().kind(), ErrorKind::TimedOut);
+}
+
+#[test]
+#[req("HOST-01")]
+fn reports_an_impossible_chunk_size() {
+    let update = update(
+        "chunk_size",
+        &image(1000),
+        Behaviour::AsksForLargeChunks,
+        &[],
+    );
+
+    let stderr = update.tool.stderr;
+    assert!(
+        stderr.contains(
+            "The coaster asked for chunks of 512 bytes. Only 1 to 256 bytes are supported."
+        ),
+        "{stderr}"
+    );
+    assert_eq!(update.tool.status.code(), Some(1));
+    assert!(update.flash.starts_with(OLD));
 }
 
 /// No arguments come last, so that a tool with this fault fails before it could send anything to a connected coaster.

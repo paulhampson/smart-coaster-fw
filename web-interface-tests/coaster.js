@@ -30,12 +30,13 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
  * Connects a coaster in update mode to `page`, which must not have been opened yet.
  *
  * `rejectsImage` makes the coaster find a wrong hash. `unpluggedAtMessage` is the number of the message from the page
- * that never arrives, because the coaster is unplugged.
+ * that never arrives, because the coaster is unplugged. `replace` is a message from the coaster, and the bytes that arrive
+ * instead of it.
  *
  * Returns a function that waits for the transfer to end, turns the coaster off and on, and gives what is in the
  * application's flash.
  */
-export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAtMessage = Infinity} = {}) {
+export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAtMessage = Infinity, replace} = {}) {
     const folder = await mkdtemp(path.join(tmpdir(), 'coaster-'));
     const running = path.join(folder, 'running.bin');
     const result = path.join(folder, 'result.bin');
@@ -61,7 +62,21 @@ export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAt
             await page.evaluate(() => window.fakePort.unplug());
         }
     });
+    // A message can arrive in pieces, so only whole ones are compared and passed on
+    let incomplete = Buffer.alloc(0);
+    const replaced = (bytes) => {
+        incomplete = Buffer.concat([incomplete, bytes]);
+        const whole = [];
+        while (incomplete.length >= 2 && incomplete.length >= 2 + incomplete.readUInt16BE()) {
+            const length = 2 + incomplete.readUInt16BE();
+            const message = incomplete.subarray(0, length);
+            whole.push(message.equals(Buffer.from(replace[0])) ? Buffer.from(replace[1]) : message);
+            incomplete = incomplete.subarray(length);
+        }
+        return Buffer.concat(whole);
+    };
     coaster.stdout.on('data', (bytes) => {
+        bytes = replace ? replaced(bytes) : bytes;
         // Fails only if the page has closed, and then the test has ended
         page.evaluate((bytes) => window.fakePort.receive(bytes), [...bytes]).catch(() => {});
     });

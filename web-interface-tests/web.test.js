@@ -206,9 +206,39 @@ check('HOST-03: shows progress', async (t) => {
     assert.ok(shown.every(([sent, total], i) => total === 12 && (i === 0 || sent > shown[i - 1][0])), `shown: ${shown}`);
 });
 
-knownBug(51, 'HOST-03: progress reaches the total', async (t) => {
-    assert.deepEqual((await shownProgress(t)).at(-1), [12, 12], 'issue #51: progress stops too early');
+check('HOST-03: progress reaches the total', async (t) => {
+    assert.deepEqual((await shownProgress(t)).at(-1), [12, 12], 'progress stops too early');
 });
+
+check('HOST-03: reports an empty file', async (t) => {
+    const {page} = await openPage(t);
+    await chooseFile(page, image(0));
+    await connect(page);
+
+    await page.getByText('Status: Upload Failed').waitFor();
+    await waitForLog(page, 'Upload failed: The firmware file is empty.');
+});
+
+// The messages of the coaster, as it sends them for chunks of 256 bytes
+const READY = [0, 7, 130, 1, 129, 129, 25, 1, 0];
+const FIRST_REQUEST = [0, 5, 130, 2, 129, 129, 0];
+
+for (const [name, replace, message] of [
+    ['an impossible chunk size', [READY, [0, 7, 130, 1, 129, 129, 25, 2, 0]],
+        'The coaster asked for chunks of 512 bytes. Only 1 to 256 bytes are supported.'],
+    // Chunk 16,777,216. Its place in the image does not fit in 32 bits
+    ['a very high chunk number', [FIRST_REQUEST, [0, 9, 130, 2, 129, 129, 26, 1, 0, 0, 0]],
+        'Chunk request out of bounds'],
+]) {
+    check(`HOST-03: reports ${name}`, async (t) => {
+        const {page} = await openPage(t, {replace});
+        await chooseFile(page, image(3000));
+        await connect(page);
+
+        await page.getByText('Status: Upload Failed').waitFor();
+        await waitForLog(page, `Upload failed: ${message}`);
+    });
+}
 
 check('HOST-04: reports a rejected image', async (t) => {
     const {page, flashAfterRestart} = await openPage(t, {rejectsImage: true});

@@ -395,26 +395,25 @@ fn losing_the_link_at_any_message_leaves_a_working_coaster() {
 }
 
 proptest! {
-    /// Only messages to the coaster are damaged. Damage in the other direction can reach issue #30 in the host session.
+    /// Messages in both directions are damaged.
     #[test]
     #[req("BOOT-04", "BOOT-05")]
     fn a_noisy_link_never_installs_a_damaged_image(
-        // The host sends four messages: Hello, ReadyToDownload and two chunks
-        noise in prop::collection::vec((0..4usize, any::<prop::sample::Index>(), 0..8u8), 1..4),
+        // Without noise there are nine messages: Hello, ReadyToDownload and two chunks from the host, and HelloResp,
+        // ReadyToDownloadResponse, two chunk requests and Goodbye from the coaster
+        noise in prop::collection::vec((0..9usize, any::<prop::sample::Index>(), 0..8u8), 1..4),
     ) {
         let coaster = Coaster::running(OLD);
         let image = image(300);
-        let mut sent_by_host = 0;
+        let mut sent = 0;
 
         let result = transfer(&coaster, &image, |message| {
             let mut arriving = perfect_link(message);
-            if matches!(message, Sent::ByHost(_)) {
-                for (_, byte, bit) in noise.iter().filter(|(number, ..)| *number == sent_by_host) {
-                    let length = arriving[0].len();
-                    arriving[0][byte.index(length)] ^= 1 << bit;
-                }
-                sent_by_host += 1;
+            for (_, byte, bit) in noise.iter().filter(|(number, ..)| *number == sent) {
+                let length = arriving[0].len();
+                arriving[0][byte.index(length)] ^= 1 << bit;
             }
+            sent += 1;
             arriving
         });
 
