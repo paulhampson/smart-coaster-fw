@@ -59,6 +59,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |
 | [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) | Report a scale that stops answering, and ignore errors from before a request | Approved |
 | [DR-0052](DR-0052-show-progress-when-monitoring-opens.md) | Show progress on the LEDs as soon as the monitoring screen opens | Approved |
+| [DR-0056](DR-0056-remove-the-wasm-watch-command.md) | Remove the wasm-watch command | Approved |
 
 ## Status
 
