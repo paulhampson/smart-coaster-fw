@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendments 5 and 6 are proposed |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendments 5, 6 and 7 are proposed |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -915,6 +915,82 @@ remove the mark".
 ```diff
 -power lost at every flash operation in turn, after which data must still be readable |
 +power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes |
+```
+
+**Open items:** none.
+
+## Amendment 7: count new drinks while the log is cleared
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | -. The developer chose on 2026-12-31 to include the new records. The details below are proposed |
+| **Requirements** | MON-07 and SET-10, whose statuses do not change |
+
+### The problem
+
+While the log is cleared, a request to read it is answered as if it were empty (Amendment 2). A drink in that time is
+added to the last-hour figure at once. Its record waits in RAM until the clear is over. If the read of each minute comes
+before that, it does not find the drink, and the last-hour figure goes to 0 until the next read, a minute later. The LED
+colour can be wrong for that time too. The day's total is right.
+
+### Decision
+
+**A read during a clear gives the records that are waiting to be written,** from the time asked for on, and then ends. If
+the user has cleared the log again in the meantime, only the records after the last clear are given.
+
+| At a read during a clear | Now | With this amendment |
+|---|---|---|
+| Nothing drunk since the clear | 0 ml | 0 ml |
+| 150 ml drunk since the clear | 0 ml for up to a minute | 150 ml |
+
+This also holds while a clear is finished at a start (Amendment 6). The records are written to the log after the clear, as
+now. Outside a clear nothing changes, because waiting records are written before a read.
+
+**Stored data:** no change.
+
+### User interface
+
+No screen has a new design. The last-hour figure and the LEDs stay right during a clear.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Leave it as it is | No more change | A drink disappears from the last hour for up to a minute |
+| Answer the read only after the clear | No new code for reading | The drink monitor would wait for up to 25 seconds, and not watch the scale |
+| Leave out the update of each minute during a clear | Small change | The drink monitor would have to know what the storage task is doing |
+
+**Drawback:** there is room for 7 waiting records. If there are more during one clear, the later ones are lost, as now, and
+their drinks are missing from the last hour. A drink, a changed target and each return to the monitoring screen need one
+each. The day's total is not affected, because every record holds it.
+
+### Verification
+
+These are to be written first, and seen to fail:
+
+- **CT-STO** (MON-07, SET-10): records that are logged during a clear are read during it, from the time asked for, and are
+  in the log once each afterwards. The records from before the clear are not read. The same with a second clear waiting.
+- **CT-MON** (MON-07, SET-10): the last-hour figure still has a drink from during a clear after the update of each minute.
+
+### Changes to grounding documents
+
+**Architecture**, section 6.3:
+
+```diff
+-request to read the log during clearing is answered as if it were empty.
++request to read the log during clearing gets only the entries that have been logged since and wait to be written.
+```
+
+In the text that Amendment 6 adds there, "Reads are answered as empty in that time too" becomes "Reads are answered in the
+same way in that time".
+
+**Verification plan**, section 3.3, in the row for CT-STO:
+
+```diff
+-60-second read with a full log;
++60-second read with a full log; new entries read while the log is cleared;
 ```
 
 **Open items:** none.
