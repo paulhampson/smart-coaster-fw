@@ -739,3 +739,50 @@ fn drinks_count_after_a_change_for_daylight_saving_time_and_a_restart() {
         assert_last(&forward, Update::TotalConsumed(150.0));
     });
 }
+
+/// The records stay in the log for weeks, so they must not count in all that time.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_logged_while_the_clock_was_ahead_do_not_count_after_a_restart() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    run_slowly(async {
+        let flash = RamFlash::new();
+        let ahead = NaiveDate::from_ymd_opt(2027, 5, 1).unwrap();
+        clean_start(&flash, ahead.and_hms_opt(10, 0, 0).unwrap()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            RTC_TIME_UPDATE.sender().send(morning());
+            wait_ms(MINUTE_MS).await;
+            put(&scale, 0.0).await;
+            put(&scale, 320.0).await;
+        })
+        .await;
+        assert_last(&sent.take(), Update::TotalConsumed(30.0));
+
+        clean_start(&flash, time(30, 10, 5, 0)).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            let updates = sent.take();
+            assert_last(&updates, Update::TotalConsumed(30.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(30.0));
+        })
+        .await;
+    });
+}
+
+/// A computer that sends the time will correct the clock by a few seconds, in either direction.
+#[test]
+#[req("MON-07", "MON-08")]
+fn drinks_count_after_the_clock_is_corrected_by_a_few_seconds_and_a_restart() {
+    run_slowly(async {
+        let before = time(30, 14, 0, 0);
+        for seconds in [-30, -5, -1, 1, 5, 30] {
+            let after = before + TimeDelta::seconds(20 + seconds);
+            let updates = restart_after_clock_change(before, after).await;
+            assert_last(&updates, Update::TotalConsumed(150.0));
+            assert_last(&updates, Update::LastHourConsumptionRate(150.0));
+        }
+    });
+}

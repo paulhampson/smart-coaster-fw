@@ -514,8 +514,11 @@ restored from today's entries, oldest first. After each one it is the larger of 
 consumption, and the entry's own total. Drinks that have been erased from the log are therefore still counted. The first
 entry after a restart has a total of 0, because it is written before the total is restored.
 
-Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. Clearing erases one
-sector at a time and leaves out empty ones, because interrupts are off during an erase.
+Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. The time of every
+entry is checked, because the clock can have been changed. The drink monitor leaves out entries that are more than a day
+ahead of the clock, which come from a wrong date. Smaller differences come from daylight saving time or another time
+zone. Clearing erases one sector at a time and leaves out empty ones, because interrupts are off during an erase. A
+request to read the log during clearing is answered as if it were empty.
 
 Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
 copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
@@ -773,7 +776,7 @@ sequenceDiagram
     DM->>LS: Queue read from one hour ago
     DM->>DM: Subscribe to LOG_READ_CHANNEL and wait
     Note over ST: Up to 200 ms later
-    ST->>LS: Take the request and keep the lock
+    ST->>LS: Take the request
     ST->>FL: Skip the entries before the start time
     loop Until there are no more entries
         ST->>FL: Read an entry
