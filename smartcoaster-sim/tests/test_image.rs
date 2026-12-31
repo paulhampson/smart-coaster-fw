@@ -484,7 +484,10 @@ fn serve(connection: &mut PacketConnection<&mut FakePort>, commands: &mut Comman
     run(async {
         let mut requests = RequestReader::default();
         let mut packet = [0; PACKET_SIZE];
-        while let Ok(length) = connection.receive(&mut packet, &mut requests).await {
+        while let Ok(length) = connection
+            .receive(&mut packet, &mut requests, &mut commands.0.last)
+            .await
+        {
             for byte in &packet[..length] {
                 if let Some(request) = requests.push(*byte) {
                     commands.0.handle(request, connection).await;
@@ -520,6 +523,42 @@ fn an_unfinished_request_does_not_reach_the_next_program() {
         assert_eq!(replies.len(), 3, "{unfinished:?}: {:?}", port.read);
         assert_eq!(replies[2], Some((6, Reply::Done)));
     }
+}
+
+/// The replies to what the computer does, and what the button was made to do.
+fn press_button(computer: impl Into<VecDeque<Computer>>) -> (String, usize) {
+    let mut port = FakePort {
+        computer: computer.into(),
+        reads: usize::MAX,
+        ..Default::default()
+    };
+    let mut commands = Commands::new([false, false]);
+    serve(&mut PacketConnection::new(&mut port), &mut commands);
+    (port.read, commands.0.hardware.drives.len())
+}
+
+#[test]
+#[req("SYS-09")]
+fn the_next_program_can_use_the_same_request() {
+    use Computer::{Opens, Sends};
+    let _turn = take_turn();
+    let request = "1 btn press\n";
+    let (read, presses) = press_button([Opens, Sends(request), Opens, Opens, Sends(request)]);
+    assert_eq!(presses, 2);
+    let replies: Vec<_> = read.lines().map(parse_reply).collect();
+    assert_eq!(replies, [Some((1, Reply::Done)), Some((1, Reply::Done))]);
+}
+
+#[test]
+#[req("SYS-09")]
+fn a_program_that_repeats_a_request_does_not_carry_it_out_twice() {
+    use Computer::{Opens, Sends};
+    let _turn = take_turn();
+    let request = "1 btn press\n";
+    let (read, presses) = press_button([Opens, Sends(request), Sends(request)]);
+    assert_eq!(presses, 1);
+    let replies: Vec<_> = read.lines().map(parse_reply).collect();
+    assert_eq!(replies, [Some((1, Reply::Done)), Some((1, Reply::Done))]);
 }
 
 #[test]

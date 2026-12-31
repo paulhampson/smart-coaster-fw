@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved, with an [amendment](#amendment-forget-the-last-request-when-the-port-closes) that is Proposed |
+| **Status** | Approved, with an [amendment](#amendment-forget-the-last-request-when-the-port-closes) |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SYS-09, SYS-10 and SYS-11 change from Planned to Implemented |
@@ -390,9 +390,9 @@ index fc84396..217dcf9 100644
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-30 |
-| **Approved by** | - |
+| **Approved by** | Paul Hampson, 2026-12-30 |
 
 ### Context
 

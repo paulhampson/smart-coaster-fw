@@ -12,10 +12,10 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! Requests and replies over a port that carries packets, such as USB serial. What one program leaves unfinished must not
-//! reach the next one.
+//! Requests and replies over a port that carries packets, such as USB serial. What one program leaves behind must not
+//! affect the next one.
 
-use super::{Connection, RequestReader};
+use super::{Connection, LastRequest, RequestReader};
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, with_timeout};
 
@@ -64,18 +64,23 @@ impl<P: PacketPort> PacketConnection<P> {
         &mut self.port
     }
 
-    /// Waits for the next packet, and gives its length. Removes an unfinished request if its program has gone.
+    /// Waits for the next packet, and gives its length. If a program opens or closes the port, removes an unfinished
+    /// request and forgets the last one, so that the next program can use the same request.
     pub async fn receive(
         &mut self,
         packet: &mut [u8; PACKET_SIZE],
         requests: &mut RequestReader,
+        last: &mut LastRequest,
     ) -> Result<usize, Closed> {
         self.abandoned = false;
         loop {
             let (reopened, received) = self.port.incoming(packet);
             // Looks at the first one first
             match select(reopened, received).await {
-                Either::First(()) => requests.clear(),
+                Either::First(()) => {
+                    requests.clear();
+                    *last = LastRequest::default();
+                }
                 Either::Second(received) => return received,
             }
         }

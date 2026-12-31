@@ -259,6 +259,10 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
   arrives twice, the coaster repeats the final line and does not carry out the command again. A command that only reads
   is carried out again, because its reply can be too long to store. USB does not lose characters while interrupts are off
   for a flash erase, but replies are delayed, and one can be lost if the connection drops.
+- The test image forgets the last request, and any unfinished one, when a program opens or closes the port. The next
+  program can therefore use the same sequence numbers. A host must not send a request again after it has opened the port
+  again, because the coaster could carry it out twice. It starts a new sequence. The simulated coaster cannot see its port
+  open or close, so there a program starts with a command that only reads, such as `version`.
 - The serial port disappears when the coaster restarts. For `reset`, the coaster sends its final line, takes itself
   off the USB bus and then restarts. Restarting the processor alone does not take it off the bus. After a reset by the
   debug probe, the port therefore stays until the application starts again, but does not answer.

@@ -197,7 +197,10 @@ async fn command_task(usb: Peri<'static, USB>) {
         connection.port().wait_connection().await;
         let mut requests = RequestReader::default();
         let mut packet = [0; PACKET_SIZE];
-        while let Ok(length) = connection.receive(&mut packet, &mut requests).await {
+        while let Ok(length) = connection
+            .receive(&mut packet, &mut requests, &mut commands.last)
+            .await
+        {
             for byte in &packet[..length] {
                 let Some(request) = requests.push(*byte) else {
                     continue;
