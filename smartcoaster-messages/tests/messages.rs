@@ -21,6 +21,7 @@ use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber}
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode;
+use smartcoaster_messages::protocol_schema::{PROTOCOL_SCHEMA, schema_of};
 use smartcoaster_messages::{
     ApplicationMessages, BootloaderMessages, FrameError, GeneralMessages, decode_framed_message,
     frame_message,
@@ -139,6 +140,47 @@ fn version_suffix_wire_format() {
     expected.extend([0x81, 0x98, 32]);
     expected.extend([0; 32]);
     assert_wire_format(ready_to_download(1, development, [0; 32]), &expected);
+}
+
+#[test]
+#[req("BOOT-13")]
+fn protocol_schema_wire_format() {
+    let hello_resp = |schema| {
+        GeneralMessagesBuilder::new()
+            .hello_resp()
+            .mode(SystemMode::Bootloader)
+            .version(VersionNumber::new(1, 2, 3))
+            .protocol_schema(schema)
+            .build()
+    };
+    let start = [0x82, 1, 0x81, 0x83, 0x82, 0, 0x80, 0x83, 1, 2, 3];
+    assert_wire_format(hello_resp(2), &[&[0, 12][..], &start, &[2]].concat());
+    // The longest number
+    assert_wire_format(
+        hello_resp(u16::MAX),
+        &[&[0, 14][..], &start, &[0x19, 0xFF, 0xFF]].concat(),
+    );
+
+    let ready = BootloaderMessagesBuilder::new()
+        .ready_to_download()
+        .image_size_bytes(1)
+        .version(VersionNumber::new(1, 2, 3))
+        .hash(AsconHash256Bytes::from_bytes([0; 32]))
+        .protocol_schema(2)
+        .build();
+    let mut expected = vec![0, 45, 0x82, 0, 0x81, 0x84, 1, 0x83, 1, 2, 3, 0x81, 0x98, 32];
+    expected.extend([0; 32]);
+    expected.push(2);
+    assert_wire_format(ready, &expected);
+}
+
+/// Released bootloaders and host tools send no number.
+#[test]
+#[req("BOOT-13")]
+fn a_missing_schema_number_means_the_released_protocol() {
+    assert_eq!(schema_of(None), 1);
+    assert_eq!(schema_of(Some(1)), 1);
+    assert_eq!(schema_of(Some(PROTOCOL_SCHEMA)), 2);
 }
 
 /// The version in the messages of releases v0.3.0 to v2026.1.0. Do not change it.

@@ -167,3 +167,12 @@ fn other_timeouts_are_shown_as_the_default() {
     let shown = [0, 1, 6, 7, 59, 61, 255].map(DisplayTimeoutOptions::minutes_to_option_index);
     assert_eq!(shown, [DEFAULT; 7]);
 }
+
+#[test]
+#[req("SET-07")]
+fn an_index_that_is_not_a_timeout_option_gives_the_default() {
+    for index in [5, 6, usize::MAX] {
+        let minutes = DisplayTimeoutOptions::option_index_to_minutes(index);
+        assert_eq!(minutes, DisplayTimeoutOptions::DEFAULT, "{index}");
+    }
+}

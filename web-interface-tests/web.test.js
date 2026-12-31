@@ -326,13 +326,15 @@ check('HOST-03: carries on when a slow answer arrives', async (t) => {
 
 // The messages of the coaster, as it sends them for chunks of 256 bytes
 const READY = [0, 7, 130, 1, 129, 129, 25, 1, 0];
+// HelloResp from a bootloader with version 0.0.0 and schema number 2
+const HELLO_RESP = [0, 12, 130, 1, 129, 131, 130, 0, 128, 131, 0, 0, 0, 2];
 const FIRST_REQUEST = [0, 5, 130, 2, 129, 129, 0];
 
 for (const [name, replace, message] of [
-    ['an impossible chunk size', [READY, [0, 7, 130, 1, 129, 129, 25, 2, 0]],
+    ['an impossible chunk size', [[READY, [0, 7, 130, 1, 129, 129, 25, 2, 0]]],
         'The coaster asked for chunks of 512 bytes. Only 1 to 256 bytes are supported.'],
     // Chunk 16,777,216. Its place in the image does not fit in 32 bits
-    ['a very high chunk number', [FIRST_REQUEST, [0, 9, 130, 2, 129, 129, 26, 1, 0, 0, 0]],
+    ['a very high chunk number', [[FIRST_REQUEST, [0, 9, 130, 2, 129, 129, 26, 1, 0, 0, 0]]],
         'Chunk request out of bounds'],
 ]) {
     check(`HOST-03: reports ${name}`, async (t) => {
@@ -343,6 +345,17 @@ for (const [name, replace, message] of [
         await assertFailsOnce(page, message);
     });
 }
+
+check('HOST-08: says that a newer page is needed', async (t) => {
+    const {page} = await openPage(t, {
+        // Schema number 3, then Goodbye for a reason that the page does not know
+        replace: [[HELLO_RESP, [...HELLO_RESP.slice(0, -1), 3]], [READY, [0, 7, 130, 4, 129, 129, 130, 3, 128]]],
+    });
+    await chooseFile(page, image(3000));
+    await connect(page);
+
+    await assertFailsOnce(page, 'The coaster has a newer bootloader than this page knows. Reload the page, and try again.');
+});
 
 check('HOST-03: reports a failure to send', async (t) => {
     const {page} = await openPage(t, {failsToSendAtMessage: 5});

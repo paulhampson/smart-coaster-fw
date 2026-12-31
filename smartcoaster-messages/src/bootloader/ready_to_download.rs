@@ -23,6 +23,9 @@ pub struct ReadyToDownload {
     pub version: VersionNumber,
     #[n(2)]
     pub hash: AsconHash256Bytes,
+    /// See `protocol_schema`. Released host tools send none, and released bootloaders skip it.
+    #[n(3)]
+    pub protocol_schema: Option<u16>,
 }
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
