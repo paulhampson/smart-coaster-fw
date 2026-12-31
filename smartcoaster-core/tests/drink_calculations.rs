@@ -138,7 +138,7 @@ fn hours_left_before_the_target_time() {
 #[req("TGT-04", "SYS-08")]
 fn hours_left_is_at_least_one() {
     let target = at(20, 0, 0);
-    // From the target time until midnight it is also 1. OI-0001 asks whether that is intended
+    // From the target time until midnight it is also 1, so all that is left stays due
     for now in [
         at(19, 0, 0),
         at(19, 0, 1),

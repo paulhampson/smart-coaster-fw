@@ -13,6 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::StoredDataValue;
+use chrono::NaiveTime;
 use core::fmt::Debug;
 use core::future::Future;
 
@@ -20,6 +21,9 @@ pub mod accessor;
 pub mod messaging;
 pub mod monitor;
 mod settings_store;
+
+/// The daily target time until the user saves one
+pub const DEFAULT_DAILY_TARGET_TIME: NaiveTime = NaiveTime::from_hms_opt(21, 0, 0).unwrap();
 
 #[derive(Debug)]
 #[cfg_attr(target_os = "none", derive(defmt::Format))]

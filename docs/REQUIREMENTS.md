@@ -54,8 +54,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 |---|---|---|---|
 | TGT-01 | The user shall be able to choose a daily or an hourly target. | Implemented | `CORE/hmi/screens/settings_menu` |
 | TGT-02 | The daily target shall be settable from 0 to 10,000 ml, and the hourly target from 0 to 1,000 ml. | Implemented | `CORE/storage/settings/mod.rs` |
-| TGT-03 | The user shall be able to set the time by which the daily target should be reached. | Implemented | `settings_screens/set_time.rs` |
-| TGT-04 | In daily mode, the required hourly rate shall be the remaining target divided by the hours left, with a minimum of 1 hour. | Implemented | `drink_monitoring.rs` |
+| TGT-03 | The user shall be able to set the time by which the daily target should be reached. Until it is set, it shall be 21:00. | Implemented | `settings_screens/set_time.rs`, `CORE/storage/settings/mod.rs` |
+| TGT-04 | In daily mode, the required hourly rate shall be the remaining target divided by the hours left, with a minimum of 1 hour. The minimum also applies from the target time until midnight. | Implemented | `drink_monitoring.rs` |
 | TGT-05 | Changing the target type, value or time shall take effect without a restart. | Implemented | `drink_monitoring.rs` |
 | TGT-06 | In hourly mode, the target shall apply to consumption over the last hour only, not to an average across the day. | Implemented | `drink_monitoring.rs`, `led_manager.rs`. Meaning confirmed in review. |
 | TGT-07 | The user shall be able to set whether the target is a minimum or a maximum. | Planned | TN: Settings menu |

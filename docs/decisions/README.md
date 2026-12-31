@@ -43,6 +43,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0035](DR-0035-say-when-an-update-has-completed.md) | Say when an update from the command-line tool has completed | Approved |
 | [DR-0036](DR-0036-start-the-new-day-first.md) | Start the new day before anything uses the total, and send the reset | Approved |
 | [DR-0038](DR-0038-refuse-bad-calibration-measurements.md) | Refuse bad calibration measurements and early button presses | Approved |
+| [DR-0039](DR-0039-default-daily-target-time.md) | Use 21:00 as the daily target time until one is set | Approved |
 | [DR-0040](DR-0040-connect-again-after-a-failed-upload.md) | Close the connection after a failed upload, so that the user can connect again | Approved |
 
 ## Status

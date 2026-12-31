@@ -114,9 +114,14 @@ fn status_gives_the_state_of_monitoring() {
     assert_eq!(text("target"), "2000.0");
     assert_near("total", number(text("total")), 150.0, 0.5);
     assert_near("last hour", number(text("last-hour")), 150.0, 0.5);
-    // It is just after 08:00, and no target time is set
+    // It is just after 08:00. No target time is set, so it is 21:00
     assert_near("day rate", number(text("day-rate")), 150.0 / 8.0, 0.1);
-    assert_near("target rate", number(text("target-rate")), 1850.0, 0.5);
+    assert_near(
+        "target rate",
+        number(text("target-rate")),
+        1850.0 / 13.0,
+        0.5,
+    );
 }
 
 #[test]

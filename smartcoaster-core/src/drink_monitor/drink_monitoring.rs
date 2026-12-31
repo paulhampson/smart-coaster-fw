@@ -30,7 +30,9 @@ use crate::storage::historical::accessor::HistoricalLogAccessor;
 use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
-use crate::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
+use crate::storage::settings::{
+    DEFAULT_DAILY_TARGET_TIME, SettingValue, SettingsAccessor, SettingsAccessorId,
+};
 use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime};
 use embassy_futures::select::{Either4, select4};
@@ -77,7 +79,7 @@ where
             monitoring_start_time: start_of_day(rtc_accessor.get_date_time()),
             rtc_accessor,
             total_consumption: 0.0,
-            daily_consumption_target_time: Default::default(),
+            daily_consumption_target_time: DEFAULT_DAILY_TARGET_TIME,
             monitoring_log,
             last_hour_consumption: 0.0,
         }
