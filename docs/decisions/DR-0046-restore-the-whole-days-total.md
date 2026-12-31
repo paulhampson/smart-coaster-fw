@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendment 5 is proposed |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendments 5 and 6 are proposed |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -806,6 +806,115 @@ queue" becomes "Save waiting values":
 ```diff
 -entries moved from the former log;
 +entries moved from the former log; many settings changed while the log is cleared or entries are moved;
+```
+
+**Open items:** none.
+
+## Amendment 6: finish a clear after a loss of power
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | -. The developer chose on 2026-12-31 to store a mark. The details below are proposed |
+| **Requirements** | SET-10 and NVM-02, whose statuses do not change |
+
+### The problem
+
+Clearing a full log takes an estimated 25 seconds. The figures go to 0 at once, so the user sees a clear that looks
+finished. If the power is lost in that time, only a part of the log has been erased. At the next start, the day's total
+and the rest of the history come back.
+
+### Decision
+
+**Store a mark before the first sector is erased, and remove it after the last one.** If the mark is there at a start, the
+storage task finishes the clear before anything else uses the log.
+
+```mermaid
+flowchart TD
+    a["User confirms the clear"] --> b["Store the mark"] --> c["Erase the log,<br/>one sector at a time"] --> d["Remove the mark"]
+    s(["Start"]) --> m{"Is the mark there?"}
+    m -- "yes" --> c2["Erase the log,<br/>one sector at a time"] --> d2["Remove the mark"] --> f
+    m -- no --> f["Move old records,<br/>if there are any"] --> n["Start as usual"]
+```
+
+- **Place:** key 12 in the settings area, as a number: 1 while a clear is under way, and 0 after it. It is not a setting.
+  It is not in the settings menu, and the settings code does not load it.
+- **During the clear at a start,** a request to read the log is answered as if it were empty, as in any clear. So the
+  total of 0 is shown at once, and drinks are noticed. The one exception is when there are also records of older firmware
+  to move. The request then waits, because those records count.
+- **If the mark cannot be stored,** the log is cleared all the same, as now.
+- **If an erase fails while the power is on,** the mark is removed. Otherwise the next start would also erase what has been
+  logged since.
+
+**Stored data:** one new key. No existing key or format changes. A coaster without the key has no clear to finish. Older
+firmware does not look at it, and keeps it. If a coaster goes back to older firmware in the middle of a clear, the clear is
+finished after the next update. The records that the older firmware wrote are in the former log, so they are kept and moved.
+
+**Flash wear:** two more small writes to the settings area for each clear.
+
+### User interface
+
+No screen has a new design. After a loss of power during a clear, the total and the last hour are 0, and not the old
+figures.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Leave it as it is | No change to stored data | A history that the user has cleared comes back |
+| Erase the newest sectors first | No mark needed. Today's total does not come back | The older history does |
+| Put the mark in the log area | The settings area is not used | It needs a sector of its own, or a change to how the log is stored |
+| Store the time of the clear, and leave out older records | The clear would count at once | The clock can be changed, so records could be left out by mistake |
+
+**Drawbacks:**
+
+- The mark is stored when the storage task begins the clear, usually within a second. If the power is lost before that,
+  nothing has been cleared. With Amendment 5, this can take up to 15 seconds if the user confirms a clear while old records
+  are being moved, which happens once after an update.
+- If the power is lost after the last erase and before the mark is removed, the next start looks through the empty log
+  again. That is estimated to take a few seconds.
+
+### Verification
+
+These are to be written first, and seen to fail:
+
+- **CT-STO** (SET-10): the power is lost at every step of a clear, and the storage starts again. The log is then either as
+  before, if the clear had not begun, or empty. Records written after that are kept, also after one more start.
+- **CT-STO** (SET-10): a request to read the log is answered while a clear is being finished at a start.
+- **CT-STO** (SET-10, NVM-02): with a clear to finish and old records to move, only the old records are in the log, and
+  the request to read it waits for them.
+- **CT-STO** (SET-10): an erase that fails with the power on leaves no mark.
+- **On a coaster,** through a bench job: a start with a full log and the mark in flash. The log is then empty, the mark is
+  gone, and the calibration is unchanged. The job copies the settings and calibration first, and puts them back.
+
+### Changes to grounding documents
+
+**Architecture**, section 6.2, after the table of settings:
+
+```diff
++Key 12 is in the same place, but is not a setting. It is 1 while the consumption log is being cleared, and 0 or missing
++otherwise (section 6.3). Do not use this number for a setting.
+```
+
+**Architecture**, section 6.3, after the text on clearing:
+
+```diff
+ request to read the log during clearing is answered as if it were empty.
++
++Clearing a full log takes about 25 seconds. A mark, key 12 in the settings area, is stored before the first sector is
++erased and removed after the last. If the power is lost in between, the storage task finishes the clear at the next start,
++before old entries are moved. Reads are answered as empty in that time too, unless there are old entries to move.
+```
+
+**Architecture**, section 7.7. In the second picture, "Erase the log area" becomes "Store the mark, erase the log area,
+remove the mark".
+
+**Verification plan**, section 3.3, in the row for CT-STO:
+
+```diff
+-power lost at every flash operation in turn, after which data must still be readable |
++power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes |
 ```
 
 **Open items:** none.
