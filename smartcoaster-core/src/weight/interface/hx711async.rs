@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::weight::interface::AsyncStrainGaugeInterface;
-use embassy_time::{Duration, Ticker, Timer};
+use embassy_time::{Duration, Ticker, Timer, with_timeout};
 
 #[allow(dead_code)]
 pub enum Hx711Gain {
@@ -34,12 +34,16 @@ impl Hx711Gain {
 
 const POWER_MODE_CHANGE_DELAY: Duration = Duration::from_micros(60);
 const CLK_HALF_PERIOD: Duration = Duration::from_micros(1);
+/// A conversion takes 100 ms, or 400 ms after the chip has been reset. A flash erase can hold up the answer as well.
+const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(1);
 const VALID_DATA_BITS: usize = 24;
 
 #[derive(Debug)]
 pub enum Error<OutPinE, InPinE> {
     OutPin(OutPinE),
     InPin(InPinE),
+    /// The chip did not have a reading ready in time, for example because it is unplugged
+    NoAnswer,
 }
 
 pub struct Hx711Async<CLK, DATA> {
@@ -89,7 +93,11 @@ where
             self.power_up().await?;
         }
 
-        self.data_pin.wait_for_low().await.map_err(Error::InPin)?; // DOUT goes low when conversion is ready
+        // DOUT goes low when conversion is ready
+        with_timeout(ANSWER_TIME_LIMIT, self.data_pin.wait_for_low())
+            .await
+            .map_err(|_| Error::NoAnswer)?
+            .map_err(Error::InPin)?;
         let mut data: i32 = 0;
 
         clock_ticker.next().await;

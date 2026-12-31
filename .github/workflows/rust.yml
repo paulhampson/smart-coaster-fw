@@ -63,6 +63,9 @@ jobs:
       # Each firmware crate is linted by itself, because their combined features do not build
       - name: Lint application
         run: cargo clippy --package smartcoaster-application --target thumbv6m-none-eabi -- -D warnings
+      - name: Lint application with the test commands
+        run: >
+          cargo clippy --package smartcoaster-application --features test-cli --target thumbv6m-none-eabi -- -D warnings
       - name: Lint bootloader
         run: cargo clippy --package smartcoaster-bootloader --target thumbv6m-none-eabi -- -D warnings
       - name: Test the size and requirement coverage checks
@@ -136,12 +139,19 @@ jobs:
           if-no-files-found: ignore
 
   build:
+    # Without this, the name of the check would include the path of the ELF file
+    name: build (${{ matrix.package }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        package:
-          - bootloader
-          - application
+        include:
+          - package: bootloader
+            elf: release/smartcoaster-bootloader
+          - package: application
+            elf: release/smartcoaster-application
+          # The application with the test commands, for the on-target tests. Never part of a release
+          - package: test-image
+            elf: test-image/smartcoaster-application
 
     steps:
       - uses: actions/checkout@v4
@@ -156,20 +166,23 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-${{ matrix.package }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Add required target
         run: rustup target add thumbv6m-none-eabi
       - name: Build ${{ matrix.package }}
         run: cargo xtask build ${{ matrix.package }}
       - name: Check firmware size
+        if: matrix.package != 'test-image'
         run: cargo xtask size ${{ matrix.package }}
+      - name: Check that only the test image has test commands
+        run: cargo xtask test-code ${{ matrix.package }}
       - name: Upload ${{ matrix.package }}
         uses: actions/upload-artifact@v4
         with:
           name: smartcoaster-${{ matrix.package }}
           path: |
-            target/thumbv6m-none-eabi/release/smartcoaster-${{ matrix.package }}
-            target/thumbv6m-none-eabi/release/smartcoaster-${{ matrix.package }}.bin
+            target/thumbv6m-none-eabi/${{ matrix.elf }}
+            target/thumbv6m-none-eabi/${{ matrix.elf }}.bin
 
   build-loader-cli-multi:
     strategy:

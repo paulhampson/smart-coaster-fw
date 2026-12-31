@@ -27,6 +27,7 @@ embassy-boot-rp = { version = "0.8.0", features = [] }
 embassy-sync = { version = "0.7.2" }
 embassy-time = { version = "0.5.0", features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-embedded-hal = "0.5.0"
+embassy-usb = { version = "0.5.1", default-features = false, features = ["defmt"], optional = true }
 
 sh1106 = "0.5.0"
 smart-leds = "0.4.0"
@@ -37,6 +38,7 @@ ds323x = "0.6.0"
 embassy-boot = "0.6.1"
 
 smartcoaster-core = { path = "../smartcoaster-core" }
+smartcoaster-shared-utils = { path = "../smartcoaster-shared-utils" }
 smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }
 
 
@@ -48,3 +50,5 @@ default = ["pcb_rev1"]
 pcb_rev1 = []
 flat_board = []
 multicore = []
+# The test image (verification plan, section 4). Never in a release
+test-cli = ["dep:embassy-usb", "smartcoaster-core/test-cli", "cortex-m-rt/paint-stack"]

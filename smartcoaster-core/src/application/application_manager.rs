@@ -321,6 +321,7 @@ where
     ) -> ApplicationState {
         self.update_application_state(ApplicationState::TestScreen)
             .await;
+        self.weighing_system.discard_old_readings();
         let mut press_start = Instant::now();
         loop {
             let hmi_or_weight_message = select(

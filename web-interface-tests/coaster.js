@@ -33,16 +33,18 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
  * that never arrives, because the coaster is unplugged. `stopsReadingAtMessage` is the number of the message whose
  * sending never ends, `failsToSendAtMessage` the one whose sending fails, and `ignoresMessage` the one that the coaster never
  * answers. `isLost` is given the number of each message from the page, and says whether it is lost while the coaster stays
- * connected. `replace` is a message from the coaster, and the bytes that arrive instead of it.
+ * connected. `replace` is a message from the coaster, and the bytes that arrive instead of it. `holdsAnswerToMessage` is
+ * the number of the message whose answer waits for `releaseAnswer`.
  *
- * Returns two functions. `flashAfterRestart` waits for the transfer to end, turns the coaster off and on, and gives what is
+ * Returns three functions. `flashAfterRestart` waits for the transfer to end, turns the coaster off and on, and gives what is
  * in the application's flash. `startAgain` waits for the coaster to stop, then starts it in update mode, without faults and
- * with its old firmware.
+ * with its old firmware. `releaseAnswer` lets the answer that was held arrive.
  */
 export async function connectCoaster(
     t, page, {
         rejectsImage = false, unpluggedAtMessage = Infinity, stopsReadingAtMessage = Infinity,
         failsToSendAtMessage = Infinity, ignoresMessage = Infinity, isLost = () => false, replace,
+        holdsAnswerToMessage = Infinity,
     } = {}) {
     const folder = await mkdtemp(path.join(tmpdir(), 'coaster-'));
     const running = path.join(folder, 'running.bin');
@@ -95,8 +97,16 @@ export async function connectCoaster(
         }
         return Buffer.concat(whole);
     };
-    const passOn = () => coaster.stdout.on('data', (bytes) => {
+    let releaseAnswer;
+    const released = new Promise((resolve) => {
+        releaseAnswer = resolve;
+    });
+    const passOn = () => coaster.stdout.on('data', async (bytes) => {
         bytes = replace ? replaced(bytes) : bytes;
+        // The coaster sends nothing more until the page has had this answer, so the order cannot change
+        if (messages === holdsAnswerToMessage) {
+            await released;
+        }
         // Fails only if the page has closed, and then the test has ended
         page.evaluate((bytes) => window.fakePort.receive(bytes), [...bytes]).catch(() => {});
     });
@@ -116,5 +126,5 @@ export async function connectCoaster(
         start([]);
         passOn();
     };
-    return {flashAfterRestart, startAgain};
+    return {flashAfterRestart, startAgain, releaseAnswer};
 }

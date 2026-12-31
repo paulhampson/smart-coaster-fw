@@ -138,6 +138,8 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Test the whole application in a simulated coaster | `cargo test --profile sim -p smartcoaster-sim`, on Linux. The soak test takes about 5 minutes. To leave it out, add `-- --skip soak` |
 | Test the web page | `cargo xtask wasm --release` and `cargo build -p smartcoaster-bootloader-sim`. Then, in `web-interface-tests`, `npm ci`, `npx playwright-core install chromium-headless-shell` and `npm test` |
 | Build the firmware | `cargo xtask build application` and `cargo xtask build bootloader` |
+| Build the application with the test commands | `cargo xtask build test-image`. Never release it |
+| Check that a release has no test commands, after building | `cargo xtask test-code application` and `cargo xtask test-code bootloader` |
 | Build the command-line tool | `cargo xtask build firmware-loader-cli` |
 | Build the web page module | `cargo xtask wasm --release` |
 | Accept an intended change to a screen | `cargo xtask update-golden`, then look at each changed image |

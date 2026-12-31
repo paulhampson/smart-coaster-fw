@@ -20,6 +20,7 @@ use common::{EMPTY, LOADED, Menu, assert_near, calibrated_coaster, load, new_coa
 use smartcoaster_core::storage::settings::SettingValue;
 use smartcoaster_core::test_cli::{MAX_REQUEST, Reply, format_request, layout_number, parse_reply};
 use smartcoaster_sim::Coaster;
+use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
@@ -90,6 +91,7 @@ fn damaged_replies_are_noticed() {
 }
 
 #[test]
+#[req("SYS-09")]
 fn version_describes_the_coaster() {
     let mut coaster = new_coaster("version");
     assert_eq!(
@@ -99,6 +101,7 @@ fn version_describes_the_coaster() {
 }
 
 #[test]
+#[req("SYS-09")]
 fn status_gives_the_state_of_monitoring() {
     let mut coaster = calibrated_coaster("status");
     coaster.send("setting set target-daily 2000");
@@ -125,6 +128,7 @@ fn status_gives_the_state_of_monitoring() {
 }
 
 #[test]
+#[req("SYS-09")]
 fn button_commands_press_the_button() {
     let mut coaster = calibrated_coaster("button");
     coaster.send("btn press");
@@ -159,6 +163,7 @@ fn time_of_day(coaster: &mut Coaster) -> i64 {
 }
 
 #[test]
+#[req("SYS-09")]
 fn enc_turns_the_encoder_both_ways() {
     let mut coaster = calibrated_coaster("encoder");
     // The monitoring screens appear once something is placed
@@ -185,6 +190,7 @@ fn enc_turns_the_encoder_both_ways() {
 }
 
 #[test]
+#[req("SYS-09")]
 fn weight_commands_replace_the_readings() {
     let mut coaster = calibrated_coaster("weight");
     open_test_mode(&mut coaster);
@@ -237,6 +243,7 @@ fn weight_set_needs_a_calibration() {
 }
 
 #[test]
+#[req("SYS-09")]
 fn fault_commands_are_checked() {
     let mut coaster = new_coaster("fault");
     refused(&mut coaster, "fault display on", "bad-argument");
@@ -354,6 +361,7 @@ fn log_commands_read_fill_and_clear_the_history() {
 }
 
 #[test]
+#[req("SYS-10")]
 fn display_commands_give_the_screen() {
     let mut coaster = calibrated_coaster("display");
     let before = coaster.values("display info");

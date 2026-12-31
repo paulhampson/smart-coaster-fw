@@ -33,9 +33,11 @@ Newest last. IDs always increase and are never reused.
 | [DR-0022](DR-0022-retry-saving-the-monitoring-layout.md) | Keep the chosen monitoring layout and save it when there is room | Approved |
 | [DR-0023](DR-0023-exchange-real-versions.md) | Exchange the versions of the bootloader and the firmware image | Approved |
 | [DR-0024](DR-0024-require-a-firmware-file.md) | Require a firmware file in the command-line tool | Approved |
+| [DR-0025](DR-0025-usb-test-image.md) | Build a test image that takes the test commands over USB | Approved |
 | [DR-0026](DR-0026-show-information-in-web-log.md) | Show information messages in the web page log | Approved |
 | [DR-0027](DR-0027-display-timeout-value-and-default.md) | Use the display timeout that the menu shows | Approved |
 | [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) | Pass on drink updates in every application state | Approved |
+| [DR-0030](DR-0030-start-without-the-display.md) | Free the display's data line at start-up, and limit how long a display write can take | Approved |
 | [DR-0031](DR-0031-display-timeout-while-monitoring.md) | Let the display time out while monitoring | Approved |
 | [DR-0032](DR-0032-wrap-message-text-correctly.md) | Wrap message text without losing characters, and centre it exactly | Approved |
 | [DR-0033](DR-0033-number-layout-on-monitoring-and-target-screens.md) | Put the total's label on two lines on monitoring screen 1, and centre the target | Approved |
@@ -52,6 +54,9 @@ Newest last. IDs always increase and are never reused.
 | [DR-0044](DR-0044-one-log-message-per-failure.md) | Show one message per failure in the web page log | Approved |
 | [DR-0045](DR-0045-web-module-output-folder.md) | Build the web module into the folder that the web page loads it from | Approved |
 | [DR-0048](DR-0048-one-unit-label-for-rates.md) | Use ml/hour as the unit label on every monitoring screen | Approved |
+| [DR-0049](DR-0049-test-a-slow-answer-during-an-upload.md) | Test that a slow answer does not hang the web page upload | Approved |
+| [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |
+| [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) | Report a scale that stops answering, and ignore errors from before a request | Approved |
 
 ## Status
 

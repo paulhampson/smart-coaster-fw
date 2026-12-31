@@ -58,7 +58,8 @@ flowchart LR
     dev -- "debug probe (probe-rs)" --> coaster
 ```
 
-Only the bootloader uses USB data. The application does not start the USB peripheral.
+Only the bootloader uses USB data. The application does not start the USB peripheral, except in the test image, which
+takes test commands over it (section 9).
 
 ## 2. Hardware
 
@@ -74,7 +75,7 @@ flowchart LR
         pio["PIO0 + DMA_CH0"]
         gpio["GPIO"]
         qspi["QSPI flash interface"]
-        usbp["USB (bootloader only)"]
+        usbp["USB (bootloader and test image)"]
     end
     oled["SH1106 OLED<br/>128 x 64"]
     rtc["DS3231<br/>real-time clock"]
@@ -119,7 +120,7 @@ flowchart TD
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
         blcore["smartcoaster-bootloader-core<br/>button check, firmware download loop"]
         msgs["smartcoaster-messages<br/>update protocol"]
-        utils["smartcoaster-shared-utils<br/>message and bootloader screens"]
+        utils["smartcoaster-shared-utils<br/>message and bootloader screens,<br/>display bus protection"]
     end
     subgraph hostside["Runs on a computer"]
         core["smartcoaster-host-core<br/>update session logic"]
@@ -180,7 +181,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
 | `storage` | Flash access, settings and the consumption log. | The flash device `NV_STORAGE`, and where the log is in flash |
-| `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | Nothing yet |
+| `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | In the test image only: the USB serial port, the overrides of the input pins, and the heap and stack measurements. `hooks.rs` is where the test image joins in. In a release it does nothing |
 
 The arrows show which modules use code from which others.
 
@@ -223,6 +224,7 @@ classDiagram
         calibrate(mass)
         get_instantaneous_weight_grams()
         get_reading()
+        discard_old_readings()
     }
     class AsyncStrainGaugeInterface {
         <<trait>>
@@ -299,7 +301,8 @@ channels. Code that uses the scale does not need to know which it has.
 
 ## 4. Tasks and executors
 
-The application uses [Embassy](https://embassy.dev/) and runs eight tasks on core 0. Two executors give two
+The application uses [Embassy](https://embassy.dev/) and runs eight tasks on core 0. The test
+image has three more, all with high priority: `command_task`, `usb_task` and `observer_task`. Two executors give two
 priority levels.
 
 ```mermaid
@@ -336,6 +339,9 @@ Things to know:
 - **The display blocks its level.** The SH1106 driver uses blocking I2C and sends the whole 1024-byte frame each
   time. At the default 100 kHz that is at least 92 ms (*calculated*). The code limits drawing to 30 frames per
   second, but the bus allows only about 10. The other low-priority tasks wait during each frame.
+- **A display that does not answer cannot stop the coaster.** A reset can leave the display holding the I2C data line low.
+  Before the bootloader and the application set up I2C, they free the line with clock pulses. A write that has not finished
+  after 50 ms is given up and logged. The code is `display_bus` in `smartcoaster-shared-utils`.
 - **Flash work blocks both levels.** Flash is protected by a critical section, and erasing or programming turns
   interrupts off until it finishes.
 - **Core 1 is unused.** The code can be split across cores with the `multicore` feature, but a `compile_error!`
@@ -665,14 +671,12 @@ sequenceDiagram
 - The saved values are checked at start-up. If they cannot be used, the scale counts as not calibrated. Firmware before
   [DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md) could save numbers of bits such as 192. Only the
   lowest 5 bits of the number count, as they did in that firmware.
-- The HX711 driver waits for a conversion with no time limit, so if the scale stops answering, neither a reading nor an
-  error is sent ([#57](https://github.com/paulhampson/smart-coaster-fw/issues/57)).
-  The driver reports only pin errors, and the pins of the RP2040 cannot fail, so the coaster cannot report a scale error
-  today.
-- Replies wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first, and
-  takes an old error among them as the answer to a new request
-  ([#60](https://github.com/paulhampson/smart-coaster-fw/issues/60)).
-- Replies do not say which request they answer. This is safe only while one task at a time makes requests.
+- The HX711 driver waits up to 1 s for a conversion, then returns an error. This is the only scale error that a coaster can
+  report, because the pins of the RP2040 cannot fail. After an error, the next reading begins 250 ms later.
+- Messages wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first. So
+  `WeighingSystemOverChannel` discards what is waiting before it sends a request, and test mode does so when it opens.
+- A reply names the kind of request, and a request takes only a reply of its own kind. It ignores the failure of a regular
+  reading. Replies do not say which task asked, so only one task at a time may make requests.
 - `WEIGHT_CHANNEL` is a broadcast, so the drink monitor also sees a `RequestFailed` caused by calibration. It treats
   this as a scale error (section 7.5).
 
@@ -866,7 +870,7 @@ sequenceDiagram
 | Calibration | Solid red, pulsing purple, then rotating green |
 | About | Rainbow |
 | Test mode | Red, green and blue chase |
-| Error screen | Pulsing red |
+| Error screen, and monitoring while it shows a scale error | Pulsing red |
 
 Other states keep the last pattern. In the final hour before the daily target time, the amount left to drink is
 used instead of the difference in rates.
@@ -902,6 +906,9 @@ flowchart TD
 ```
 
 The new firmware is installed and started in the same boot, with no restart in between.
+
+Bootloaders up to release v2026.1.0 wait for ever if the display holds its data line low at a reset. Only turning the
+power off and on helps. Newer ones free the line first (section 4).
 
 ### 8.2 Bootloader state
 
@@ -1054,6 +1061,8 @@ A hard fault in the bootloader resets the device.
 
 `cargo xtask` wraps the build, flash, run and attach commands for each target, and creates the `.bin` files that the
 update tools send. `cargo xtask size` checks the built firmware against its flash limits and static RAM baseline.
+`cargo xtask build test-image` builds the application with the test command interface, in a folder of its own, and
+`cargo xtask test-code` checks that a release has none of it. The test image is never released.
 `cargo xtask update-golden` rewrites the reference images of the screens. `cargo xtask coverage` checks that every
 requirement that is built has a test.
 
@@ -1067,7 +1076,7 @@ flowchart TD
         st["static<br/>format, lint, dependencies"]
         ut["unit and component<br/>unit tests, screen images,<br/>firmware transfers"]
         sys["system<br/>command-line tool tests"]
-        fw["build<br/>bootloader, application, size check"]
+        fw["build<br/>bootloader, application, test image,<br/>size check, test code check"]
         cli["build-loader-cli-multi<br/>Linux, Windows, macOS"]
         wasm["build-wasm<br/>web page + latest released firmware"]
         web["web<br/>tests of the built web page"]
@@ -1097,6 +1106,9 @@ The application records its version, git commit and tag at build time with the `
   `publish`.
 - **Keep flash work in the storage task.** Other tasks use the accessors.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
+- **Finish the display transfer before a planned reset.** Reset from a task at the same priority as the display task,
+  because its writes block that level. A reset in the middle of a transfer can leave the display holding its data line
+  low, and older bootloaders then do not start the application.
 - **Errors:**
   - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
     and monitoring carries on once the scale works.

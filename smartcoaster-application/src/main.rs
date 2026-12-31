@@ -25,13 +25,19 @@ compile_error!("Check if https://github.com/embassy-rs/embassy/issues/1634 has b
 #[cfg(not(any(feature = "pcb_rev1")))]
 compile_error!("no board configured - use feature \"pcb_rev1\"");
 
+#[cfg(not(feature = "test-cli"))]
+mod hooks;
 pub mod storage;
+#[cfg(feature = "test-cli")]
+mod test_cli;
 mod ws2812_output;
+#[cfg(feature = "test-cli")]
+use test_cli::hooks;
 
 use core::cell::RefCell;
 use core::ops::Range;
 use embassy_executor::{Executor, InterruptExecutor, SendSpawner, Spawner};
-use embassy_time::{Duration, Timer};
+use embassy_time::{Delay, Duration, Timer};
 #[allow(unused_imports)]
 use {defmt_rtt as _, panic_probe as _};
 
@@ -52,7 +58,7 @@ use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::image_version;
 
 use embassy_rp::Peri;
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{self, Input, Level, Output, OutputOpenDrain, Pull};
 use embassy_rp::i2c::{self, Config};
 #[cfg(feature = "multicore")]
 use embassy_rp::multicore::{Stack, spawn_core1};
@@ -77,6 +83,7 @@ use smartcoaster_core::weight::messaging::{
     WeightRequestSubscriber,
 };
 use smartcoaster_core::weight::weight::WeightScale;
+use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
 use static_cell::StaticCell;
 
 use crate::storage::log_config::Logs;
@@ -101,7 +108,8 @@ use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
 
-#[global_allocator]
+// The test image puts its own allocator in front, to measure it
+#[cfg_attr(not(feature = "test-cli"), global_allocator)]
 static HEAP: Heap = Heap::empty();
 /// A copy of the screen. Tests find it by name in the ELF file, and read it with a debug probe.
 #[used]
@@ -275,6 +283,8 @@ fn main() -> ! {
     interrupt::SWI_IRQ_0.set_priority(Priority::P2);
     let core0_hp_spawner = CORE0_HIGH_PRIO_EXECUTOR.start(interrupt::SWI_IRQ_0);
     core0_high_prio_main(core0_hp_spawner, core0_high_prio_resources);
+    #[cfg(feature = "test-cli")]
+    test_cli::spawn(core0_hp_spawner, p.USB);
 
     let core0_lp_executor = CORE0_LOW_PRIO_EXECUTOR.init(Executor::new());
     core0_lp_executor.run(|spawner| {
@@ -317,6 +327,8 @@ fn core1_main(spawner: Spawner, resources: Core1Resources, heap: &'static Heap) 
         APP_CHANNEL.subscriber().unwrap(),
         UI_ACTION_CHANNEL.publisher().unwrap(),
     ));
+    #[cfg(feature = "test-cli")]
+    test_cli::spawn_reset(spawner);
 
     let ws = WeighingSystemOverChannel::new(
         WEIGHT_CHANNEL.subscriber().unwrap(),
@@ -355,8 +367,8 @@ async fn rtc_task(rtc_resources: RtcResources) {
     let mut rtc = Ds323x::new_ds3231(i2c);
     rtc.use_int_sqw_output_as_interrupt()
         .unwrap_or_else(|e| error!("unable to set RTC interrupt signal: {}", Debug2Format(&e)));
-    let mut rtc_control = RtcControl::new(rtc);
-    rtc_control.run().await;
+    let mut rtc_control = RtcControl::new(hooks::clock(rtc));
+    hooks::task::clock(rtc_control.run()).await;
 }
 
 static FLASH_MUTEX: StaticCell<Mutex<CriticalSectionRawMutex, RefCell<BlockingFlash>>> =
@@ -395,9 +407,9 @@ async fn storage_task(storage_resources: StorageResources) {
     initialise_settings(&NV_STORAGE).await;
 
     loop {
-        Timer::after(Duration::from_millis(200)).await;
-        process_save_queue(&NV_STORAGE).await;
-        process_log_queues(&NV_STORAGE).await;
+        hooks::task::storage(Timer::after(Duration::from_millis(200))).await;
+        hooks::task::storage(process_save_queue(&NV_STORAGE)).await;
+        hooks::task::storage(process_log_queues(&NV_STORAGE)).await;
     }
 }
 
@@ -419,15 +431,32 @@ async fn hmi_input_task(
         Duration::from_millis(4),
     );
 
-    hmi_input_handler(hmi_event_channel, debounced_btn, &mut rotary_encoder).await;
+    let input = hmi_input_handler(hmi_event_channel, debounced_btn, &mut rotary_encoder);
+    hooks::task::input(input).await;
+}
+
+/// An I2C line that is let go. The I2C driver sets the pin up again when it takes it.
+fn open_drain<'d>(pin: Peri<'d, impl gpio::Pin>) -> OutputOpenDrain<'d> {
+    let mut line = OutputOpenDrain::new(pin, Level::High);
+    line.set_pullup(true);
+    line
 }
 
 #[embassy_executor::task]
 async fn display_task(
-    display_i2c_pins: DisplayI2cPins,
+    mut display_i2c_pins: DisplayI2cPins,
     app_subscriber: ApplicationChannelSubscriber<'static>,
     ui_action_publisher: UiActionChannelPublisher<'static>,
 ) {
+    match free_data_line(
+        &mut open_drain(display_i2c_pins.sda_pin.reborrow()),
+        &mut open_drain(display_i2c_pins.scl_pin.reborrow()),
+        &mut Delay,
+    ) {
+        DataLine::Free => {}
+        DataLine::Freed => info!("The display held its data line, and has let go"),
+        DataLine::Held => error!("The display's I2C lines are held low"),
+    }
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
@@ -437,7 +466,7 @@ async fn display_task(
     );
 
     let settings = FlashSettingsAccessor::new(&NV_STORAGE);
-    let display_interface = I2cInterface::new(i2c, DISPLAY_I2C_ADDRESS);
+    let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
     let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
         display,
@@ -447,7 +476,7 @@ async fn display_task(
         &BUILD_INFO,
     )
     .await;
-    display_manager.run().await;
+    hooks::task::display(display_manager.run()).await;
 }
 
 #[embassy_executor::task]
@@ -470,14 +499,14 @@ async fn led_task(
         &program,
     );
     let settings = FlashSettingsAccessor::new(&NV_STORAGE);
-    let led_control = LedController::new(Ws2812Output(pio_ws2812), settings).await;
+    let led_control = LedController::new(hooks::leds(Ws2812Output(pio_ws2812)), settings).await;
 
     let mut led_manager = LedManager::new(
         led_control,
         application_subscriber,
         drink_monitor_subscriber,
     );
-    led_manager.run().await;
+    hooks::task::led(led_manager.run()).await;
 }
 
 #[embassy_executor::task]
@@ -490,11 +519,13 @@ async fn weighing_task(
     let data_pin = Input::new(strain_gauge_resources.data_pin, Pull::Up);
     let strain_gauge = Hx711Async::new(clk_pin_out, data_pin, Hx711Gain::Gain128);
     let settings = FlashSettingsAccessor::new(&NV_STORAGE);
-    let weight_scale = WeightScale::new(strain_gauge, settings).await.unwrap();
+    let weight_scale = WeightScale::new(hooks::gauge(strain_gauge), settings)
+        .await
+        .unwrap();
 
     let mut weighing_manager =
         WeighingManager::new(weight_request_subscriber, weight_event_sender, weight_scale);
-    weighing_manager.run().await;
+    hooks::task::weighing(weighing_manager.run()).await;
 }
 
 #[embassy_executor::task]
@@ -508,13 +539,12 @@ async fn application_task(
 ) {
     let mut application_manager =
         ApplicationManager::new(app_channel_sender, weight_interface, heap);
-    application_manager
-        .run(
-            ui_action_channel_receiver,
-            hmi_channel_receiver,
-            drink_monitor_receiver,
-        )
-        .await;
+    let run = application_manager.run(
+        ui_action_channel_receiver,
+        hmi_channel_receiver,
+        drink_monitor_receiver,
+    );
+    hooks::task::application(run).await;
 }
 
 #[embassy_executor::task]
@@ -527,7 +557,6 @@ async fn drink_monitor_task(
     let monitoring_log = HistoricalLogAccessor::new(Logs::ConsumptionLog.get_config());
     let mut drink_monitor =
         DrinkMonitoring::new(drink_monitor_publisher, weight_interface, monitoring_log);
-    drink_monitor
-        .run(application_channel_subscriber, settings)
-        .await;
+    let run = drink_monitor.run(application_channel_subscriber, settings);
+    hooks::task::drink_monitor(run).await;
 }

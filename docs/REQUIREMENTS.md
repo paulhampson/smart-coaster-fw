@@ -23,7 +23,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | WGH-02 | The user shall be able to calibrate the scale through on-screen steps: empty the coaster, then place a 500 g mass. | Implemented | `CORE/application/application_manager.rs` |
 | WGH-03 | Calibration shall measure the sensor noise and discard that many low-order bits from later readings. | Implemented | `CORE/weight/weight.rs` |
 | WGH-04 | Calibration values shall survive a power cycle. | Implemented | `CORE/weight/weight.rs` |
-| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Partial | A scale that stops answering is not reported. See [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). An error from before calibration can make it fail. See [#60](https://github.com/paulhampson/smart-coaster-fw/issues/60). |
+| WGH-05 | The device shall show an error message if a scale reading or calibration fails. | Implemented | `CORE/weight/interface/hx711async.rs`, `CORE/weight/messaging.rs`, `drink_monitoring.rs`, `application_manager.rs` |
 | WGH-06 | The device shall recover from a scale error without a restart. | Planned | While monitoring, drinks are counted again once the scale works, but the message still asks for a restart and stays until a vessel is moved. After an error in calibration or test mode, the user must restart the device. |
 | WGH-07 | Calibration shall not change the consumption total. | Planned | Review. Today, swapping a heavier vessel for the 500 g mass can be counted as a drink. |
 | WGH-08 | The user shall be able to cancel calibration. | Planned | Review. Once started, it can only be completed or powered off. |
@@ -108,7 +108,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `CORE/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. |
+| LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `CORE/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. While a scale error is shown, the error pattern of LED-02 is used. |
 | LED-02 | The LEDs shall have distinct patterns for settings, calibration steps, test mode, About and errors. | Implemented | `led_manager.rs` |
 | LED-03 | LED animations shall update 30 times per second. | Implemented | `led_manager.rs` |
 | LED-04 | The LEDs shall flash as a reminder when a set time has passed since the last drink. | Planned | TN: Feature list |
@@ -163,6 +163,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu. | Proposed | TN: Feature list |
 | BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 do not. |
+| BOOT-11 | After any reset, the device shall start the application or update mode, and the application shall keep working, even if the display does not answer or holds its data line low. | Implemented | `display_bus.rs` in `smartcoaster-shared-utils`. Bootloaders up to release v2026.1.0 can still stop until the power is turned off. |
 | BOOT-12 | In update mode, the bootloader shall start a new transfer whenever a host tool starts a session, even if an earlier transfer was interrupted. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 must be turned off and on first. |
 
 ## 10. Host update tools (HOST)
@@ -189,9 +190,9 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-06 | A `v*` tag shall create a draft release, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
 | SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. The library handles such menus, but has no builder. |
 | SYS-08 | Consumption calculations shall have automated tests, run in CI. | Implemented | `CORE/drink_monitor/calculations.rs`, tested in `smartcoaster-core/tests/drink_calculations.rs` |
-| SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
-| SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 5 |
-| SYS-11 | Release builds shall not include the test command interface. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 4 |
+| SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Implemented | `CORE/test_cli`, `APP/test_cli`. [Verification plan](VERIFICATION_PLAN.md), section 4 |
+| SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Implemented | `CORE/hmi/display_recorder.rs`. [Verification plan](VERIFICATION_PLAN.md), section 5 |
+| SYS-11 | Release builds shall not include the test command interface. | Implemented | Checked in CI by `cargo xtask test-code`. [Verification plan](VERIFICATION_PLAN.md), ST-4 |
 | SYS-12 | A firmware release shall be published only if CI accepts a report showing that the on-target tests passed on the files being released. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 8 |
 
 ## 12. Hardware and enclosure (HW)

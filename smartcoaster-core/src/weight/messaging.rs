@@ -96,14 +96,22 @@ impl WeighingSystemOverChannel {
         }
     }
 
-    async fn get_result(&mut self) -> Result<(), WeighingError> {
+    /// Sends a request and waits for its reply. Other messages are not the answer, such as an error from before the
+    /// request, or one from a regular reading.
+    async fn request(
+        &mut self,
+        request: WeightRequest,
+        failure: WeighingError,
+    ) -> Result<(), WeighingError> {
+        self.discard_old_readings();
+        self.weight_request_tx.publish_immediate(request);
         loop {
             match self.weight_event_rx.next_message_pure().await {
-                WeightEvents::RequestCompleted(_) => {
+                WeightEvents::RequestCompleted(completed) if completed == request => {
                     return Ok(());
                 }
-                WeightEvents::RequestFailed(e) => {
-                    return Err(e);
+                WeightEvents::RequestFailed(error) if error == failure => {
+                    return Err(error);
                 }
                 _ => {}
             }
@@ -129,24 +137,28 @@ impl WeighingSystem for WeighingSystemOverChannel {
     type Error = WeighingError;
 
     async fn stabilize_measurements(&mut self) -> Result<(), Self::Error> {
-        self.weight_request_tx
-            .publish_immediate(WeightRequest::Stabilisation);
-        self.get_result().await
+        self.request(
+            WeightRequest::Stabilisation,
+            WeighingError::StabilisationFailed,
+        )
+        .await
     }
 
     async fn tare(&mut self) -> Result<(), Self::Error> {
-        self.weight_request_tx
-            .publish_immediate(WeightRequest::Tare);
-        self.get_result().await
+        self.request(WeightRequest::Tare, WeighingError::TareFailed)
+            .await
     }
 
     async fn calibrate(&mut self, calibration_mass: f32) -> Result<(), Self::Error> {
-        self.weight_request_tx
-            .publish_immediate(WeightRequest::CalibrationAtMass(calibration_mass));
-        self.get_result().await
+        self.request(
+            WeightRequest::CalibrationAtMass(calibration_mass),
+            WeighingError::CalibrationFailed,
+        )
+        .await
     }
 
     async fn get_instantaneous_weight_grams(&mut self) -> Result<f32, Self::Error> {
+        self.discard_old_readings();
         self.weight_request_tx
             .publish_immediate(WeightRequest::Weight);
         self.get_weight().await
@@ -154,5 +166,9 @@ impl WeighingSystem for WeighingSystemOverChannel {
 
     async fn get_reading(&mut self) -> Result<f32, Self::Error> {
         self.get_weight().await
+    }
+
+    fn discard_old_readings(&mut self) {
+        while self.weight_event_rx.try_next_message().is_some() {}
     }
 }

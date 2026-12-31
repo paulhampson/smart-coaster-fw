@@ -54,6 +54,8 @@ const MAX_ENCODER_SPEED: u64 = 50;
 const POLL: Duration = Duration::from_millis(5);
 /// How long the coaster may take to do what a command asks
 const TIME_LIMIT: Duration = Duration::from_secs(3);
+/// How long `status` waits for the storage. It must answer within a second.
+const STORAGE_LIMIT: Duration = Duration::from_millis(500);
 
 /// Largest reading of the 24-bit converter
 const MAX_COUNTS: f32 = 8_388_607.0;
@@ -92,7 +94,7 @@ const SETTINGS: [(&str, SettingsAccessorId); 12] = [
     ),
 ];
 
-/// The three lines of the encoder. They are high unless something connects them to ground.
+/// The three lines of the encoder and its button. They are high unless something connects them to ground.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Line {
     EncoderClk,
@@ -105,7 +107,21 @@ pub struct Memory {
     pub heap_peak: usize,
     pub heap_size: usize,
     /// `None` if it cannot be measured
-    pub stack_peak: Option<usize>,
+    pub stack: Option<StackUse>,
+}
+
+pub struct StackUse {
+    pub peak: usize,
+    pub size: usize,
+}
+
+/// What a command does to an input line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drive {
+    Low,
+    High,
+    /// The button or encoder has the line again
+    LetGo,
 }
 
 /// What differs between the simulated coaster and a real one.
@@ -114,8 +130,9 @@ pub trait Hardware {
     const BUILD: &str;
     const PCB: &str;
 
-    /// Pulls a line low, or lets it go.
-    fn pull_low(&mut self, line: Line, low: bool);
+    fn drive(&mut self, line: Line, to: Drive);
+    /// Whether the button or encoder itself holds the line low, whatever a command does to it.
+    fn is_low(&self, line: Line) -> bool;
     fn leds(&self) -> [RGB8; 12];
     fn memory(&self) -> Memory;
     /// Calls `each` with the name of each task and when it last ran.
@@ -152,8 +169,8 @@ pub struct CommandInterface<H, S: 'static> {
     pub build_info: &'static BuildInfo,
     pub clock: RtcAccessor,
     pub last: LastRequest,
-    /// Whether the encoder lines rest low
-    pub encoder_low: bool,
+    /// Whether the encoder's lines are low, in the order clock and data, while a command has them
+    pub encoder: Option<[bool; 2]>,
 }
 
 /// The last request that changed something, and the final line of its reply.
@@ -291,8 +308,9 @@ where
                 let (used, peak, size) = (memory.heap_used, memory.heap_peak, memory.heap_size);
                 let line = format_args!("heap-used={used} heap-peak={peak} heap-size={size}");
                 replies.data(line).await;
-                if let Some(stack) = memory.stack_peak {
-                    replies.data(format_args!("stack-peak={stack}")).await;
+                if let Some(StackUse { peak, size }) = memory.stack {
+                    let line = format_args!("stack-peak={peak} stack-size={size}");
+                    replies.data(line).await;
                 }
                 Ok(())
             }
@@ -305,11 +323,11 @@ where
     async fn act(&mut self, command: &str, words: &[&str]) -> Outcome {
         match *words {
             ["btn", "press"] => {
-                self.hardware.pull_low(Line::Button, true);
+                self.hardware.drive(Line::Button, Drive::Low);
                 Ok(())
             }
             ["btn", "release"] => {
-                self.hardware.pull_low(Line::Button, false);
+                self.hardware.drive(Line::Button, Drive::LetGo);
                 Ok(())
             }
             ["btn", "click"] => self.hold_button(CLICK).await,
@@ -382,10 +400,12 @@ where
             MonitoringStateSubstates::VesselRemoved => ("VesselRemoved", None),
             MonitoringStateSubstates::VesselPlaced => ("VesselPlaced", None),
         };
-        let layout = layout_number(
-            self.setting(SettingsAccessorId::MonitoringDisplayIndex)
-                .await,
-        );
+        let stored = self.setting(SettingsAccessorId::MonitoringDisplayIndex);
+        let mut layout = String::<5>::new();
+        let _ = match with_timeout(STORAGE_LIMIT, stored).await {
+            Ok(stored) => write!(layout, "{}", layout_number(stored)),
+            Err(_) => layout.write_str("-"),
+        };
         let line = format_args!("state={state} substate={substate} layout={layout}");
         replies.data(line).await;
         let (total, last_hour, day) = (status.total, status.last_hour, status.day_rate);
@@ -431,9 +451,9 @@ where
     }
 
     async fn hold_button(&mut self, time: Duration) -> Outcome {
-        self.hardware.pull_low(Line::Button, true);
+        self.hardware.drive(Line::Button, Drive::Low);
         Timer::after(time).await;
-        self.hardware.pull_low(Line::Button, false);
+        self.hardware.drive(Line::Button, Drive::LetGo);
         Timer::after(CLICK).await;
         Ok(())
     }
@@ -446,16 +466,27 @@ where
             .ok()
             .filter(|speed| (1..=MAX_ENCODER_SPEED).contains(speed));
         let step = Duration::from_millis(1000 / speed.ok_or(BAD_ARGUMENT)?);
-        let (first, second) = match steps > 0 {
-            true => (Line::EncoderClk, Line::EncoderDt),
-            false => (Line::EncoderDt, Line::EncoderClk),
-        };
+        const LINES: [Line; 2] = [Line::EncoderClk, Line::EncoderDt];
+        let resting = LINES.map(|line| self.hardware.is_low(line));
+        let mut low = self.encoder.unwrap_or(resting);
+        for (line, low) in LINES.into_iter().zip(low) {
+            self.hardware.drive(line, level(low));
+        }
+        let (first, second) = if steps > 0 { (0, 1) } else { (1, 0) };
         for _ in 0..steps.unsigned_abs() {
-            self.encoder_low = !self.encoder_low;
-            self.hardware.pull_low(first, self.encoder_low);
-            Timer::after(ENCODER_LEAD).await;
-            self.hardware.pull_low(second, self.encoder_low);
-            Timer::after(step - ENCODER_LEAD).await;
+            for (index, wait) in [(first, ENCODER_LEAD), (second, step - ENCODER_LEAD)] {
+                low[index] = !low[index];
+                self.hardware.drive(LINES[index], level(low[index]));
+                Timer::after(wait).await;
+            }
+        }
+        // Letting go while the levels differ would be one more step
+        let resting = LINES.map(|line| self.hardware.is_low(line));
+        self.encoder = (low != resting).then_some(low);
+        if self.encoder.is_none() {
+            for line in LINES {
+                self.hardware.drive(line, Drive::LetGo);
+            }
         }
         Ok(())
     }
@@ -624,6 +655,10 @@ where
 }
 
 /// The number of a monitoring screen, from 1, as `status` gives it.
+fn level(low: bool) -> Drive {
+    if low { Drive::Low } else { Drive::High }
+}
+
 pub fn layout_number(stored: Option<SettingValue>) -> u16 {
     match stored {
         Some(SettingValue::SmallUInt(layout)) => u16::from(layout) + 1,

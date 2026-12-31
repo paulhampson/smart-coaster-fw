@@ -50,7 +50,7 @@ fn check_drink(coaster: &mut Coaster, amount: f64) {
 }
 
 #[test]
-#[req("WGH-05")]
+#[req("WGH-05", "LED-02")]
 fn scale_fault_while_monitoring() {
     let mut coaster = calibrated_coaster("scale-monitoring");
     check_drink(&mut coaster, 150.0);
@@ -65,7 +65,10 @@ fn scale_fault_while_monitoring() {
             .contains(&format!("message={SCALE_MESSAGE}"))
     );
     assert_ne!(coaster.screen(), working, "the message is not shown");
+    check_leds_are_red(&mut coaster);
     check_input(&mut coaster, &mut Menu::new());
+    coaster.advance(1.0);
+    check_leds_are_red(&mut coaster);
 
     // Restarting is how the message says to recover
     coaster.send("fault scale off");
@@ -186,14 +189,26 @@ fn check_error_screen(coaster: &mut Coaster, message: &str) {
         "status is {status:?}"
     );
     assert!(coaster.screen().contains(&1), "the screen is empty");
-    let colours = coaster.get("led get");
-    assert!(
-        colours.split(' ').all(|colour| colour.ends_with("0000")),
-        "the LEDs are not red: {colours}"
-    );
+    check_leds_are_red(coaster);
     coaster.send("fault scale off");
     restart(coaster);
     check_drink(coaster, 100.0);
+}
+
+/// Every LED shows the same pure red. A progress pattern has other colours in it, and differs round the ring.
+#[track_caller]
+fn check_leds_are_red(coaster: &mut Coaster) {
+    // A pulse is dark for a moment, so look at the brightest of a few frames
+    let frames = (0..6).map(|_| {
+        coaster.advance(0.05);
+        coaster.get("led get")
+    });
+    let colours = frames.max().unwrap();
+    let first = colours.split(' ').next().unwrap();
+    assert!(
+        first.ends_with("0000") && first != "000000" && colours.split(' ').all(|c| c == first),
+        "the LEDs are not red: {colours}"
+    );
 }
 
 #[test]
