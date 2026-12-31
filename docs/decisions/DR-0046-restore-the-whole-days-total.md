@@ -4,7 +4,7 @@
 |---|---|
 | **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 was rejected. Amendments 2, 3 and 4 are approved. Amendment 5 is proposed |
 | **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
 
@@ -667,6 +667,145 @@ such an update, the day's total is shown about 15 seconds after the start, once.
 
 ```diff
 -    FlashSettingsAccessor --> StorageManager
+```
+
+**Open items:** none.
+
+## Amendment 5: keep settings and input working while the storage is busy
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | - |
+| **Requirements** | NVM-01, NVM-05, DSP-02 and SET-10, whose statuses do not change |
+
+### The problem
+
+This record says that a setting changed during a clear "is used at once", and that input carries on while old records are
+moved. A review of the code found three cases in which that is not true. They were found by reading the code. The tests
+below are to reproduce them.
+
+| While | What the user does | What happens |
+|---|---|---|
+| A full log is cleared, about 25 s, or old records are moved, about 14 s | Changes settings more than 4 times. Each step to another monitoring layout counts as one | The queue for settings has 4 places. Later changes are neither used nor saved, and the user is not told. A new calibration can be lost in the same way |
+| The same | Changes the daily target, then switches the target type to Hourly and back to Daily | The old target is used again, until the next change or a restart. The menu shows old values too |
+| Old records are moved | Turns the encoder or presses the button, about 20 times in all | The drink monitor waits for the log and does not read its messages. The channel fills up, and the screen ignores all input until the move ends |
+
+The queue and the old values are not new, but with a 32 KB log the storage was busy for a much shorter time.
+
+### Decision
+
+1. **Keep one waiting value for each setting, in place of the queue of 4.** A new value for a setting replaces the one that
+   is waiting. There is room for every setting, so a change is never refused. Values are saved in the order in which they
+   were last changed.
+2. **Reading a setting gives the waiting value, if there is one.** If it then cannot be written to flash, it is dropped and
+   the saved value counts again, as now.
+3. **The drink monitor reads its messages while it waits for the log at the start.** If the user clears the log in that
+   time, it does so as soon as the wait is over, before it shows a total. If a setting changes in that time, it reads its
+   settings again then.
+
+```mermaid
+flowchart LR
+    u["Setting is changed"] --> w["Waiting value,<br/>one for each setting"]
+    w -- "storage is free" --> f[("Flash")]
+    f --> c["Saved value in RAM"]
+    r["Setting is read"] -- "first" --> w
+    r -- "if none is waiting" --> c
+```
+
+A setting is still saved only after the clear or the move, as this record says. If the power fails before that, the change
+is lost.
+
+**Order of the move:** it stays as approved. Old records are moved before any request for the log.
+
+**Stored data:** no format changes.
+
+### User interface
+
+No screen has a new design, and no wording changes. Input and new settings work in the cases above, as they do at any
+other time. After an update, the day's total is still shown about 15 seconds after the start.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Save waiting settings after each sector that is cleared, and after each few records that are moved | A change is in flash sooner | The queue can still fill up while the whole new log is read before a move, which can take 6 seconds. The code for the log would also have to know about settings |
+| A longer queue | Smallest change | Turning the encoder fills a queue of any length |
+| Make the channel to the drink monitor longer | Smallest change | It fills up too, only later |
+| Restore the total before old records are moved | The drink monitor hardly waits | The total would be wrong on the day of the update, because its records are still in the former log |
+
+**Drawbacks:**
+
+- 12 waiting values need more static RAM than the queue, estimated at 100 to 200 bytes. This is to be measured.
+- The monitoring screen tries again if its layout cannot be saved ([DR-0022](DR-0022-retry-saving-the-monitoring-layout.md)).
+  It no longer needs to, because no change is refused. That code stays, because the interface for settings can still give
+  an error.
+
+### Verification
+
+These are to be written first, and seen to fail:
+
+- **CT-STO** (NVM-01, NVM-05, SET-10): more than 4 changes while a full log is cleared, with all three calibration values
+  among them. Each is read back at once, and all are there after a restart.
+- **CT-STO** (NVM-01, NVM-05): the same while old records are moved.
+- **CT-MON** (SET-10): a daily target that is changed during a clear still counts after a switch to Hourly and back.
+- **CT-APP** (DSP-02, NVM-05): many turns and presses while old records are moved. Each reaches the screen, and the settings
+  open. A clear and a new target in that time also count once the move is done.
+
+**One existing test has to change.** `settings_survive_a_restart` in `settings_storage.rs` expects that a fifth change is
+refused with `SaveQueueFull`. It is to expect that the change is accepted, and that the last value is saved. The rest of
+the test stays, also the part in which the flash cannot be written. Approving this amendment also approves this change.
+
+**On a coaster:** nothing new is planned. A bench job cannot turn the encoder or press the button.
+
+### Changes to grounding documents
+
+**Architecture**, the picture in section 5.3:
+
+```diff
+-        ss["SETTINGS_STORE<br/>cache + save queue (4)"]
++        ss["SETTINGS_STORE<br/>cache + one waiting value for each setting"]
+```
+
+**Architecture**, section 7.5, after the text on the read each minute:
+
+```diff
+ The storage task cannot save settings or write to the log while it is sending entries.
++
++At the start, the drink monitor waits for the log until the entries of older firmware have been moved, which can take 15
++seconds. It keeps reading its messages in that time, because a full `APP_CHANNEL` stops the button and encoder. A request
++to clear the log, and changed settings, are dealt with when the wait is over.
+```
+
+**Architecture**, section 7.6. In the picture, "Add to save queue" becomes "Keep as the waiting value", and "Process save
+queue" becomes "Save waiting values":
+
+```diff
+-- `save_setting` returns before the value is in flash or in the cache. Use the value in the message; reading it
+-  back straight away can return the old one.
+-- The queue has four free slots. When it is full, `save_setting` returns `SaveQueueFull` and sends no message.
+-  Callers must not panic. Most log it and drop the change. The monitoring screen tries again until its layout is saved.
++- `save_setting` returns before the value is in flash. Reading it back gives the new value straight away.
++- There is one waiting value for each setting, and a newer one replaces it. A change is therefore never refused, however
++  long the storage is busy. If a value cannot be written to flash, it is dropped and the saved one counts again.
+```
+
+**Verification plan**, section 3.3, in the rows for CT-MON, CT-APP and CT-STO:
+
+```diff
+-target changes while running;
++target changes while running, also while the log is cleared;
+```
+
+```diff
+-quick layout changes while the storage task is busy |
++quick layout changes while the storage task is busy; input while old log entries are moved |
+```
+
+```diff
+-entries moved from the former log;
++entries moved from the former log; many settings changed while the log is cleared or entries are moved;
 ```
 
 **Open items:** none.
