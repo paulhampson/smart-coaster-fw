@@ -866,7 +866,7 @@ sequenceDiagram
 | Calibration | Solid red, pulsing purple, then rotating green |
 | About | Rainbow |
 | Test mode | Red, green and blue chase |
-| Error screen | Pulsing red |
+| Error screen, and monitoring while it shows a scale error | Pulsing red |
 
 Other states keep the last pattern. In the final hour before the daily target time, the amount left to drink is
 used instead of the difference in rates.
