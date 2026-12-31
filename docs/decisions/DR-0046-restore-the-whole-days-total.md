@@ -348,100 +348,135 @@ come.
 for are read. CT-MON checks that drinks logged while the clock was ahead do not count after a restart. All three were
 seen to fail first.
 
-## Amendment 2: daylight saving time, and a wrong date
+## Amendment 2: find the last hour quickly, and use the log while it is cleared
 
 | | |
 |---|---|
 | **Status** | Proposed |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | |
-| **Requirements** | MON-07 and MON-08. TIM-03 and TIM-04 stay Planned |
+| **Requirements** | MON-07, MON-08 and NVM-05. TIM-03 and TIM-04 stay Planned |
 
-### What a clock change does
+An earlier version of this amendment, from the same day, had a rule that left out records more than a day ahead of the
+clock. It was never approved. This version does not need it.
 
-The coaster has no time zone. The clock and the log hold local time, and the user changes the clock by hand for daylight
-saving time. These cases were tried on a computer, with a drink of 150 ml, a change of an hour, then a restart:
+### Measured on a coaster
 
-| Change | Approved record | Amendment 1, rejected |
+The approved version was run on the test coaster with a full 2 MB log, and with a full 32 KB log to move. The build also
+had the additions of Amendment 1, which do not change how much is read.
+
+| What | Time |
+|---|---|
+| Finding the last hour in a full log | **6.0 s**, each of 4 times |
+| Restoring the day's total after a start, full log | 6.2 s, and then 6.0 s for the last hour |
+| Moving 660 old records, once after the update | 9.1 s |
+| Settings and calibration | Unchanged, byte for byte |
+
+The drink monitor waits for the last hour every minute and after every drink. So it would not watch the scale for a tenth
+of the time, and the new figures would show 6 seconds late. That is too slow to release. The assessment above compared the
+number of reads with that of today, but a read takes about 70 µs, which was not known.
+
+By the same rate, the released firmware needs about 5 seconds when its 32 KB log is full. That has not been measured.
+
+### Decision
+
+1. **Start reading near the end of the log.** Look at the first record of each 4 KB sector, from the newest sector back.
+   Stop at the first one that is from before the time asked for, and read from there to the end.
+2. **Do not let the drink monitor wait while the log is cleared,** as in Amendment 1. The reason for that rejection does
+   not concern this part.
+
+```mermaid
+flowchart LR
+    subgraph log["At 14:10, the last hour is wanted: from 13:10"]
+        d["Newest sector<br/>starts 14:02"] -- "too late, look back" --> c["Sector before it<br/>starts 12:40"]
+        c -- "early enough" --> r["Read from 12:40 to the end,<br/>and use the records from 13:10 on"]
+    end
+```
+
+| Reads in a full log | Approved | With this amendment |
+|---|---|---|
+| Last hour | 88,466, measured as 6.0 s | 253 to 2,225, about 0.02 to 0.15 s |
+| Whole day | The same, measured as 6.2 s | 3,133 to 5,105, about 0.2 to 0.35 s |
+
+The times with this amendment are calculated from the number of reads. They are to be measured on the coaster before
+release.
+
+### Daylight saving time
+
+The coaster has no time zone. The clock and the log hold local time, and the user changes the clock by hand. These were
+tried on a computer, with a drink of 150 ml, a change of an hour, then a restart:
+
+| Change | Approved, and with this amendment | Amendment 1, rejected |
 |---|---|---|
 | Back an hour, as in autumn | Total 150 ml, last hour 150 ml. Right | **Total 0 ml, last hour 0 ml. Wrong** |
 | Forward an hour, as in spring | Total 150 ml, right. Last hour 0 ml | The same |
 
-After a change back, the drinks of the last hour have a time that is still to come. Amendment 1 took them for mistakes and
-left them out.
-
-What stays wrong is the same as in the released firmware, and lasts for up to an hour:
+What stays wrong is the same as in the released firmware, for up to an hour:
 
 - After a change back, the last hour can include the drinks of two hours.
 - After a change forward, the last hour leaves out drinks from before the change.
 - If a change moves the clock across midnight, the total starts again.
 
-These need a log in UTC, see below.
+**Later: the log in UTC.** Then a change of an hour does not move any record, and all three points are solved. It is not
+part of this change. It needs a time zone or an offset (TIM-03, TIM-04), new screens, a clock chip that runs in UTC, and a
+plan for the records from before, which hold local time without saying so. An open item records this.
 
-### Decision
+### A wrong date
 
-1. **Leave out only records that are more than a day ahead of the clock.** A change for daylight saving time, or for any
-   other time zone, is never more than a day. A wrong date, month or year is, and its records would otherwise count for up
-   to a month.
-2. **Check the time of each record,** and not only that of the first one that is found.
-3. **Do not let the drink monitor wait while the log is cleared,** as in Amendment 1. The reason for the rejection does
-   not concern this part.
+If the date is set months ahead by mistake, the approved version counts the records from then for as long as they are in
+the log, which is a month. With this amendment they are not reached any more once the log has moved on by a sector or two,
+which takes a few hours at most. Until then, a restart still counts them: 150 ml with the wrong date and 30 ml after it was
+corrected give 180 ml, and not 30 ml. This is as in the released firmware.
 
-| Case | Without this amendment | With it |
+If the date is set back by mistake, for example to last year, and then corrected, a restart on that day leaves out most
+drinks from before the mistake. The total on the screen has started again by then too.
+
+### Other effects
+
+| Case | Approved | With this amendment |
 |---|---|---|
-| Clock an hour back or forward | As in the table above | The same |
-| Date set months ahead by mistake, 150 ml drunk, date corrected, 30 ml drunk, restart | Total 180 ml, for up to a month | Total 30 ml |
 | "Clear logged data" with a full log | No drinks are noticed for an estimated 25 seconds | Drinks are noticed |
 
 No screen has a new design.
-
-### Later: time zones, and the log in UTC
-
-With the log in UTC, a change of an hour does not move any record, and all three points above are solved. It is not part of
-this change, because it needs more than the log:
-
-- The coaster has to know its time zone, or at least its offset from UTC. That is TIM-03 and TIM-04, which are planned.
-- The day still begins at local midnight, so the offset is needed for every total.
-- The clock chip would run in UTC, and the date and time screen would convert.
-- Records from before hold local time, and nothing in them says so. They need a mark or a conversion.
-
-An open item records this. The larger log makes it more useful to settle this before history is shown or transferred
-(NVM-10), because a month of records can include a change.
 
 ### Alternatives considered
 
 | Alternative | Benefits | Why it was not adopted |
 |---|---|---|
-| Leave the approved record as it is | No more change | A wrong date can make the total wrong for up to a month, and drinks are missed during a clear |
-| Leave out records more than an hour ahead | Catches smaller mistakes | Wrong after a journey to another time zone |
-| Log in UTC now | Solves the last hour too | A larger change with new screens and a new format, see above |
+| Leave the approved version as it is | No more change | 6 seconds without the scale each minute |
+| A smaller log, such as 512 KB | No new code | Still about 1.5 seconds each minute, and only 7 days |
+| Keep the last hour in RAM | No reading each minute | A larger change to MON-07, and the start-up would still take 6 seconds |
+| Leave out records more than a day ahead, as well | A wrong date never counts | One more rule, for a rare mistake that now corrects itself within hours |
 
-**Drawback:** a clock that was less than a day ahead by mistake is not noticed. Its records count until their day has
-passed, which is at most two days.
+**Drawbacks:** the storage library cannot start in the middle. The new code gives it a view of the last sectors only, and
+finds the newest sector from the two marks that the library writes in each one. An update of the library has to keep them.
+A test compares this reader with the library's own.
 
 ### Verification
 
-- **CT-MON** (MON-07, MON-08): `drinks_count_after_a_change_for_daylight_saving_time_and_a_restart` tries both changes. It
-  passes with the approved code, and fails with the rule of Amendment 1. It is already included.
-- **CT-MON** (MON-07, MON-08): drinks logged with a date months ahead do not count after a restart.
-- **UT-CALC** (MON-07, MON-08): the limit of a day, also at the end of a month, of a year and in a leap year.
+- **CT-STO** (MON-07, NVM-05): the last hour, and a whole day, are found in a full log within a set number of reads.
+- **CT-STO** (NVM-02, NVM-04): the new reader and the library's own give the same records, also after the power was lost at
+  every step of a write or a clear. Reading from each entry of a log that has wrapped gives the right ones.
+- **CT-STO** (MON-07, MON-08): records from a wrong date are not found later.
 - **CT-STO** (NVM-05, SET-10): the log can be used while it is being cleared.
+- **CT-MON** (MON-07, MON-08): `drinks_count_after_a_change_for_daylight_saving_time_and_a_restart`. It is already included.
+- **On a coaster:** the time to find the last hour in a full log, and to restore the total.
 
-A trial version passes these and all other `smartcoaster-core` tests. It is not part of the change until this is approved.
+A trial version passes these, all other `smartcoaster-core` tests and the simulated coaster, except the soak test, which has
+not been run with it. It is not part of the change until this is approved.
 
 ### Changes to grounding documents
 
 **Architecture**, section 6.3. In the picture in section 7.5, "Take the request and keep the lock" becomes "Take the
-request":
+request", and "Skip the entries before the start time" becomes "Find the sector with the start time, from the newest back":
 
 ```diff
 -Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. Clearing erases one
 -sector at a time and leaves out empty ones, because interrupts are off during an erase.
-+Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. The time of every
-+entry is checked, because the clock can have been changed. The drink monitor leaves out entries that are more than a day
-+ahead of the clock, which come from a wrong date. Smaller differences come from daylight saving time or another time
-+zone. Clearing erases one sector at a time and leaves out empty ones, because interrupts are off during an erase. A
-+request to read the log during clearing is answered as if it were empty.
++Reading a full log takes about 6 seconds. To read from a start time, the storage task looks at the first entry of each
++4 KB sector, from the newest sector back, until one is before that time. It reads from there to the end, and lets other
++tasks run after each 4 KB. Clearing erases one sector at a time and leaves out empty ones, because interrupts are off
++during an erase. A request to read the log during clearing is answered as if it were empty.
 ```
 
 **Open items:** OI-0021, the log in UTC. It is already included.
