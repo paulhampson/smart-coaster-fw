@@ -100,7 +100,7 @@ static BUILD_INFO: BuildInfo = BuildInfo {
     version: "1.2.3",
     repository: "",
     license: "",
-    git_version: None,
+    git_tags: None,
     git_commit_hash_short: None,
     git_dirty: None,
 };

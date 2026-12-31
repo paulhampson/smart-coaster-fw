@@ -196,7 +196,7 @@ const BUILD_INFO: BuildInfo = BuildInfo {
     version: built_info::PKG_VERSION,
     repository: built_info::PKG_REPOSITORY,
     license: built_info::PKG_LICENSE,
-    git_version: built_info::GIT_VERSION,
+    git_tags: option_env!("BUILD_GIT_TAGS"),
     git_commit_hash_short: built_info::GIT_COMMIT_HASH_SHORT,
     git_dirty: built_info::GIT_DIRTY,
 };
