@@ -541,8 +541,7 @@ A test compares this reader with the library's own.
   every step of a write or a clear. Reading from each entry of a log that has wrapped gives the right ones.
 - **On a coaster:** the time to find the last hour in a full log, and to restore the total.
 
-A trial version passes these, all other `smartcoaster-core` tests and the simulated coaster, except the soak test, which has
-not been run with it. It is not part of the change until this is approved.
+A trial version passes these, all other `smartcoaster-core` tests and the simulated coaster with its soak test. It is not part of the change until this is approved.
 
 ### Changes to grounding documents
 
