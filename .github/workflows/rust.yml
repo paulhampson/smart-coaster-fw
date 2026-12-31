@@ -39,6 +39,16 @@ jobs:
           key: ${{ runner.os }}-cargo-static-${{ hashFiles('**/Cargo.lock') }}
       - name: Install the toolchain in rust-toolchain.toml
         run: rustup toolchain install
+      # The check compares the versions with those of the last release, so it needs the tags
+      - name: Fetch the release tags
+        run: git fetch --force --depth=1 origin 'refs/tags/v*:refs/tags/v*'
+      - name: Check the versions
+        run: |
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then
+            cargo xtask check-version "$GITHUB_REF_NAME"
+          else
+            cargo xtask check-version
+          fi
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Install cargo-deny
@@ -68,7 +78,7 @@ jobs:
           cargo clippy --package smartcoaster-application --features test-cli --target thumbv6m-none-eabi -- -D warnings
       - name: Lint bootloader
         run: cargo clippy --package smartcoaster-bootloader --target thumbv6m-none-eabi -- -D warnings
-      - name: Test the size and requirement coverage checks
+      - name: Test the size, requirement coverage and version checks
         run: cargo test --package xtask
       - name: Check that every requirement has a test
         run: cargo xtask coverage
@@ -404,4 +414,6 @@ jobs:
             firmware-loader-cli-windows/firmware-loader-cli.exe
             firmware-loader-cli-macos/firmware-loader-cli-macos
           draft: yes
+          # A version with a suffix, such as v2026.2.0-rc1. The web page and "latest release" do not offer it
+          prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: yes

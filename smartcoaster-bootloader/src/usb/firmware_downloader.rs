@@ -25,7 +25,9 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embedded_storage::nor_flash::{NorFlash, ReadNorFlash};
-use smartcoaster_bootloader_core::firmware_download::{VersionNumber, firmware_download};
+use smartcoaster_bootloader_core::firmware_download::{
+    VersionNumber, firmware_download, image_version,
+};
 use static_cell::StaticCell;
 
 bind_interrupts!(struct UsbIrqs {
@@ -41,6 +43,11 @@ const USB_PID: u16 = 0x4004;
 /// Worked out when the bootloader is built, so a version that cannot be read stops the build.
 const BOOTLOADER_VERSION: VersionNumber =
     VersionNumber::from_text(env!("CARGO_PKG_VERSION")).expect("the version can be read");
+
+/// The version for the application to find in flash. `memory.x` puts it directly after the vector table.
+#[used]
+#[unsafe(link_section = ".image_version")]
+static IMAGE_VERSION: [u8; image_version::BLOCK_SIZE] = image_version::block(BOOTLOADER_VERSION);
 
 pub struct FirmwareDownloader {
     status_publisher: BootloaderStatusChannelPublisher<'static>,

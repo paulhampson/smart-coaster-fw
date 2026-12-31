@@ -165,11 +165,22 @@ fn settings_screens_match_their_references() {
 
     add_about(&mut golden, "about", BUILD_INFO);
     let local_build = BuildInfo {
+        package_version: "2026.1.999-dev",
+        version: "1.2.999-dev",
+        bootloader_version: Some("0.4.999-dev"),
         git_version: BUILD_INFO.git_commit_hash_short,
         git_dirty: Some(true),
         ..BUILD_INFO
     };
     add_about(&mut golden, "about-local-build", local_build);
+    let release_candidate = BuildInfo {
+        package_version: "2026.2.0-rc1",
+        version: "1.2.3-rc1",
+        bootloader_version: None,
+        git_version: Some("v2026.2.0-rc1"),
+        ..BUILD_INFO
+    };
+    add_about(&mut golden, "about-unknown-bootloader", release_candidate);
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         screens.state(ApplicationState::AboutScreen).await;
         screens.input("+").await;

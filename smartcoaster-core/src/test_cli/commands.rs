@@ -380,9 +380,13 @@ where
 
     async fn version(&self, replies: &mut Replies<'_, impl Connection>) -> Outcome {
         let version = self.build_info.version;
+        let package = self.build_info.package_version;
+        let bootloader = self.build_info.bootloader_version.unwrap_or("unknown");
         let commit = self.build_info.git_commit_hash_short.unwrap_or("-");
         let (build, pcb) = (H::BUILD, H::PCB);
-        let line = format_args!("version={version} commit={commit} build={build} pcb={pcb}");
+        let line = format_args!(
+            "version={version} package={package} bootloader={bootloader} commit={commit} build={build} pcb={pcb}"
+        );
         replies.data(line).await;
         Ok(())
     }

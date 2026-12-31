@@ -164,12 +164,13 @@ fn the_coaster_sends_the_same_bytes_as_released_bootloaders() {
 fn the_bootloader_and_the_image_give_their_versions() {
     let coaster = Coaster::running(OLD);
     let mut image = image(600);
-    image[192..216].copy_from_slice(b"SmartCoaster ver\xEA\x07\x01\x00\x02\x00\x00\x00");
-    let version = VersionNumber::new(0, 4, 1);
+    image[192..220].copy_from_slice(b"SmartCoaster ver\x00\x00\x04\x00\xE7\x03dev\0\0\0");
+    let version = VersionNumber::from_text("0.5.0-rc1").unwrap();
     let result = transfer_from(version, &coaster, &image, perfect_link);
 
-    // HelloResp: bootloader, version 0.4.1
-    let hello_resp = vec![0, 11, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x83, 0, 4, 1];
+    // HelloResp: bootloader, version 0.5.0-rc1
+    let mut hello_resp = vec![0, 15, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x84, 0, 5, 0];
+    hello_resp.extend([0x63, b'r', b'c', b'1']);
     assert_eq!(result.sent[1], Sent::ByCoaster(hello_resp));
 
     let Sent::ByHost(ready) = &result.sent[2] else {
@@ -177,7 +178,8 @@ fn the_bootloader_and_the_image_give_their_versions() {
     };
     match decode_framed_message(ready) {
         Ok((_, BootloaderMessages::ReadyToDownload(ready))) => {
-            assert_eq!(ready.version, VersionNumber::new(2026, 1, 2));
+            let version = VersionNumber::from_text("0.4.999-dev").unwrap();
+            assert_eq!(ready.version, version);
         }
         other => panic!("sent {other:?}"),
     }

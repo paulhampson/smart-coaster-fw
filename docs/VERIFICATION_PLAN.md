@@ -118,7 +118,8 @@ settings can be faked without further change.
 | ID | Check | Fails when |
 |---|---|---|
 | ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference, or any warning not in the crate's list of allowed existing findings (`[lints.clippy]` in its `Cargo.toml`) |
-| ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails, or the application's `.bin` file does not hold its version |
+| ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails, or the `.bin` file of the application or bootloader does not hold its version |
+| ST-7 | Versions: `cargo xtask check-version` | A version has the wrong form, one is used again after its release or after the part changed, or a release tag and the package version differ |
 | ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated. The test image is not measured, but does not link if it exceeds 2 MB |
 | ST-4 | The release bootloader and application contain no test command code | The text `test_cli` is anywhere in the ELF file, which holds the names of all modules, also of code that was merged into other functions. It also fails if the names were removed from the file, or if the test image does not have the text, because the check would then prove nothing |
 | ST-5 | `cargo deny` | A dependency has a known vulnerability, an incompatible licence, or comes from an unapproved source. Unsound, unmaintained and yanked dependencies are reported but do not fail |
@@ -275,7 +276,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 
 | Command | Action |
 |---|---|
-| `version` | Version, commit, build type, PCB revision |
+| `version` | Versions of the application, package and bootloader, commit, build type, PCB revision |
 | `status` | Application state, monitoring state, total, rates, targets, active layout |
 | `btn press\|release\|click\|hold <ms>` | Drive the button input. A click lasts 50 ms |
 | `enc <n> [speed]` | Turn the encoder `n` steps; negative is anticlockwise. The speed is 1 to 50 steps per second, or 10 if left out |
@@ -482,7 +483,7 @@ These use the exact files to be released, controlled only by SWD and USB.
 
 | ID | Test | Pass when |
 |---|---|---|
-| RT-01 | Identity | SHA-256 of each file matches the build job; the About screen shows the release version and commit |
+| RT-01 | Identity | SHA-256 of each file matches the build job; the About screen shows the package version, the versions of the application and bootloader, and the commit |
 | RT-02 | Start-up and use | Starts to the wait screen; the menu opens, scrolls and closes; no panic in 5 minutes |
 | RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; screens match their references |
 | RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept |
@@ -512,7 +513,7 @@ flowchart LR
 
 | Job | Contents | Runs on | Time target |
 |---|---|---|---|
-| `static` | ST-1, ST-5 and ST-6 | Every pull request, push to `main` and tag | 5 min |
+| `static` | ST-1 and ST-5 to ST-7 | Every pull request, push to `main` and tag | 5 min |
 | `unit and component` | UT, CT, UI, XFR | Same | 5 min |
 | `system` | SIM, CLI | Same | 10 min |
 | `web` | WEB | Same | 5 min |
@@ -525,7 +526,8 @@ not measurements.
 
 ### 8.2 Release steps and the gate
 
-1. Push the `v*` tag. CI builds and tests, then creates the draft release.
+1. Set the versions and push the `v*` tag, as the [release process](RELEASE_PROCESS.md) says. CI builds and tests, then
+   creates the draft release.
 2. On the rig computer, check out the tag and run `cargo xtask on-target <tag>`. It downloads the built files, checks
    them against `SHA256SUMS`, runs HT and RT, and writes the report. It never rebuilds the files.
 3. Do the manual checks in section 10. The command asks for each result and adds it to the report.
@@ -742,6 +744,7 @@ the pull request that builds it.
 | SYS-09 | SIM-CLI, ST-2 | HT-04, HT-08, HT-16, HT-17 |
 | SYS-10 | SIM-CLI | HT-07, RT-03 |
 | SYS-11 | ST-4 | - |
+| SYS-13 | ST-7 | RT-01 |
 
 ## 10. What automation does not cover
 

@@ -99,7 +99,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-09 | Number, time and date screens shall let the user edit each field or digit, then save or cancel. | Implemented | `settings_screens/set_*.rs` |
 | SET-10 | The user shall be able to clear the consumption history after confirming; the default choice shall be "No". | Implemented | `settings_screens/confirmation.rs` |
 | SET-11 | Clearing the history shall need a long press, with a bar that fills to show progress. | Planned | TN: Settings menu. Would replace the Yes/No screen in SET-10. |
-| SET-12 | The About screen shall show the version, commit, release tag, licence and repository address. | Implemented | `settings_screens/about.rs` |
+| SET-12 | The About screen shall show the version of the package, of the application and of the installed bootloader, and the commit, release tag, licence and repository address. | Implemented | `settings_screens/about.rs`. The version of bootloaders up to release v2026.1.0 is not known. |
 | SET-13 | The device shall leave the settings menu after a period of inactivity. | Planned | TN: Settings menu |
 | SET-14 | The user shall be able to restore factory settings. | Planned | TN: Sys config, NVM |
 | SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 10 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
@@ -159,7 +159,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-04 | Each 256-byte chunk shall be checked with a CRC32 and requested again if it is wrong. | Implemented | `firmware_download.rs` |
 | BOOT-05 | The whole image shall be checked with Ascon-Hash256 before it is installed; on a mismatch the existing firmware shall be kept. | Implemented | `firmware_download.rs` |
 | BOOT-06 | If new firmware does not confirm that it started, the next boot shall restore the previous version. | Implemented | `embassy-boot`; `main.rs` calls `mark_booted` |
-| BOOT-07 | The bootloader and host shall exchange real version numbers: the bootloader its own, and the host that of the firmware image. | Implemented | Bootloaders and images up to release v2026.1.0 give 0.0.0, which means "not known". |
+| BOOT-07 | The bootloader and host shall exchange real version numbers, with any suffix such as `dev` or `rc1`: the bootloader its own, and the host that of the firmware image. | Implemented | Bootloaders and images up to release v2026.1.0 give 0.0.0, which means "not known". |
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu. | Proposed | TN: Feature list |
 | BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 do not. |
@@ -187,13 +187,14 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SYS-03 | The device shall show heap usage in the system settings. | Implemented | `settings_screens/heap_status.rs` |
 | SYS-04 | LED, input, weighing and clock tasks shall run at higher priority than display, storage and monitoring tasks. | Implemented | `main.rs`. Single core; multicore is blocked by embassy issue 1634. |
 | SYS-05 | CI shall build the bootloader, application, command-line tool and web page for every push to `main` and every pull request. | Implemented | `.github/workflows/rust.yml` |
-| SYS-06 | A `v*` tag shall create a draft release, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
+| SYS-06 | A `v*` tag shall create a draft release, marked as a pre-release if the version has a suffix, and a `web-interface-v*` tag shall publish the web page. | Implemented | `rust.yml` |
 | SYS-07 | The menu library shall provide a builder that handles menus starting with a section heading. | Planned | `simple-embedded-graphics-menu/TODO.md`. The library handles such menus, but has no builder. |
 | SYS-08 | Consumption calculations shall have automated tests, run in CI. | Implemented | `CORE/drink_monitor/calculations.rs`, tested in `smartcoaster-core/tests/drink_calculations.rs` |
 | SYS-09 | A test build shall provide a command interface over USB serial to operate the inputs, inject weights and faults, and read the device state. | Implemented | `CORE/test_cli`, `APP/test_cli`. [Verification plan](VERIFICATION_PLAN.md), section 4 |
 | SYS-10 | The image shown on the display shall be readable by automated tests, over USB serial in the test build and over SWD in any build. | Implemented | `CORE/hmi/display_recorder.rs`. [Verification plan](VERIFICATION_PLAN.md), section 5 |
 | SYS-11 | Release builds shall not include the test command interface. | Implemented | Checked in CI by `cargo xtask test-code`. [Verification plan](VERIFICATION_PLAN.md), ST-4 |
 | SYS-12 | A firmware release shall be published only if CI accepts a report showing that the on-target tests passed on the files being released. | Planned | [Verification plan](VERIFICATION_PLAN.md), section 8 |
+| SYS-13 | A firmware release shall have a package version that is the same as its tag. The application, bootloader and command-line tool shall each have a version of their own, and a new one in a release if they have changed. Development builds shall have a version that no release has. | Implemented | `cargo xtask check-version`, `rust.yml`. [Release process](RELEASE_PROCESS.md) |
 
 ## 12. Hardware and enclosure (HW)
 

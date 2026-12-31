@@ -235,11 +235,20 @@ fn announces_the_size_and_hash_of_the_image() {
 #[test]
 #[req("BOOT-07")]
 fn sends_the_version_in_the_image() {
-    let mut with_version = image(1000);
-    with_version[192..216].copy_from_slice(b"SmartCoaster ver\xEA\x07\x01\x00\x0C\x00\x00\x00");
+    let with_block = |block: &[u8; 28]| {
+        let mut image = image(1000);
+        image[192..220].copy_from_slice(block);
+        image
+    };
+    let release = with_block(b"SmartCoaster ver\xEA\x07\x01\x00\x0C\x00\0\0\0\0\0\0");
+    let development = with_block(b"SmartCoaster ver\x00\x00\x04\x00\xE7\x03dev\0\0\0");
 
     for (image, version) in [
-        (with_version, VersionNumber::new(2026, 1, 12)),
+        (release, VersionNumber::new(2026, 1, 12)),
+        (
+            development,
+            VersionNumber::from_text("0.4.999-dev").unwrap(),
+        ),
         (image(1000), VersionNumber::new(0, 0, 0)),
         (image(1), VersionNumber::new(0, 0, 0)),
     ] {
@@ -257,6 +266,7 @@ fn accepts_every_bootloader_version() {
     for version in [
         VersionNumber::new(0, 0, 0),
         VersionNumber::new(0, 4, 0),
+        VersionNumber::from_text("0.5.0-rc1").unwrap(),
         VersionNumber::new(u16::MAX, u16::MAX, u16::MAX),
     ] {
         let session = waiting_for_hello_resp(image(10));

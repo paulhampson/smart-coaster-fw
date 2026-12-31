@@ -95,7 +95,8 @@ static WEIGHT_CHANNEL: WeightChannel = PubSubChannel::new();
 static WEIGHT_REQUEST_CHANNEL: WeightRequestChannel = PubSubChannel::new();
 
 static BUILD_INFO: BuildInfo = BuildInfo {
-    name: "test",
+    package_version: "2026.2.0",
+    bootloader_version: None,
     version: "1.2.3",
     repository: "",
     license: "",

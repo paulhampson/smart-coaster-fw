@@ -310,11 +310,23 @@ The encoder has no effect, and there is no way to cancel. A press during step 2 
 
 ![About](images/ui/about.png)
 
-Shows the package name and version, commit, release tag, licence and repository address (SET-12). A `+` after the
-commit means the firmware was built with uncommitted changes. If there is no release tag, `No tag` is shown.
+Shows these lines (SET-12):
+
+| Line | Shows |
+|---|---|
+| `Pkg` | The version of the release that the application came from |
+| `App` | The application's own version |
+| `Boot` | The version of the bootloader on the coaster. `unknown` for one from release v2026.1.0 or earlier |
+| `Commit` | The commit. A `+` after it means the firmware was built with uncommitted changes |
+| `Tag` | The release tag, or `No tag` |
+| `License`, `Repository` | The licence and repository address |
+
+A version that ends in `.999-dev` is a development build, made after the release that the first two numbers name. One that
+ends in `-alpha`, `-beta` or `-rc` and a number came before the full release.
 
 Lines that are too long scroll left by one character at each redraw, then start again. Turning the encoder moves the list
-up or down by one line; turning back stops at the first line. Press to leave.
+up or down by one line, and it stops at each end. An arrow at the right edge points down beside the last row if there are
+lines below, and up beside the first row if there are lines above. Press to leave.
 
 ### 7.7 Start-up and errors
 
