@@ -409,6 +409,9 @@ firmware-loader-cli [--port <port>] [--log-level <level>] <firmware.bin>
 
 It shows a progress bar with the chunk count and time left.
 
+When the coaster has accepted the image, the bar is removed and the tool says "Firmware transfer completed - please wait
+for device to load firmware and boot", with exit code 0.
+
 If the firmware file is left out, it stops before it opens a port, with the message "No firmware file path provided" and
 exit code 1.
 
