@@ -40,7 +40,7 @@ pub static BUILD_INFO: BuildInfo = BuildInfo {
     bootloader_version: None,
     repository: "https://example.com/repository",
     license: "GPL-3.0",
-    git_version: None,
+    git_tags: None,
     git_commit_hash_short: None,
     git_dirty: None,
 };

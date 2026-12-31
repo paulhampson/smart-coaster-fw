@@ -37,7 +37,7 @@ pub const BUILD_INFO: BuildInfo = BuildInfo {
     bootloader_version: Some("0.5.0"),
     repository: "https://github.com/paulhampson/smart-coaster-fw",
     license: "GPL-3.0",
-    git_version: Some("v2026.2.0"),
+    git_tags: Some("v2026.2.0"),
     git_commit_hash_short: Some("abc1234"),
     git_dirty: Some(false),
 };

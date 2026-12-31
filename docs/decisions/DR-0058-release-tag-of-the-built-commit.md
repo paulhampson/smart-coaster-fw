@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Not yet* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | SET-12. Its text and status do not change |
 | **Related** | Issue [#109](https://github.com/paulhampson/smart-coaster-fw/issues/109). Builds on [DR-0047](DR-0047-version-numbering.md), which says that the release tag is `v` and the package version |
 

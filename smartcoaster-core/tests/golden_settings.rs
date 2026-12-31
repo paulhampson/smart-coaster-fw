@@ -168,7 +168,7 @@ fn settings_screens_match_their_references() {
         package_version: "2026.1.999-dev",
         version: "1.2.999-dev",
         bootloader_version: Some("0.4.999-dev"),
-        git_version: BUILD_INFO.git_commit_hash_short,
+        git_tags: Some(""),
         git_dirty: Some(true),
         ..BUILD_INFO
     };
@@ -177,7 +177,7 @@ fn settings_screens_match_their_references() {
         package_version: "2026.2.0-rc1",
         version: "1.2.3-rc1",
         bootloader_version: None,
-        git_version: Some("v2026.2.0-rc1"),
+        git_tags: Some("v2026.2.0-rc1"),
         ..BUILD_INFO
     };
     add_about(&mut golden, "about-unknown-bootloader", release_candidate);

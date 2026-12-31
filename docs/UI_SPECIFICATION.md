@@ -318,7 +318,7 @@ Shows these lines (SET-12):
 | `App` | The application's own version |
 | `Boot` | The version of the bootloader on the coaster. `unknown` for one from release v2026.1.0 or earlier |
 | `Commit` | The commit. A `+` after it means the firmware was built with uncommitted changes |
-| `Tag` | The release tag, or `No tag` |
+| `Tag` | The release tag, if the commit has the one for its package version, or `No tag`. Empty if the build had no git details |
 | `License`, `Repository` | The licence and repository address |
 
 A version that ends in `.999-dev` is a development build, made after the release that the first two numbers name. One that

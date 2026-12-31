@@ -1099,8 +1099,9 @@ flowchart TD
 The web page includes a copy of the firmware from the latest published release at the time it is built. After
 publishing a firmware release, push a new `web-interface-v` tag so that the page offers it.
 
-The application records its version, git commit and tag at build time with the `built` crate, and the package version from
-`PACKAGE_VERSION`, for the About screen.
+For the About screen, the application records its version and git commit at build time with the `built` crate, the tags
+on that commit with `git`, and the package version from `PACKAGE_VERSION`. The screen shows a tag only if it is the
+release tag of that package version.
 
 ## 10. Common design rules
 

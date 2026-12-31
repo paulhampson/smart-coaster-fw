@@ -27,6 +27,11 @@ use smartcoaster_core::hmi::screens::settings_screens::about::{AboutScreen, Buil
 use smartcoaster_core::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use smartcoaster_shared_utils::screen_text::draw_message_screen_no_reformat;
 use smartcoaster_test_macros::req;
+use std::fs;
+use std::path::Path;
+
+#[path = "../../smartcoaster-application/git_tags.rs"]
+mod git_tags;
 
 const LINE_HEIGHT: u32 = 10;
 /// The arrows have the column to the right of the text.
@@ -38,7 +43,7 @@ const BUILD_INFO: BuildInfo = BuildInfo {
     bootloader_version: Some("0.5.0"),
     repository: "https://example.com/repository",
     license: "GPL-3.0",
-    git_version: Some("v2026.2.0"),
+    git_tags: Some("v2026.2.0"),
     git_commit_hash_short: Some("abc1234"),
     git_dirty: Some(false),
 };
@@ -156,7 +161,7 @@ fn shows_untagged_build_with_local_changes() {
             package_version: "2026.1.999-dev",
             version: "1.2.999-dev",
             bootloader_version: Some("0.4.999-dev"),
-            git_version: Some("abc1234"),
+            git_tags: Some(""),
             git_dirty: Some(true),
             ..BUILD_INFO
         },
@@ -177,7 +182,7 @@ fn shows_build_without_git_details_or_bootloader_version() {
     assert_opens_with(
         &BuildInfo {
             bootloader_version: None,
-            git_version: None,
+            git_tags: None,
             git_commit_hash_short: None,
             git_dirty: None,
             ..BUILD_INFO
@@ -191,6 +196,81 @@ fn shows_build_without_git_details_or_bootloader_version() {
             "License: GPL-3.0",
         ],
     );
+}
+
+/// The row of the `Tag` line
+fn assert_tag_line(info: &'static BuildInfo, tag_line: &str) {
+    assert_opens_with(
+        info,
+        [
+            "Pkg: 2026.2.0",
+            "App: 1.2.3",
+            "Boot: 0.5.0",
+            "Commit: abc1234",
+            tag_line,
+            "License: GPL-3.0",
+        ],
+    );
+}
+
+#[test]
+#[req("SET-12")]
+fn shows_only_the_release_tag_of_the_package_version() {
+    for (tags, tag_line) in [
+        ("v2026.2.0", "Tag: v2026.2.0"),
+        ("v2026.2.0 web-interface-v2026.2.0", "Tag: v2026.2.0"),
+        ("trial v2026.2.0", "Tag: v2026.2.0"),
+        ("", "No tag"),
+        ("web-interface-v2026.2.0", "No tag"),
+        ("v2026.1.0 v2026.2.0-rc1", "No tag"),
+        // As `git describe` names a commit after a tag
+        ("v2026.2.0-57-gabc1234", "No tag"),
+    ] {
+        let info = BuildInfo {
+            git_tags: Some(tags),
+            ..BUILD_INFO
+        };
+        assert_tag_line(Box::leak(Box::new(info)), tag_line);
+    }
+}
+
+/// Asks git as the application's build script does.
+#[test]
+#[req("SET-12")]
+fn shows_a_tag_only_in_a_build_of_the_commit_that_has_it() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("about-screen-tags");
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let git = |args: &[&str]| {
+        let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        let unsigned = ["-c", "commit.gpgSign=false", "-c", "tag.gpgSign=false"];
+        let args = [&identity, &unsigned, args].concat();
+        git_tags::git(&folder, &args).unwrap_or_else(|| panic!("git {args:?} failed"));
+    };
+    let assert_built_with = |tag_line: &str| {
+        let tags = git_tags::tags_on_head(&folder).expect("git gives the tags");
+        let info = BuildInfo {
+            git_tags: Some(tags.leak()),
+            ..BUILD_INFO
+        };
+        assert_tag_line(Box::leak(Box::new(info)), tag_line);
+    };
+    let commit = ["commit", "--quiet", "--allow-empty", "--message=Test"];
+
+    git(&["init", "--quiet"]);
+    git(&commit);
+    assert_built_with("No tag");
+    git(&["tag", "v2026.2.0"]);
+    assert_built_with("Tag: v2026.2.0");
+    git(&[
+        "tag",
+        "--annotate",
+        "--message=Test",
+        "web-interface-v2026.2.0",
+    ]);
+    assert_built_with("Tag: v2026.2.0");
+    git(&commit);
+    assert_built_with("No tag");
 }
 
 /// The longest version that the release process allows.

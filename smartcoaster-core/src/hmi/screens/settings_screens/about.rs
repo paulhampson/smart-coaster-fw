@@ -80,7 +80,8 @@ pub struct BuildInfo {
     pub version: &'static str,
     pub repository: &'static str,
     pub license: &'static str,
-    pub git_version: Option<&'static str>,
+    /// All the tags on the commit, with spaces between them. `None` if they are not known.
+    pub git_tags: Option<&'static str>,
     pub git_commit_hash_short: Option<&'static str>,
     pub git_dirty: Option<bool>,
 }
@@ -106,10 +107,13 @@ impl AboutScreen {
             ""
         };
         let commit = build_info.git_commit_hash_short;
-        let tag = match build_info.git_version {
-            // Without a tag, this is the commit
-            Some(version) if Some(version) == commit => line(format_args!("No tag")),
-            Some(version) => line(format_args!("Tag: {version}")),
+        // The release tag is `v` and the package version. The commit can have others, such as one of the web page
+        let is_release_tag = |tag: &&str| tag.strip_prefix('v') == Some(build_info.package_version);
+        let tag = match build_info.git_tags {
+            Some(tags) => match tags.split(' ').find(is_release_tag) {
+                Some(tag) => line(format_args!("Tag: {tag}")),
+                None => line(format_args!("No tag")),
+            },
             None => line(format_args!("")),
         };
 
