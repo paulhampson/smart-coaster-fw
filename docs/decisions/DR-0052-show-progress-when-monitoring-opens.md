@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | LED-01, whose text and status do not change |
 | **Related** | Fixes [#16](https://github.com/paulhampson/smart-coaster-fw/issues/16). Follows [DR-0050](DR-0050-show-scale-errors-on-the-leds.md), which left it open. Touches on [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57) |
 

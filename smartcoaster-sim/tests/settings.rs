@@ -382,6 +382,27 @@ fn a_drink_with_the_settings_open_is_shown_afterwards() {
     assert!(screen == expected, "the drink is not on the screen");
 }
 
+/// The drink monitor does not answer while it waits for a steady weight.
+#[test]
+#[req("LED-01")]
+fn leds_show_progress_after_the_settings_with_an_unsteady_weight() {
+    let mut coaster = calibrated_coaster("set-leds-unsteady");
+    load(&mut coaster, 400.0);
+    coaster.click();
+    let settings = coaster.get("led get");
+    // About 320 g either way
+    coaster.send("weight noise 8000");
+    coaster.advance(5.0);
+    assert_eq!(coaster.get("led get"), settings);
+    Menu::new().leave(&mut coaster);
+    let colours = coaster.get("led get");
+    let first = colours.split(' ').next().unwrap();
+    assert!(
+        colours.split(' ').any(|colour| colour != first),
+        "the LEDs do not show progress: {colours}"
+    );
+}
+
 #[test]
 #[req("MON-09")]
 fn a_drink_in_test_mode_is_counted() {

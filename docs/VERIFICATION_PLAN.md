@@ -154,7 +154,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering, or answers late; a request just after an error |
 | CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
-| CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold; brightness; 30 frames per second |
+| CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure |
 
@@ -193,7 +193,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | ID | Scenario |
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
-| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open |
+| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open; leave the settings while the weight is unsteady |
 | SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
@@ -680,7 +680,7 @@ the pull request that builds it.
 
 | Requirement | Off device | On target |
 |---|---|---|
-| LED-01 | CT-LED | HT-15 |
+| LED-01 | CT-LED, SIM-SET | HT-15 |
 | LED-02 | CT-LED, SIM-ERR | HT-15, HT-16 |
 | LED-03 | CT-LED | HT-15 |
 
