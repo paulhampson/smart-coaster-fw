@@ -41,7 +41,7 @@ use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::process_log_queues;
+use smartcoaster_core::storage::historical::manager::{move_former_log, process_log_queues};
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -77,8 +77,9 @@ static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 
 // The same sizes as in the application
-const LOG_RANGE: Range<u32> = 0..0x8000;
-const SETTINGS_RANGE: Range<u32> = 0x8000..0xA000;
+const LOG_RANGE: Range<u32> = 0..0x20_0000;
+const FORMER_LOG_RANGE: Range<u32> = 0x20_0000..0x20_8000;
+const SETTINGS_RANGE: Range<u32> = 0x20_8000..0x20_A000;
 
 /// Fixed, so that the About screen is always the same.
 static BUILD_INFO: BuildInfo = BuildInfo {
@@ -294,6 +295,12 @@ fn spawn_tasks(
     scheduler.spawn("storage", async move {
         STORAGE.lock().await.initialise(flash, SETTINGS_RANGE).await;
         initialise_settings(&STORAGE).await;
+        let former_log = StoredLogConfig {
+            storage_range: FORMER_LOG_RANGE,
+            allow_overwrite_old: true,
+        };
+        let moved = move_former_log(&STORAGE, &former_log, &log_config()).await;
+        moved.expect("the former log can be moved");
         loop {
             Timer::after(Duration::from_millis(200)).await;
             process_save_queue(&STORAGE).await;

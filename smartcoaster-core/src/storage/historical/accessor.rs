@@ -15,16 +15,11 @@
 use crate::logging::{Debug2Format, warn};
 use crate::rtc::accessor::RtcAccessor;
 use crate::storage::StoredDataValue;
-use crate::storage::historical::manager::{LOG_STORE, MAX_READ_CHUNK_SIZE};
+use crate::storage::historical::manager::LOG_STORE;
 use crate::storage::historical::messaging::HistoricalLogChannel;
-use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry, SimpleLogEntry};
+use crate::storage::historical::{LogEncodeDecode, SimpleLogEntry};
 use crate::storage::storage_manager::StoredLogConfig;
 use chrono::NaiveDateTime;
-
-pub struct RetrievedLogChunk {
-    pub entries: [RetrievedLogEntry; MAX_READ_CHUNK_SIZE],
-    pub count: usize,
-}
 
 pub struct HistoricalLogAccessor {
     log_config: StoredLogConfig,
@@ -53,16 +48,12 @@ impl HistoricalLogAccessor {
             .map_err(|e| warn!("Unable to write to log queue: {}", Debug2Format(&e)));
     }
 
-    pub async fn log_data(&mut self, data: impl LogEncodeDecode) {
+    /// Logs data with the time that it belongs to. Waiting for the log can take a while, so the time may be in the past.
+    pub async fn log_data(&mut self, timestamp: NaiveDateTime, data: impl LogEncodeDecode) {
         let mut log_store = LOG_STORE.lock().await;
 
         let _ = log_store
-            .queue_write(
-                &self.log_config,
-                self.rtc_accessor.get_date_time(),
-                data,
-                false,
-            )
+            .queue_write(&self.log_config, timestamp, data, false)
             .map_err(|e| warn!("Unable to write to log queue: {}", Debug2Format(&e)));
     }
 

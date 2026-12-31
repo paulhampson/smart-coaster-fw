@@ -1,0 +1,355 @@
+# DR-0046: Restore the day's total from the log, and keep at least 28 days in it
+
+| | |
+|---|---|
+| **Status** | Approved |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | Paul Hampson, 2026-12-31, with a log of 2 MB. Amendment 1 at the end is not approved yet |
+| **Requirements** | MON-08, from Partial to Implemented. NVM-04, which gets a minimum of 28 days. MON-05, NVM-02 and NVM-05, whose statuses do not change |
+| **Related** | Fixes [#25](https://github.com/paulhampson/smart-coaster-fw/issues/25). Follows [DR-0009](DR-0009-drink-calculations.md) and [DR-0036](DR-0036-start-the-new-day-first.md) |
+
+## Context
+
+The developer read the first version of this record on 2026-12-31 and asked for a larger log as well, to cover several
+days. The second version compared sizes and proposed 512 KB. The developer approved it with 2 MB instead. The numbers
+below are for 2 MB.
+
+After a restart, the drink monitor adds up the drinks in the log since midnight. The log holds only the last 10 to 11
+hours, because the oldest records are overwritten. After a restart in the evening, the morning's drinks are missing from
+the total. The target rate, the amount to drink and the LED colour are then wrong too.
+
+This has been reproduced on a computer, in the simulated coaster. It has not been tried on a coaster.
+
+Every record already holds the day's total at the time it was written, but the drink monitor does not read it. Two
+things stop us from simply using the total in the newest record:
+
+- **The first record after each restart has a total of 0.** The drink monitor writes it before it restores the total. It
+  is always the newest record when the log is read.
+- **A record can have the wrong date.** Its time is read when the log is free, which can be after midnight, although its
+  total was worked out before midnight. Yesterday's total is then in a record of today.
+
+**The size of the log.** One record a minute fills 32 KB in 10 to 11 hours. There is about 11.9 MB of unused flash just
+below the log, so space is not the limit. Two other things are:
+
+- **Reading.** Every minute the coaster looks for the last hour in the log. It takes 5 records at a time, and starts
+  again from the oldest record each time. Twice the size takes four times as long.
+- **The data on existing coasters.** The storage library cannot simply be given a larger area. This was tried on a
+  computer with a full 32 KB log at the end of a 512 KB area: of 1000 records written, the newest 320 could no longer be
+  read.
+
+## Assessment of sizes
+
+"At least" is what is left just after the oldest 4 KB have been erased, with a record every minute and 100 more a day
+for drinks and changes. The reads were counted on a computer, for finding the last hour in a full log. They have not
+been timed on a coaster. "In one pass" uses the storage library's own small cache of sector states.
+
+| Log | Keeps at least | Flash reads each minute, now | Flash reads each minute, in one pass |
+|---|---|---|---|
+| 32 KB (today) | 0.4 days | 79,000 | 1,400 |
+| 152 KB | 2 days | 2,100,000 | 6,600 |
+| 256 KB | 3.5 days | 6,100,000 | 11,000 |
+| 512 KB | 7 days | 24,600,000 | 22,000 |
+| 1 MB | 14 days | Not counted | 44,000 |
+| **2 MB** | **28 days** | Not counted | **89,000** |
+
+So a larger log needs the reader to change. With one pass, 2 MB takes about as many reads as 32 KB takes today.
+
+## Decision
+
+1. **Restore the day's total from the totals in the log.**
+2. **Make the log 2 MB,** which keeps at least 28 days. Read it in one pass, and move the records of existing coasters.
+
+### 1. The day's total
+
+Go through today's records from the oldest to the newest, as now. After each one, the total is the **larger** of:
+
+- the total so far, plus the drink in the record
+- the total in the record
+
+```mermaid
+flowchart TB
+    subgraph log["Today's records that are still in the log, and the total after each one"]
+        a["10:15: drink 0, total 900<br/><b>900</b>"] --> b["14:30: drink 500, total 1400<br/><b>1400</b>"]
+        b --> c["19:30: drink 500, total 1900<br/><b>1900</b>"]
+        c --> d["21:00, after the restart: drink 0, total 0<br/><b>1900</b>"]
+    end
+```
+
+The 900 ml in the first record are the drinks that have been overwritten. Today they are lost, and the result is 1000
+ml.
+
+**Each record gets the time that its total was worked out,** so that yesterday's total cannot be in a record of today.
+
+### 2. A log of 2 MB
+
+**Place.** The new log goes just below the old one. The settings do not move. No release for the 16 MB flash, which is
+v0.2.0 and later, has used this area.
+
+| Start | End | Size | Now | After |
+|---|---|---|---|---|
+| `0x10DF6000` | `0x10FF6000` | 2 MB | Unused | Consumption log |
+| `0x10FF6000` | `0x10FFE000` | 32 KB | Consumption log | Former log, empty |
+| `0x10FFE000` | `0x11000000` | 8 KB | Settings | Settings |
+
+**Reading** goes through the log once, from the oldest record to the newest. It lets other tasks run after each 4 KB, so
+that the display does not wait for the whole log.
+
+**Clearing** erases one 4 KB sector at a time, and leaves out those that are empty. Interrupts are off while flash is
+erased. Erasing 2 MB in one go would stop the LEDs and the input for seconds. This way, each stop covers 4 KB, and not
+32 KB as when the log is cleared today.
+
+**Moving the old records.** The storage task does this at start-up, before it handles any request for
+the log. The other tasks can use the storage between steps, so that the screen and the LEDs can start:
+
+```mermaid
+flowchart TD
+    a{"Records in the<br/>former log?"} -- no --> z["Start as usual"]
+    a -- yes --> b{"Is the newest of them<br/>in the new log?"}
+    b -- yes --> e["Erase the former log"] --> z
+    b -- no --> c["Copy them to the new log. Leave out<br/>those that an earlier try copied"] --> e
+```
+
+The former log is erased only after everything has been copied. If the power fails at any point, the next start carries
+on and no record is lost. If the new log has no records, any sectors in it that are not empty are erased first.
+
+## User interface
+
+No screen has a new design. The numbers on it are right. The screenshots come from the simulated coaster, the ones on
+the right with a trial version of part 1. Part 2 does not change them.
+
+**After a restart at 21:00,** with the 32 KB log of today. The user drank 500 ml at 08:30, 400 ml at 09:30, 500 ml at
+14:30 and 500 ml at 19:30, which is 1900 ml. The daily target is 2000 ml by 20:00. These are the five layouts, one below
+the other.
+
+| Now | After |
+|---|---|
+| ![A total of 1000 ml, and 1000 ml to drink](../images/decisions/DR-0046-before.png) | ![A total of 1900 ml, and 100 ml to drink](../images/decisions/DR-0046-after.png) |
+
+**LED ring,** at the same moment. These are drawings, not photographs. The colours and their limits do not change.
+
+| Now: red, 1000 ml behind, 0.75 turns a second | After: amber, 100 ml behind, 0.25 turns a second |
+|---|---|
+| ![Red ring](../images/decisions/DR-0046-leds-before.png) | ![Amber ring](../images/decisions/DR-0046-leds-after.png) |
+
+The settings screens, the web page and the command-line tool do not change. After `[Yes]` in "Clear logged data", the
+figures go to 0 at once, as today. Erasing carries on in the background, for an estimated 25 seconds if the log is full.
+A setting that is changed in that time is used at once, but saved only after it.
+
+## Why this option
+
+**Total from the records:**
+
+- It uses what is already stored, so it also works for the records that are on coasters now.
+- A record with a total that is too low does no harm, whether it is the newest or not.
+- A drink whose record could not be written is also restored, from the total in a later record.
+- With 28 days in the log, adding up the drinks would give the right total on most days. This rule is still needed on
+  the day of the update, when the old log has already lost the morning, and after a failed write.
+
+**2 MB,** which the developer chose:
+
+- It covers four weeks, and each minute costs about as much reading as today.
+- It leaves 9.9 MB of flash for other features.
+- The size can be raised later, but each change needs another move of the records.
+
+## Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Do nothing | No change | The total is wrong after an evening restart, and MON-08 stays unmet |
+| Use the total in the newest record | Simplest rule, suggested in the issue | That record has a total of 0, see above. Restoring the total before writing it is not enough: older firmware may have left such a record as the newest |
+| Restore the total before the first record is written, as well as this change | No more records with a total of 0 | Not needed for the right total, and it changes the order of the start-up messages |
+| Only the larger log, without the change to the total | One change less | See "Why this option": two cases stay wrong |
+| 512 KB, or 256 KB | Less reading than today, and quicker to clear | Covers 7 or 3.5 days. The developer chose more history |
+| 1 MB | Half the reading of 2 MB | Covers 14 days. As above |
+| Extend the present log downwards | No second area | The newest records are lost, see above |
+| Start with an empty log | No code to move records | The history and the day's total are lost with the update, against NVM-02 |
+| Keep the last hour in RAM, and read the log only at start-up | Almost no reading | A larger change to how MON-07 works. Not needed at this size |
+| Store the total in a setting of its own | Quick to read | A new stored value, written with every drink. The log already has it |
+| Write to the log less often when nothing is drunk | More days in the same space | NVM-03 asks for a record every 60 s, and there is enough space |
+
+## Consequences
+
+- In `smartcoaster-core`, `drink_monitoring.rs`, `calculations.rs`, `log_data.rs` and `historical/accessor.rs` change
+  for the total. `storage_manager.rs` and `historical/manager.rs` change for the log.
+- `memory_common.x`, the constants in the application's `main.rs`, and those in the simulated coaster get the new
+  layout. The bootloader does not use the log area, so existing bootloaders keep working.
+- **Stored data:** the format of a record does not change. The records of older firmware are moved once and read in the
+  same way. Settings and calibration are not touched. The total is therefore right from the first start after an update,
+  if the older firmware had it right.
+- **Going back to older firmware:** it keeps its settings, but starts with an empty log and a total of 0. The records in
+  the new log stay there. After the next update, the newer ones are added to them.
+- `log_data` takes the time as an argument. Two test helpers that call it change to match.
+- The test commands `log count` and `log dump` read the log in one pass too. They would be very slow otherwise.
+- Dependencies, the update protocol and the host tools do not change.
+
+## Benefits
+
+- The total, the target and the LEDs are right after a restart at any time of the day.
+- Four weeks of history are there for features such as NVM-10.
+
+## Risks
+
+| Risk | How likely, and how serious | What we will do about it |
+|---|---|---|
+| A total that is too high in one record stays until midnight or until the log is cleared | Only from a record with the wrong date. New records cannot have one | See the next row for old records |
+| Older firmware wrote yesterday's total in a record of today, just after midnight | Very unlikely: a moment around midnight, on the day of the update only. Minor | Accepted. It is gone the next day |
+| The older firmware had already lost drinks in a restart earlier that day | Possible on the day of the update, minor | The larger total is found if a record from before that restart is still in the log |
+| The power fails while the records are moved | Unlikely, serious if data were lost | The order above. A test cuts the power at every step |
+| The first start after the update takes longer to show the total, while up to 680 records are moved | Certain, once. Minor | To be timed on the coaster. Input and LEDs carry on |
+| A read of 2 MB is slower on a coaster than the number of reads suggests | Unlikely, moderate | To be timed on the coaster before release |
+| If the date is set back to a day with records, a restart brings back that day's total | Only when the date is set, minor. The same as today | Not part of this change |
+
+## Verification
+
+**Total.** These fail today, and pass with a trial version of part 1:
+
+- **CT-STO** (MON-08), new: `the_whole_days_total_is_restored_from_a_full_log` writes 1000 drinks of 1 ml to a 32 KB
+  log, one a minute, and restarts twice. Today the total is 660 ml. The second restart follows a record with a total of
+  0.
+- **CT-MON** (MON-05, MON-08), new: `a_drink_logged_as_midnight_passes_stays_in_the_old_day` lets midnight pass while
+  the log is busy, and restarts. Today yesterday's drink is in the new total.
+- **SIM-DAY** (MON-08), new: `the_total_of_a_long_day_survives_a_restart` is the example above. It compares the total,
+  rates, target and log with the test's own values, and the screen with a new reference image.
+
+**UT-CALC** (MON-08) gets a test of the new rule on its own.
+
+The helper in `full_log.rs` writes totals that leave out the record's own drink, which the coaster never does. It is
+corrected. All other `smartcoaster-core` and simulated coaster tests pass with the trial version. The soak test has not
+been run with it yet.
+
+**Log.** These will be written first, and seen to fail. There was no trial version of part 2:
+
+- **CT-STO** (NVM-04): a full log keeps at least the newest 28 days, in order.
+- **CT-STO** (MON-07, NVM-05): finding the last hour in a full log takes fewer flash reads than a set limit, and other
+  tasks run in between.
+- **CT-STO** (NVM-02): the records of a 32 KB log are all in the new log, in order, after an update. Tried with a log
+  that is empty, part full and full, and with the power lost at every step. Settings are unchanged.
+- **CT-STO** (NVM-02): records written by older firmware after going back to it are added.
+- **CT-STO** (NVM-05): clearing a full log erases one sector at a time.
+
+Two existing tests expect the old size, so approving this record also approves these changes to them:
+
+- `full_log_keeps_the_newest_10_hours` expects 596 to 680 records. It becomes `a_full_log_keeps_the_newest_28_days`, in
+  `log_size.rs`, and expects 43,436 to 43,520.
+- `log_commands_read_fill_and_clear_the_history`, for the simulated coaster, writes 1000 records and expects at most
+  680. It will write enough to fill the new log.
+
+With the larger log, the long day in SIM-DAY would pass without part 1 too. CT-STO keeps checking part 1 by itself, with
+a 32 KB log.
+
+**On a coaster,** through bench jobs, if the bench allows it: the time to read a full log, the time to move the old
+records, and that settings are kept. The report will say what was run.
+
+## Changes to grounding documents
+
+**Requirements**, sections 2 and 8:
+
+```diff
+-| MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |
++| MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Implemented | `drink_monitoring.rs`. Each log record holds the day's total, so drinks that are no longer in the log still count. |
+-| NVM-04 | When the log is full, the oldest entries shall be overwritten. | Implemented | `historical/log_config.rs`. Capacity is 32 KB, estimated at 10-11 hours at one entry a minute. |
++| NVM-04 | The log shall hold at least the last 28 days. When it is full, the oldest entries shall be overwritten. | Implemented | `historical/log_config.rs`. Capacity is 2 MB, which is 28 days at one entry a minute and 100 more a day. |
+```
+
+**Architecture**, section 6.1:
+
+```diff
+-| `0x10412000` | `0x10FF6000` | About 11.9 MB | Unused |
+-| `0x10FF6000` | `0x10FFE000` | 32 KB | Consumption log |
++| `0x10412000` | `0x10DF6000` | About 9.9 MB | Unused |
++| `0x10DF6000` | `0x10FF6000` | 2 MB | Consumption log |
++| `0x10FF6000` | `0x10FFE000` | 32 KB | Former consumption log. Its records are moved at the first start after an update |
+```
+
+**Architecture**, section 6.3, and the picture in section 7.5, where "Find the first entry, 5 at a time" becomes "Skip
+the entries before the start time", and "Take the request and keep the lock" becomes "Take the request":
+
+```diff
+-Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp and the last
+-field. A full log holds 596 to 680 entries, which is 9.9 to 11.3 hours at one entry a minute.
++Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp, the total and the
++last field. A full log holds 43,436 to 43,520 entries, which is about 30 days at one entry a minute.
++
++The timestamp is the time that the total was worked out, not the time of writing. After a restart, the day's total is
++restored from today's entries, oldest first. After each one it is the larger of the total so far plus the entry's
++consumption, and the entry's own total. Drinks that have been erased from the log are therefore still counted. The first
++entry after a restart has a total of 0, because it is written before the total is restored.
++
++Reading goes through the log once, from the oldest entry, and lets other tasks run after each 4 KB. The time of every
++entry is checked, because the clock can have been changed. The drink monitor leaves out entries with a time that is still
++to come. Clearing erases one sector at a time and leaves out empty ones, because interrupts are off during an erase. A
++request to read the log during clearing is answered as if it were empty.
++
++Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
++copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
+```
+
+**Verification plan**, section 3.3, in the row for CT-STO, and section 3.5, in the row for SIM-DAY:
+
+```diff
+-log wraps and drops the oldest;
++log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log;
+```
+
+```diff
+-checking totals, rates, targets, log and screens each hour, then midnight |
++checking totals, rates, targets, log and screens each hour, then midnight; a restart in the evening |
+```
+
+**Verification plan**, section 6, known start:
+
+```diff
+-- **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
++- **Known start:** each run erases the settings and history area (2 MB + 40 KB at `0x10DF6000`), then flashes the bootloader and
+```
+
+**Verification plan**, section 9:
+
+```diff
+-| MON-08 | CT-MON, CT-STO | HT-05 |
++| MON-08 | UT-CALC, CT-MON, CT-STO, SIM-DAY | HT-05 |
+-| MON-07 | UT-CALC, CT-MON | HT-05 |
++| MON-07 | UT-CALC, CT-MON, CT-STO | HT-05 |
+-| NVM-02 | UT-LOG, UT-SET | RT-04 |
++| NVM-02 | UT-LOG, UT-SET, CT-STO | RT-04 |
+```
+
+**Open items:** none.
+
+**UI specification:** none.
+
+## Amendment 1: a log that covers a month
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | |
+
+Clearing a full log takes four times as long as with 512 KB, and records stay in the log for a month. Two additions deal
+with that:
+
+- **The drink monitor does not wait while the log is cleared.** Until now, the storage task locks the queues of requests
+  for as long as it uses the flash. The drink monitor would stand still for an estimated 25 seconds. With this change,
+  the queues are locked only to take a request. A request to read the log during clearing is answered at once, as if the
+  log were empty.
+- **Only records from the time asked for count.** Until now, the coaster looks for the first record of the last hour, or
+  of the day, and counts all that come after it, whatever their time. If the clock has been set to a later date by
+  mistake, the records from then count until they are overwritten. That took 11 hours, and would now take a month. With
+  this change, the time of each record is checked, and records with a time that is still to come are left out.
+
+**Without them,** the coaster would not notice drinks for a while after "Clear logged data", and a mistake with the clock
+could make the total wrong for a month.
+
+**Drawback:** after the clock is set back, drinks with a later time are left out after a restart, until that time has
+come.
+
+**User interface:** no screen has a new design.
+
+**Verification:** CT-STO checks that the log can be used while it is cleared, and that only records from the time asked
+for are read. CT-MON checks that drinks logged while the clock was ahead do not count after a restart. All three were
+seen to fail first.
+
+**Changes to the architecture.** These are included in the text above: in section 6.3, checking the time of every entry,
+leaving out those with a time that is still to come, and answering a request during clearing. In the picture in section
+7.5, the storage task no longer keeps the lock.

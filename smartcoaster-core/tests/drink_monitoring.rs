@@ -53,11 +53,10 @@ fn time(day: u32, hour: u32) -> NaiveDateTime {
 
 /// Logs a drink as it would have been before the restart
 async fn log_drink(at: NaiveDateTime, amount: f32) {
-    RTC_TIME_UPDATE.sender().send(at);
     let target = MonitoringTargetPeriodOptions::Daily;
     let record = DrinkMonitorLogData::new(0.0, 0, target, 0.0, NaiveTime::default(), amount);
     let mut log = HistoricalLogAccessor::new(log_config());
-    log.log_data(record).await;
+    log.log_data(at, record).await;
     process_log_queues(&STORAGE).await;
 }
 

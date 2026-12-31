@@ -16,7 +16,7 @@ use crate::application::application_state::ApplicationState;
 use crate::application::messaging::{ApplicationChannelSubscriber, ApplicationMessage};
 use crate::drink_monitor::calculations::{
     day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
-    total_for_today,
+    total_for_today, total_with_record,
 };
 use crate::drink_monitor::log_data::DrinkMonitorLogData;
 use crate::drink_monitor::messaging::{
@@ -216,8 +216,8 @@ where
     async fn update_hourly_consumption_rate(&mut self) {
         trace!("Updating hourly consumption rate");
 
-        let current_date_time = self.rtc_accessor.get_date_time();
-        let time_stamp_one_hour_ago = last_hour_start(current_date_time);
+        let now = self.rtc_accessor.get_date_time();
+        let time_stamp_one_hour_ago = last_hour_start(now);
 
         debug!(
             "Retrieving logs for hourly consumption rate calculation since {}",
@@ -253,6 +253,8 @@ where
                     );
                     break 'process_log_data;
                 }
+                // From when the clock was set to a later time
+                HistoricalLogMessage::Record(entry) if entry.timestamp > now => {}
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
@@ -324,7 +326,7 @@ where
             self.daily_consumption_target_time,
             new_consumption,
         );
-        self.monitoring_log.log_data(snapshot).await;
+        self.monitoring_log.log_data(now, snapshot).await;
     }
 
     /// Sets internal monitoring mode state and retrieves associated target values.
@@ -385,7 +387,8 @@ where
     }
 
     async fn initialise_total_consumption(&mut self) {
-        let day_start = start_of_day(self.rtc_accessor.get_date_time());
+        let now = self.rtc_accessor.get_date_time();
+        let day_start = start_of_day(now);
 
         debug!("Retrieving logs for today's consumption");
         let mut total_consumption = 0.0;
@@ -418,6 +421,8 @@ where
                     );
                     break 'process_log_data;
                 }
+                // From when the clock was set to a later time
+                HistoricalLogMessage::Record(entry) if entry.timestamp > now => {}
                 HistoricalLogMessage::Record(entry) => {
                     total_entries += 1;
                     let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
@@ -425,7 +430,11 @@ where
                             error!("Failed to decode data from log");
                         })
                         .unwrap();
-                    total_consumption += log_entry.get_last_consumption();
+                    total_consumption = total_with_record(
+                        total_consumption,
+                        log_entry.get_last_consumption(),
+                        log_entry.total(),
+                    );
                     trace!(
                         "{} - consumption was {}",
                         Debug2Format(&entry.timestamp),

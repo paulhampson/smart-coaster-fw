@@ -152,7 +152,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 |---|---|---|
 | CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles, at rest and during a whole drink; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering |
-| CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
+| CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; 60-second read with a full log; power lost at every flash operation in turn, after which data must still be readable |
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy |
 | CT-LED | LED manager and controller | Pattern for each state; colour at each threshold; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
@@ -192,7 +192,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 
 | ID | Scenario |
 |---|---|
-| SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight |
+| SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight; a restart in the evening |
 | SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open |
 | SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
@@ -364,7 +364,7 @@ flowchart LR
   port. It passes the bootloader's port to `firmware-loader-cli` with `--port`.
 - **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
 - **Test program:** a Rust crate in this workspace, `smartcoaster-on-target` (section 6.1).
-- **Known start:** each run erases the settings and history area (40 KB at `0x10FF6000`), then flashes the bootloader and
+- **Known start:** each run erases the settings and history area (2 MB + 40 KB at `0x10DF6000`), then flashes the bootloader and
   application. Tests that change settings restore them.
 - **Real power cuts:** a USB hub whose power can be switched from the test program, for example with `uhubctl`. It may
   switch all its ports together, because everything on it goes off at the same time. Without one, SWD reset stands in for
@@ -610,8 +610,8 @@ the pull request that builds it.
 | MON-04 | CT-MON, SIM-DAY | HT-04 |
 | MON-05 | UT-CALC, CT-MON, SIM-DAY | HT-06 |
 | MON-06 | UT-CALC | HT-05 |
-| MON-07 | UT-CALC, CT-MON | HT-05 |
-| MON-08 | CT-MON, CT-STO | HT-05 |
+| MON-07 | UT-CALC, CT-MON, CT-STO | HT-05 |
+| MON-08 | UT-CALC, CT-MON, CT-STO, SIM-DAY | HT-05 |
 | MON-09 | CT-MON, CT-APP, SIM-SET | HT-13 |
 
 **Targets**
@@ -678,7 +678,7 @@ the pull request that builds it.
 | Requirement | Off device | On target |
 |---|---|---|
 | NVM-01 | CT-STO, SIM-SET | HT-10 |
-| NVM-02 | UT-LOG, UT-SET | RT-04 |
+| NVM-02 | UT-LOG, UT-SET, CT-STO | RT-04 |
 | NVM-03 | CT-MON, SIM-DAY | HT-12 |
 | NVM-04 | CT-STO | HT-12 |
 | NVM-05 | CT-STO | HT-15, HT-18 |

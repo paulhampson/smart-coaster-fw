@@ -12,13 +12,13 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-//! UT-CALC: the drink monitor's calculations. MON-03 to MON-07, TGT-04, SYS-08.
+//! UT-CALC: the drink monitor's calculations. MON-03 to MON-08, TGT-04, SYS-08.
 
 use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
 use proptest::prelude::*;
 use smartcoaster_core::drink_monitor::calculations::{
     day_average_rate, drink_volume, hours_left, last_hour_start, required_rate, start_of_day,
-    total_for_today,
+    total_for_today, total_with_record,
 };
 use smartcoaster_test_macros::req;
 
@@ -124,6 +124,20 @@ fn total_is_reset_when_the_clock_is_set_to_another_day() {
     ] {
         assert_eq!(total_for_today(800.0, counted_from, now), 0.0, "{now}");
     }
+}
+
+/// Each case is the total so far, then the drink and the total in the record
+#[test]
+#[req("MON-08", "SYS-08")]
+fn total_is_restored_from_each_record() {
+    // Nothing is missing from the log
+    assert_eq!(total_with_record(300.0, 200.0, 500.0), 500.0);
+    // Earlier drinks are no longer in the log
+    assert_eq!(total_with_record(0.0, 200.0, 1100.0), 1100.0);
+    // The first record after a restart is written before the total is restored
+    assert_eq!(total_with_record(1100.0, 0.0, 0.0), 1100.0);
+    // A drink before the total was restored
+    assert_eq!(total_with_record(1100.0, 150.0, 150.0), 1250.0);
 }
 
 #[test]
