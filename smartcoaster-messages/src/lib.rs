@@ -22,6 +22,7 @@ use minicbor::{CborLen, Decode, Encode};
 pub mod bootloader;
 pub mod custom_data_types;
 pub mod general;
+pub mod image_version;
 
 #[derive(Debug, PartialEq, Decode, Encode, CborLen)]
 pub enum GeneralMessages {

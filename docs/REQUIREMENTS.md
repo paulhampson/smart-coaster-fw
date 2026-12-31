@@ -157,7 +157,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-04 | Each 256-byte chunk shall be checked with a CRC32 and requested again if it is wrong. | Implemented | `firmware_download.rs` |
 | BOOT-05 | The whole image shall be checked with Ascon-Hash256 before it is installed; on a mismatch the existing firmware shall be kept. | Implemented | `firmware_download.rs` |
 | BOOT-06 | If new firmware does not confirm that it started, the next boot shall restore the previous version. | Implemented | `embassy-boot`; `main.rs` calls `mark_booted` |
-| BOOT-07 | The bootloader and host shall exchange their real version numbers. | Partial | The fields exist but are always 0.0.0. |
+| BOOT-07 | The bootloader and host shall exchange real version numbers: the bootloader its own, and the host that of the firmware image. | Implemented | Bootloaders and images up to release v2026.1.0 give 0.0.0, which means "not known". |
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu. | Proposed | TN: Feature list |
 | BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Planned | Review. Today the write fails part-way and the device resets. |

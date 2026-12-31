@@ -18,12 +18,13 @@ mod common;
 
 use common::{
     ACTIVE_SIZE, Coaster, CoasterResult, DFU_SIZE, HostResult, Sent, perfect_link, transfer,
+    transfer_from,
 };
 use proptest::prelude::*;
 use smartcoaster_messages::bootloader::CHUNK_SIZE;
 use smartcoaster_messages::bootloader::builder::BootloaderMessagesBuilder;
 use smartcoaster_messages::bootloader::chunk::ChunkResp;
-use smartcoaster_messages::custom_data_types::AsconHash256Bytes;
+use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::goodbye::GoodbyeReason::{
     self, DownloadHashMismatch, InstallingNewFirmware,
 };
@@ -153,6 +154,31 @@ fn the_coaster_sends_the_same_bytes_as_released_bootloaders() {
             vec![0, 7, 0x82, 4, 0x81, 0x81, 0x82, 0, 0x80],
         ]
     );
+}
+
+#[test]
+#[req("BOOT-07")]
+fn the_bootloader_and_the_image_give_their_versions() {
+    let coaster = Coaster::running(OLD);
+    let mut image = image(600);
+    image[192..216].copy_from_slice(b"SmartCoaster ver\xEA\x07\x01\x00\x02\x00\x00\x00");
+    let version = VersionNumber::new(0, 4, 1);
+    let result = transfer_from(version, &coaster, &image, perfect_link);
+
+    // HelloResp: bootloader, version 0.4.1
+    let hello_resp = vec![0, 11, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80, 0x83, 0, 4, 1];
+    assert_eq!(result.sent[1], Sent::ByCoaster(hello_resp));
+
+    let Sent::ByHost(ready) = &result.sent[2] else {
+        panic!("sent {:?}", result.sent[2]);
+    };
+    match decode_framed_message(ready) {
+        Ok((_, BootloaderMessages::ReadyToDownload(ready))) => {
+            assert_eq!(ready.version, VersionNumber::new(2026, 1, 2));
+        }
+        other => panic!("sent {other:?}"),
+    }
+    coaster.assert_starts(&image, "after the update");
 }
 
 // Whether the new firmware confirms that it started

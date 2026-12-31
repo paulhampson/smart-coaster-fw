@@ -24,3 +24,16 @@ __bootloader_state_end = ORIGIN(BOOTLOADER_STATE) + LENGTH(BOOTLOADER_STATE) - O
 
 __bootloader_dfu_start = ORIGIN(DFU) - ORIGIN(BOOT2);
 __bootloader_dfu_end = ORIGIN(DFU) + LENGTH(DFU) - ORIGIN(BOOT2);
+
+/* The version of this image, for the host tools to find. Its place must not change - see image_version.rs in
+ * smartcoaster-messages. The program follows it. */
+SECTIONS
+{
+    .image_version ADDR(.vector_table) + SIZEOF(.vector_table) : ALIGN(4)
+    {
+        KEEP(*(.image_version));
+        . = ALIGN(4);
+    } > FLASH
+} INSERT AFTER .vector_table;
+
+_stext = ADDR(.image_version) + SIZEOF(.image_version);

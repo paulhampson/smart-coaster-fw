@@ -48,6 +48,9 @@ use smartcoaster_core::hmi::messaging::{
 };
 use smartcoaster_core::weight::interface::hx711async::{Hx711Async, Hx711Gain};
 
+use smartcoaster_messages::custom_data_types::VersionNumber;
+use smartcoaster_messages::image_version;
+
 use embassy_rp::Peri;
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::i2c::{self, Config};
@@ -179,6 +182,13 @@ static BUILD_INFO: BuildInfo = BuildInfo {
     git_commit_hash_short: built_info::GIT_COMMIT_HASH_SHORT,
     git_dirty: built_info::GIT_DIRTY,
 };
+
+/// The version for the host tools to find in the image. `memory.x` puts it directly after the vector table.
+#[used]
+#[unsafe(link_section = ".image_version")]
+static IMAGE_VERSION: [u8; image_version::BLOCK_SIZE] = image_version::block(
+    VersionNumber::from_text(built_info::PKG_VERSION).expect("the version can be read"),
+);
 
 struct Core0HighPrioResources {
     hmi_inputs: HmiInputPins,

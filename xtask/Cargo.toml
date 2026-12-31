@@ -5,3 +5,4 @@ edition = "2024"
 publish = false
 
 [dependencies]
+smartcoaster-messages = { path = "../smartcoaster-messages", version = "0.2.0" }

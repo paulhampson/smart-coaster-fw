@@ -119,7 +119,7 @@ settings can be faked without further change.
 | ID | Check | Fails when |
 |---|---|---|
 | ST-1 | `cargo fmt --check` and `cargo clippy` for host and `thumbv6m-none-eabi` | Any difference, or any warning not in the crate's list of allowed existing findings (`[lints.clippy]` in its `Cargo.toml`) |
-| ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails |
+| ST-2 | Build bootloader, application (release and `test-cli`), command-line tool on three systems, and WASM | A build fails, or the application's `.bin` file does not hold its version |
 | ST-3 | Section sizes from the ELF files | Bootloader exceeds 64 KB less 256 bytes, application exceeds 2 MB, or static RAM grows more than 10% without the baseline being updated |
 | ST-4 | The release image contains no test command code | A `test_cli` symbol is found |
 | ST-5 | `cargo deny` | A dependency has a known vulnerability, an incompatible licence, or comes from an unapproved source. Unsound, unmaintained and yanked dependencies are reported but do not fail |
@@ -691,7 +691,7 @@ the pull request that builds it.
 | BOOT-04 | UT-MSG, UT-HOST, XFR | RT-04 |
 | BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | XFR | RT-08 |
-| BOOT-07 | UT-MSG, XFR | RT-04 |
+| BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
 
 **Host tools**
 

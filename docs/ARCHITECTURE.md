@@ -133,6 +133,7 @@ flowchart TD
     appsim["smartcoaster-sim<br/>simulated coaster that runs the application, for tests"]
 
     app --> appcore
+    app -- "image version" --> msgs
     appcore --> utils
     appcore --> menu
     bl --> blcore
@@ -144,6 +145,7 @@ flowchart TD
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
+    xtask -- "image version" --> msgs
     xtask -. "builds" .-> device
     xtask -. "builds" .-> hostside
 ```
@@ -910,9 +912,9 @@ sequenceDiagram
     participant F as DFU partition
 
     H->>B: Hello
-    B->>H: HelloResp(mode, version)
-    H->>H: Calculate Ascon-Hash256 of the image
-    H->>B: ReadyToDownload(size, version, hash)
+    B->>H: HelloResp(mode, bootloader version)
+    H->>H: Calculate Ascon-Hash256 of the image, and read its version
+    H->>B: ReadyToDownload(size, image version, hash)
     B->>H: ReadyToDownloadResponse(chunk size = 256)
     B->>H: ChunkReq(0)
     loop Until the whole image is received
@@ -943,7 +945,7 @@ Every message is a two-byte big-endian length followed by that many bytes of
 | Message | Direction | Variant | Fields | Total bytes |
 |---|---|---|---|---|
 | `Hello` | Host to device | General 0 | None | 6 |
-| `HelloResp` | Device to host | General 1 | Mode, version | 13 |
+| `HelloResp` | Device to host | General 1 | Mode, version | 13 to 19 |
 | `ReadyToDownload` | Host to device | Bootloader 0 | Size, version, hash (32 bytes) | About 50 to 90 |
 | `ReadyToDownloadResponse` | Device to host | Bootloader 1 | Chunk size | 9 |
 | `ChunkReq` | Device to host | Bootloader 2 | Chunk number | 7 or more |
@@ -956,7 +958,13 @@ Every message is a two-byte big-endian length followed by that many bytes of
   twice its size on the wire.
 - **The last chunk is padded with zeros.** The CRC32 (ISO-HDLC, little-endian) covers all 256 bytes. The image hash
   covers only the real image bytes.
+- **Versions:** 0.0.0 means "not known". Bootloaders up to release v2026.1.0 send it, and the host sends it for an image
+  that does not hold its version. Neither side acts on the version it receives.
 - **Buffers:** 1024 bytes on the device and 4096 on the host.
+
+The host finds the image's version in a block of 24 bytes that `memory.x` puts directly after the vector table, 192 bytes
+from the start of the image. It holds the text `SmartCoaster ver`, then major, minor and patch as two bytes each, lowest
+byte first, then two zero bytes. Its place and layout must not change, because tools in use look for it there.
 
 ### 8.5 Session states
 

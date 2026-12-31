@@ -14,23 +14,62 @@
 
 use minicbor::{CborLen, Decode, Encode};
 
-#[derive(Debug, PartialEq, Default, Encode, Decode, CborLen)]
+#[derive(Debug, PartialEq, Clone, Copy, Default, Encode, Decode, CborLen)]
 pub struct VersionNumber {
     #[n(0)]
-    major: u16,
+    pub(crate) major: u16,
     #[n(1)]
-    minor: u16,
+    pub(crate) minor: u16,
     #[n(2)]
-    patch: u16,
+    pub(crate) patch: u16,
 }
 
 impl VersionNumber {
-    pub fn new(major: u16, minor: u16, patch: u16) -> Self {
+    pub const fn new(major: u16, minor: u16, patch: u16) -> Self {
         Self {
             major,
             minor,
             patch,
         }
+    }
+
+    /// Reads a version such as `0.3.1`. A suffix that starts with `-` or `+` is left out.
+    ///
+    /// Gives `None` if the text is not a version, or a number is over 65535.
+    pub const fn from_text(text: &str) -> Option<Self> {
+        let text = text.as_bytes();
+        let mut numbers = [0u16; 3];
+        let mut position = 0;
+
+        let mut index = 0;
+        while index < numbers.len() {
+            if index > 0 {
+                if position >= text.len() || text[position] != b'.' {
+                    return None;
+                }
+                position += 1;
+            }
+
+            let start = position;
+            let mut number = 0u32;
+            while position < text.len() && text[position].is_ascii_digit() {
+                number = number * 10 + (text[position] - b'0') as u32;
+                if number > u16::MAX as u32 {
+                    return None;
+                }
+                position += 1;
+            }
+            if position == start {
+                return None;
+            }
+            numbers[index] = number as u16;
+            index += 1;
+        }
+
+        if position < text.len() && !matches!(text[position], b'-' | b'+') {
+            return None;
+        }
+        Some(Self::new(numbers[0], numbers[1], numbers[2]))
     }
 }
 

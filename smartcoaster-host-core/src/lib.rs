@@ -24,6 +24,7 @@ use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber}
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
+use smartcoaster_messages::image_version;
 use std::io::BufRead;
 
 pub use smartcoaster_messages::FrameError;
@@ -145,12 +146,16 @@ impl<const BUFFER_SIZE: usize> SmartcoasterHostFirmwareLoader<BUFFER_SIZE> {
                         let hash = AsconHash256Bytes::from_bytes(hash_bytes);
                         log::trace!("Hash calculated successfully");
 
+                        // An image that does not hold its version is sent as 0.0.0
+                        let version = image_version::find(&session.firmware_bytes)
+                            .unwrap_or(VersionNumber::new(0, 0, 0));
+
                         // Create and send a ReadyToDownload message
                         log::trace!("Creating ReadyToDownload message...");
                         let ready_to_download = BootloaderMessagesBuilder::new()
                             .ready_to_download()
                             .image_size_bytes(image_size_bytes)
-                            .version(VersionNumber::new(0, 0, 0)) // TODO get version number
+                            .version(version)
                             .hash(hash)
                             .build();
 

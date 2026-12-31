@@ -25,7 +25,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_usb::class::cdc_acm::{CdcAcmClass, State};
 use embedded_storage::nor_flash::NorFlash;
-use smartcoaster_bootloader_core::firmware_download::firmware_download;
+use smartcoaster_bootloader_core::firmware_download::{VersionNumber, firmware_download};
 use static_cell::StaticCell;
 
 bind_interrupts!(struct UsbIrqs {
@@ -37,6 +37,10 @@ const MAX_PACKET_SIZE: u8 = 64;
 // Accepted USB PID from pid.codes
 const USB_VID: u16 = 0x1209;
 const USB_PID: u16 = 0x4004;
+
+/// Worked out when the bootloader is built, so a version that cannot be read stops the build.
+const BOOTLOADER_VERSION: VersionNumber =
+    VersionNumber::from_text(env!("CARGO_PKG_VERSION")).expect("the version can be read");
 
 pub struct FirmwareDownloader {
     status_publisher: BootloaderStatusChannelPublisher<'static>,
@@ -106,9 +110,13 @@ impl FirmwareDownloader {
         // Do stuff with the class! We don't handle disconnection as it powers off the device anyway.
         let serial_usb_fut = async {
             info!("Connected");
-            firmware_download(&mut sender, &mut buffered_rx, &mut updater, |status| {
-                self.status_publisher.publish_immediate(status)
-            })
+            firmware_download(
+                &mut sender,
+                &mut buffered_rx,
+                &mut updater,
+                BOOTLOADER_VERSION,
+                |status| self.status_publisher.publish_immediate(status),
+            )
             .await;
         };
 
