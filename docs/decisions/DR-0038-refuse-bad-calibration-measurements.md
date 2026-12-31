@@ -26,6 +26,21 @@ The last two are wider than the issues say. If the coaster is **bumped once whil
 is enough to store 20 bits. After that every calibration gives an infinite gradient, with no way back. This was
 reproduced on a computer.
 
+### What a real scale gives
+
+The scale of the test coaster was read for 3 minutes on 2026-12-31, with firmware from `main` and nothing changed but the
+log level. The gradient is the one stored on it. No known mass was placed.
+
+| | |
+|---|---|
+| Stored calibration | Tare -3090.45, gradient **-0.61 g** for each step, 7 bits discarded |
+| Change for 500 g | About 820 steps, downwards |
+| Noise and drift | Readings stayed within 5 steps |
+| False readings | **One in 785 was -1**, about 3100 steps from the others. The cause is not known ([OI-0012](../OPEN_ITEMS.md) has a possible one) |
+
+One such reading among the 20 of a measurement moves the average by about 155 steps. That could pass for a mass. While
+the noise is measured, it would store about 16 bits.
+
 ## Decision
 
 1. **Ignore early presses.** Input that arrived before a prompt is discarded when the prompt is shown.
@@ -33,8 +48,10 @@ reproduced on a computer.
    and storing the old calibration.
 3. **Refuse a mass that is not detected.** The 500 g must change the reading by at least 100 steps, which is 5 g for each
    step. Otherwise calibration fails and the old calibration is kept.
-4. **Limit the bits to discard** to between 0 and 23, and let a new calibration lower the number.
-5. **Check the stored values at start-up,** as set out below.
+4. **Leave out false readings.** Each measurement still takes 20 readings. Those further from the middle one than 8 times
+   the usual distance, and than 8 steps, are not used.
+5. **Limit the bits to discard** to between 0 and 23, and let a new calibration lower the number.
+6. **Check the stored values at start-up,** as set out below.
 
 ```mermaid
 flowchart TD
@@ -44,8 +61,9 @@ flowchart TD
     check -- no --> keep["Show the error.<br/>Keep the old calibration"]
 ```
 
-The limit of 5 g comes from the drink monitor, which looks for changes of 10 g. The noise and gradient of a real
-scale are being read, to check that the limit suits it.
+The limit of 5 g comes from the drink monitor, which looks for changes of 10 g. The test coaster is 8 times better than
+that, and its noise and drift are 20 times below it. The reading may go up or down, because that depends on how the load
+cell is connected. On the test coaster it goes down.
 
 ### Wrong values already on coasters
 
@@ -58,6 +76,9 @@ Nothing is written at start-up. The stored format does not change, so older firm
 | 24 to 31 or 253 to 255 bits | "Not calibrated": the weight reads 0 g until the next calibration |
 | A tare or gradient that is infinite or not a number, or a gradient over 5 g for each step | The same |
 | 0 bits | Accepted as measured. Today the noise is measured again at each start, which could make the tare and gradient wrong |
+
+A wrong calibration that looks normal, such as one made with a lighter object, cannot be told from a good one and is used
+as it is.
 
 Calibrating puts all of them right. The user is not told that calibration is needed, as on a new coaster today.
 
@@ -92,6 +113,8 @@ No screen has a new design. What changes is which one is shown. The pictures are
 | Do nothing | No change | A missed step breaks weighing, sometimes for good |
 | Make only the changes the issues suggest | Smaller | A bumped scale could still never be repaired. A failed calibration would still replace the tare, and could change the bits under the old gradient |
 | Refuse only a change of exactly zero | Simplest | Noise nearly always gives a small change, so it would hardly ever work on a coaster |
+| Check only the size of the change, and not for false readings | Less code | One false reading could pass for a mass, or store a wrong number of bits |
+| Use the middle reading in place of the average | Also ignores false readings | It is a whole step, 0.6 g on the test coaster. An average is finer |
 | Set the limit from the old gradient | Could also find a wrong mass | There is no old gradient on a new coaster, and the old one may be the one that is wrong |
 | After a missing mass, go back to the settings or ask again, with no restart | Kinder to the user | It needs a new screen or message. The error screens need a restart until WGH-06 is built, and this can be part of it |
 | Treat 192 as "not calibrated" | One rule for all wrong values | It would remove a calibration that works |
@@ -99,6 +122,8 @@ No screen has a new design. What changes is which one is shown. The pictures are
 
 ## Consequences
 
+- False readings outside calibration are not changed. One still shows as a wrong weight for a quarter of a second. OI-0012
+  asks whether that matters, and will gain what was measured here.
 - `weight.rs` and `application_manager.rs` in `smartcoaster-core` change.
 - A coaster that shows wrong or meaningless weights because of a bad calibration shows 0 g instead.
 - While calibration runs, weights still use the old calibration.
@@ -114,7 +139,8 @@ No screen has a new design. What changes is which one is shown. The pictures are
 | Risk | How likely, and how serious | What we will do about it |
 |---|---|---|
 | A light object, or a hand on the coaster, is taken for the 500 g | Possible, serious. It happens today too | None. The firmware cannot tell a wrong mass. Calibrating again repairs it |
-| The mass is on the coaster in step 1 and removed in step 3, so weights come out negative | Unlikely, serious. It happens today too | None. A reversed load cell looks the same, and may be in use |
+| The mass is on the coaster in step 1 and removed in step 3, so weights come out negative | Unlikely, serious. It happens today too | None. A load cell connected the other way looks the same, and the test coaster has one |
+| Ten or more false readings in one measurement | Very unlikely. One was seen in 785 | Calibrating again repairs it |
 | A working coaster has steps of more than 5 g, and reads 0 g after the update | Very unlikely. It could hardly detect drinks | It can be calibrated again |
 | The noise is a little higher at one calibration than the next, and the number of bits goes up and down | Likely, harmless | The tare and gradient are measured with the same number of bits |
 | The power is cut in the moment when the three values are written | Very unlikely, serious | The time at risk falls from the whole calibration to three flash writes |
@@ -129,13 +155,17 @@ All but the one with very large noise fail on today's code. That one guards the 
 | UT-WGH, existing: no mass, and no noise. They lose their expected-failure marks, and get more cases: changes just under and over the limit, in both directions, and one reading that differs | WGH-05, WGH-03 |
 | UT-WGH, new: very large noise; 0 bits kept after a restart; the old calibration used and stored until the new one is complete, and after it fails | WGH-03, WGH-04, WGH-05 |
 | UT-WGH, new: each kind of wrong stored value in the table above, then a calibration that repairs it | WGH-04 |
+| UT-WGH, new: readings like those of the test coaster, with one to three false ones, with the mass and without it | WGH-02, WGH-05 |
 | CT-APP, existing: a press during "Please wait". It loses its expected-failure mark, and then checks that a new press works | WGH-02 |
 | SIM-CAL, new: through the screens, a press during "Please wait", then no mass. The error is shown, and after a restart the coaster still weighs correctly | WGH-02, WGH-04, WGH-05 |
 
 **One test is replaced,** because it checks the rule that this record removes. `bits_to_discard_never_go_down` becomes
 `calibration_replaces_the_bits_to_discard`, which calibrates over stored values of 1, 5, 20, 192 and 253.
 
-**On a coaster:** to be added, once the real scale has been read.
+**On a coaster:** if the bench allows it, the finished firmware will run on the test coaster, with the button operated by
+the debug probe. A press during "Please wait" must not move on, and calibrating with no mass must show the error and leave
+the stored calibration as it was. The pull request will say what was seen. A successful calibration needs somebody to
+place a 500 g mass, so it will not be tried there.
 
 ## Changes to grounding documents
 
@@ -192,9 +222,17 @@ In WGH-05, the sentences about #40 go:
 +  calibrated, the bits to discard are saved as soon as they are measured.
 +- A calibration with more than 5 g for each step cannot be used, because the drink monitor looks for changes of 10 g. This
 +  is how a missing mass is found. The request then fails, and the old calibration is kept.
++- Each of the three measurements leaves out readings that are far from the others. The scale gives a false one now and then.
 +- The saved values are checked at start-up. If they cannot be used, the scale counts as not calibrated. Firmware before
 +  [DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md) could save numbers of bits such as 192. Only the
 +  lowest 5 bits of the number count, as they did in that firmware.
+```
+
+**Open items**, OI-0012:
+
+```diff
+-Check on a coaster whether this happens, and whether it is ever taken as a vessel being moved.
++Check on a coaster whether this happens, and whether it is ever taken as a vessel being moved. On 2026-12-31, one reading in 785 on the test coaster was -1. Its cause is not known. Calibration leaves such readings out ([DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md)).
 ```
 
 **UI specification**, section 7.4:
@@ -216,7 +254,7 @@ In WGH-05, the sentences about #40 go:
 
 ```diff
 -| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; negative loads; sign extension at 24 bits; calibration with no mass placed |
-+| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; no noise and very large noise; negative loads; sign extension at 24 bits; calibration with no mass placed; a calibration that is not completed; stored values that cannot be used |
++| UT-WGH | Weight conversion and calibration | Counts to grams; noise bits discarded; no noise and very large noise; false readings; negative loads; sign extension at 24 bits; calibration with no mass placed; a calibration that is not completed; stored values that cannot be used |
 -| SIM-CAL | Calibrate through the screens, then check a known mass |
 +| SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
 ```
