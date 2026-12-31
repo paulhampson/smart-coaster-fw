@@ -447,6 +447,7 @@ check('HOST-03: can disconnect while the web module loads', async (t) => {
 for (const [name, endFirstLoad] of [
     ['ends late', (route) => route.continue()],
     ['fails', (route) => route.abort()],
+    ['never ends', () => {}],
 ]) {
     check(`HOST-03: can connect again while the web module loads, if the first load ${name}`, async (t) => {
         const {page, flashAfterRestart} = await openPage(t);
@@ -468,7 +469,7 @@ for (const [name, endFirstLoad] of [
         await connect(page);
         await page.waitForFunction(
             () => document.getElementById('log').textContent.match(/Starting firmware upload/g)?.length === 2);
-        // Time for the second upload to start, if it does not wait for the first load
+        // Time for the second upload to start
         await page.waitForTimeout(100);
         await endFirstLoad(firstLoad);
 

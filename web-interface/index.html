@@ -149,13 +149,22 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
     /** Each connection has its own reader. False once the user has chosen Disconnect, even if they have connected again. */
     const isStillOpen = (connection) => isConnected && reader === connection;
 
-    // One load at a time. A second one would replace the module that an upload is using
-    let moduleLoad = Promise.resolve();
-    const loadModule = () => {
-        // If the load before this one failed, try again
-        moduleLoad = moduleLoad.catch(() => {}).then(() => init());
-        return moduleLoad;
-    };
+    let isModuleLoaded = false;
+    let lastInit = Promise.resolve();
+
+    /** Each call fetches the module for itself, so that a fetch that is stuck holds up nobody else. */
+    async function loadModule() {
+        if (isModuleLoaded) {
+            return;
+        }
+        const response = await fetch('pkg/smartcoaster_host_core_bg.wasm');
+        // Wait for all of it here, not in init()
+        await response.clone().arrayBuffer();
+        // One at a time. After one has worked, init() does nothing, so it never replaces a module that is in use
+        lastInit = lastInit.catch(() => {}).then(() => init({module_or_path: response}));
+        await lastInit;
+        isModuleLoaded = true;
+    }
 
     const BUFFER_SIZE = 4096;
     const READ_TIMEOUT = 5000;
