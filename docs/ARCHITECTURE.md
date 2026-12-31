@@ -182,7 +182,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 |---|---|---|
 | `application` | `ApplicationManager` owns the application state. `LedManager` chooses LED patterns. `WeighingManager` runs the scale and answers requests. | - |
 | `drink_monitor` | Turns weight changes into consumption, rates and targets, and writes the consumption log. The sums are plain functions in `calculations`, which use no tasks, channels or clock. | - |
-| `hmi` | Encoder and button input, the display manager and all screens. `Recorder` keeps a copy of what the display was sent, for tests. | `DISPLAY_MIRROR`, which holds that copy |
+| `hmi` | Encoder and button input, the display manager and all screens. `Recorder` keeps a copy of the picture on the display, for tests. `ChangedRows` uses it to leave out rows that have not changed. | `DISPLAY_MIRROR`, which holds that copy |
 | `led` | Draws LED animations and sends them to the LED ring. | `Ws2812Output`, which sends colours to the LED ring |
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
@@ -342,10 +342,11 @@ flowchart TB
 Things to know:
 
 - **Tasks at the same level cooperate.** A task keeps the processor until it reaches an `.await` that has to wait.
-- **The display blocks its level.** The SH1106 driver uses blocking I2C and sends the whole 1024-byte frame each
-  time. The bus runs at 400 kHz, the most that the display is made for, so that takes about 30 ms (*measured*). The other
-  low-priority tasks wait during each frame. There are at least 33 ms between frames. A redraw that falls due sooner is
-  delayed until then, not dropped.
+- **The display blocks its level.** The SH1106 driver uses blocking I2C, and the other low-priority tasks wait during each
+  frame. The bus runs at 400 kHz, the most that the display is made for. A whole frame takes about 30 ms (*measured*).
+  There are at least 33 ms between frames. A redraw that falls due sooner is delayed until then, not dropped.
+- **Only changed rows are sent.** The application leaves out each of the 8 rows that has not changed. One more row is sent
+  with each redraw, in turn, so that a disturbed picture is repaired after 8 redraws. The bootloader sends whole frames.
 - **A display that does not answer cannot stop the coaster.** A reset can leave the display holding the I2C data line low.
   Before the bootloader and the application set up I2C, they free the line with clock pulses. A write that has not finished
   after 50 ms is given up and logged. The code is `display_bus` in `smartcoaster-shared-utils`.

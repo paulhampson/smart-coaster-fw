@@ -44,6 +44,7 @@ use {defmt_rtt as _, panic_probe as _};
 
 use assign_resources::assign_resources;
 use defmt::{Debug2Format, error, info};
+use smartcoaster_core::hmi::changed_rows::ChangedRows;
 use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
 use smartcoaster_core::hmi::debouncer::Debouncer;
 use smartcoaster_core::hmi::display::DisplayManager;
@@ -508,7 +509,8 @@ async fn display_task(
 
     let settings = FlashSettingsAccessor;
     let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
-    let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
+    let changed_rows = ChangedRows::new(display_interface, &DISPLAY_MIRROR);
+    let display = Recorder::graphics_mode(changed_rows, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
         display,
         app_subscriber,

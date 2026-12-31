@@ -159,7 +159,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
-| CT-DSP | Display manager | An input just after a redraw is shown once 33 ms have passed; several share one redraw |
+| CT-DSP | Display manager and changed rows | An input just after a redraw is shown once 33 ms have passed; several share one redraw; only changed rows and one more are sent; a disturbed row and a failed write are repaired |
 
 ### 3.4 L2: golden screen images
 
@@ -316,12 +316,13 @@ with the stored calibration, and is refused if there is none.
 ## 5. Display capture
 
 A **recorder** sits between the `sh1106` driver and its I2C interface. It forwards everything and keeps a copy of what the
-display accepted.
+display accepted. Behind it, `ChangedRows` leaves out rows that the display already holds. The copy is still the whole
+picture.
 
 ```mermaid
 flowchart LR
     screens["Screens"] --> gm["sh1106 GraphicsMode"] --> rec["Recorder"]
-    rec --> i2c["I2C"] --> panel["Display"]
+    rec --> rows["ChangedRows"] --> i2c["I2C"] --> panel["Display"]
     rec --> mir["DISPLAY_MIRROR<br/>static, about 1 KB"]
     mir -- "test image: display dump" --> usb["USB serial"]
     mir -- "either image: memory read" --> swd["SWD"]
@@ -683,6 +684,7 @@ the pull request that builds it.
 | DSP-10 | CT-APP, SIM-SET | HT-14 |
 | DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
 | DSP-18 | UT-BUS, CT-DSP | HT-08 |
+| DSP-19 | CT-DSP | - |
 
 **Settings and input**
 

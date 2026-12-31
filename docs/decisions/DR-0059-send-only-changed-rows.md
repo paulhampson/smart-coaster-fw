@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Not yet approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | DSP-19, new. DSP-18 |
 | **Related** | Issue [#83](https://github.com/paulhampson/smart-coaster-fw/issues/83). Builds on [DR-0053](DR-0053-faster-screen-redraw.md), which stays in force. [DR-0010](DR-0010-display-recorder-and-golden-images.md). Architecture, sections 3 and 4. Verification plan, sections 3.3, 5 and 9 |
 
