@@ -39,7 +39,7 @@ fn stored_brightness_and_timeout_are_used() {
         ),
         (
             SettingsAccessorId::DisplayTimeoutMinutes,
-            SettingValue::SmallUInt(1),
+            SettingValue::SmallUInt(5),
         ),
     ]);
 
@@ -60,8 +60,8 @@ fn stored_brightness_and_timeout_are_used() {
             assert!(!panel.is_blank());
             assert!(panel.frame() != start_up, "the screen did not change");
 
-            // Goes blank a minute after the last activity
-            wait_ms(58_000).await;
+            // Goes blank 5 minutes after the last activity
+            wait_ms(4 * 60_000 + 58_000).await;
             assert!(!panel.is_blank());
             wait_ms(2_000).await;
             assert!(panel.is_blank());
