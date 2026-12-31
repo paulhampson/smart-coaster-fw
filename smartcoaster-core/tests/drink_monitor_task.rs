@@ -449,7 +449,6 @@ fn messages_are_read_after_a_scale_error() {
 }
 
 #[test]
-#[should_panic(expected = "issue #14:")]
 #[req("WGH-05")]
 fn messages_are_read_after_a_scale_error_while_settling() {
     let (scale, sent) = (scale(500.0), Sent::default());
@@ -459,10 +458,69 @@ fn messages_are_read_after_a_scale_error_while_settling() {
         scale.0.set(Err(()));
         wait_ms(NOTICED_MS).await;
         assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
-        assert_eq!(
-            messages_taken(40).await,
-            40,
-            "issue #14: the drink monitor stopped reading application messages"
-        );
+        assert_eq!(messages_taken(40).await, 40);
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn messages_are_read_after_a_scale_error_at_the_start() {
+    let (scale, sent) = (Scale(Cell::new(Err(()))), Sent::default());
+    run_slowly(async {
+        clean_start(&RamFlash::new(), morning()).await;
+        run_monitor(&scale, &settings(), &sent, async {
+            wait_ms(START_MS).await;
+            assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+            assert_eq!(messages_taken(40).await, 40);
+
+            // The first weight after the error is not a vessel being placed
+            put(&scale, 500.0).await;
+            assert_eq!(substates(&sent.take()), []);
+            put(&scale, 0.0).await;
+            put(&scale, 350.0).await;
+            let updates = sent.take();
+            assert_eq!(
+                substates(&updates),
+                [Substate::VesselRemoved, Substate::VesselPlaced]
+            );
+            assert_last(&updates, Update::TotalConsumed(150.0));
+        })
+        .await;
+    });
+}
+
+#[test]
+#[req("WGH-05", "MON-03")]
+fn a_drink_is_counted_after_a_scale_error_while_settling() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        put(&scale, 0.0).await;
+        sent.take();
+        scale.0.set(Ok(350.0));
+        wait_ms(300).await;
+        scale.0.set(Err(()));
+        wait_ms(NOTICED_MS).await;
+        assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+
+        put(&scale, 350.0).await;
+        let updates = sent.take();
+        assert_eq!(substates(&updates), [Substate::VesselPlaced]);
+        assert_last(&updates, Update::TotalConsumed(150.0));
+    });
+}
+
+#[test]
+#[req("WGH-05")]
+fn each_scale_error_is_sent_once() {
+    let (scale, sent) = (scale(500.0), Sent::default());
+    monitor(morning(), &scale, &sent, async {
+        for _ in 0..2 {
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            // Each message makes the monitor read the scale again
+            assert_eq!(messages_taken(10).await, 10);
+            assert_eq!(substates(&sent.take()), [SCALE_ERROR]);
+            put(&scale, 500.0).await;
+        }
     });
 }

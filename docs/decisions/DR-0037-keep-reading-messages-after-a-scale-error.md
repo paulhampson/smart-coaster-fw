@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | WGH-05, whose status does not change. WGH-06 stays Planned, with a new note |
 | **Related** | Fixes [#14](https://github.com/paulhampson/smart-coaster-fw/issues/14). Not fixed here: [#15](https://github.com/paulhampson/smart-coaster-fw/issues/15), [#57](https://github.com/paulhampson/smart-coaster-fw/issues/57). Follows [DR-0012](DR-0012-drink-monitor-and-application-component-tests.md), [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) and [DR-0031](DR-0031-display-timeout-while-monitoring.md) |
 
@@ -155,6 +155,6 @@ Applied after approval. The UI specification does not change.
 **Verification plan**, section 3.3:
 
 ```diff
--| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
-+| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles and at rest; totals and last-hour figure restored after a restart; midnight while the vessel is on or off; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
+-| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
++| CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles and at rest; totals and last-hour figure restored after a restart; midnight while the vessel is on or off, and a drink just after it; target changes while running; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 ```

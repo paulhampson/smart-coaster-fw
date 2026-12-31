@@ -81,6 +81,27 @@ fn scale_fault_while_monitoring() {
 
 #[test]
 #[req("WGH-05")]
+fn scale_fault_as_a_vessel_is_lifted() {
+    let mut coaster = calibrated_coaster("scale-lifted");
+    load(&mut coaster, 400.0);
+    // Fails before the new weight is steady
+    coaster.send("weight set 0");
+    coaster.advance(0.5);
+    coaster.send("fault scale on");
+    coaster.advance(5.0);
+    assert_eq!(coaster.value("status", "substate"), "Error");
+    // More input than the application channel has room for
+    coaster.turn(30);
+    coaster.click();
+    check_input(&mut coaster, &mut Menu::new());
+
+    // The message is sent once, so it does not keep the display on
+    coaster.advance(31.0 * 60.0);
+    assert!(coaster.screen().iter().all(|pixel| *pixel == 0));
+}
+
+#[test]
+#[req("WGH-05")]
 fn scale_fault_in_settings() {
     let mut coaster = calibrated_coaster("scale-settings");
     load(&mut coaster, 400.0);

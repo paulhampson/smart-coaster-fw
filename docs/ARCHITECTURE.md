@@ -690,7 +690,8 @@ stateDiagram-v2
     WaitingForActivity --> Error: scale error
     VesselPlaced --> Error: scale error
     VesselRemoved --> Error: scale error
-    Error --> [*]: restart needed, see below
+    Error --> VesselPlaced: scale works, stable gain over 10 g
+    Error --> VesselRemoved: scale works, stable loss over 10 g
 ```
 
 A weight is stable when four readings in a row are within 5 g.
@@ -698,13 +699,12 @@ A weight is stable when four readings in a row are within 5 g.
 Between messages the drink monitor compares each reading with the one before. It keeps the last reading when a message
 arrives, so a change at that moment is not missed.
 
-The error message asks the user to restart the coaster. What the drink monitor does until then depends on when the scale
-failed:
+When the scale fails, the drink monitor sends the error once. It must not stop reading its messages, because a full
+`APP_CHANNEL` stops the button and encoder. So it returns to its main loop and keeps trying the scale:
 
-- **While it waited for a stable weight:** it stops for good, and no longer reads its messages
-  ([#14](https://github.com/paulhampson/smart-coaster-fw/issues/14)).
-- **At any other time:** each message it gets makes it try the scale again. If the scale still fails, it sends the error
-  again. If the scale works, monitoring carries on, but the screen shows the error until the vessel is next moved.
+- Once the scale works, it compares the weight with the last stable one, so a drink taken meanwhile is counted.
+- The error message asks the user to restart the coaster. It stays on the screen until a vessel is next moved, even if the
+  scale works before that.
 
 ```mermaid
 sequenceDiagram
@@ -1092,7 +1092,8 @@ The application records its version, git commit and tag at build time with the `
 - **Keep flash work in the storage task.** Other tasks use the accessors.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
 - **Errors:**
-  - Scale errors during monitoring, calibration and test mode show a message and need a restart.
+  - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
+    and monitoring carries on once the scale works.
   - Display, clock and storage errors are logged, and the device carries on.
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
