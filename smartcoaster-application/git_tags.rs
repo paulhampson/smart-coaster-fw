@@ -24,14 +24,27 @@ pub fn tags_on_head(folder: &Path) -> Option<String> {
     Some(tags.lines().collect::<Vec<_>>().join(" "))
 }
 
-/// The output of a git command, or `None` if it fails.
+/// Variables that choose the repository or a part of it. Git sets some of them for hooks, and they would override the
+/// folder.
+const REPOSITORY_VARIABLES: [&str; 9] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_SHALLOW_FILE",
+    "GIT_GRAFT_FILE",
+];
+
+/// The output of a git command on the repository that the folder is in, or `None` if it fails.
 pub fn git(folder: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args(args)
-        .output()
-        .ok()?;
+    let mut command = Command::new("git");
+    for variable in REPOSITORY_VARIABLES {
+        command.env_remove(variable);
+    }
+    let output = command.arg("-C").arg(folder).args(args).output().ok()?;
     let text = String::from_utf8(output.stdout).ok()?;
     output.status.success().then(|| text.trim_end().to_string())
 }
