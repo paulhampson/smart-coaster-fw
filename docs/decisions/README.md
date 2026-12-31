@@ -38,6 +38,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0028](DR-0028-pass-on-drink-updates-in-every-state.md) | Pass on drink updates in every application state | Approved |
 | [DR-0031](DR-0031-display-timeout-while-monitoring.md) | Let the display time out while monitoring | Approved |
 | [DR-0035](DR-0035-say-when-an-update-has-completed.md) | Say when an update from the command-line tool has completed | Approved |
+| [DR-0036](DR-0036-start-the-new-day-first.md) | Start the new day before anything uses the total, and send the reset | Approved |
 
 ## Status
 

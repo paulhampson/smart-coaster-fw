@@ -193,8 +193,16 @@ fn a_day_of_drinks_is_counted() {
     }
     assert!(events.next().is_none());
 
-    // A drink straight after midnight can be left out of the new day (issue #54), so this one is a few minutes later
+    // The figures are up to a minute old, so the new day shows by now
     let tomorrow = today.succ_opt().unwrap();
+    wait_until(&mut coaster, tomorrow.and_hms_opt(0, 1, 10).unwrap());
+    diary.check(&mut coaster);
+    // Nothing has moved since 23:00, so the display is blank. A turn wakes it, on a layout that shows the total and target
+    coaster.turn(1);
+    coaster.advance(1.0);
+    screens.add_pixels("midnight", coaster.screen());
+    coaster.turn(-1);
+
     wait_until(&mut coaster, tomorrow.and_hms_opt(0, 5, 0).unwrap());
     load(&mut coaster, 0.0);
     diary.0.push((now(&mut coaster), 70.0));

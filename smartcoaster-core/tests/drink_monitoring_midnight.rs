@@ -33,7 +33,6 @@ fn time(day: u32, hour: u32, minute: u32) -> NaiveDateTime {
 }
 
 #[test]
-#[should_panic(expected = "issue #12:")]
 #[req("MON-05", "MON-06")]
 fn a_new_day_starts_at_midnight() {
     let settings = MemorySettings::with(&[
@@ -83,7 +82,7 @@ fn a_new_day_starts_at_midnight() {
             assert_eq!(
                 (total_is_sent, target_rate),
                 (true, Some(100.0)), // 2000 ml in 20 hours
-                "issue #12: yesterday's total is still in use"
+                "yesterday's total is still in use"
             );
         };
         run_monitor(&scale, &settings, &sent, script).await;

@@ -74,7 +74,7 @@ where
             hourly_consumption_target: 0.0,
             daily_consumption_target: 0,
             target_mode: MonitoringTargetPeriodOptions::Hourly,
-            monitoring_start_time: rtc_accessor.get_date_time(),
+            monitoring_start_time: start_of_day(rtc_accessor.get_date_time()),
             rtc_accessor,
             total_consumption: 0.0,
             daily_consumption_target_time: Default::default(),
@@ -165,18 +165,21 @@ where
             .await;
     }
 
-    async fn update_day_average_consumption_rate(&mut self) -> f32 {
-        // daily reset logic
-        let current_date_time = self.rtc_accessor.get_date_time();
-        self.total_consumption = total_for_today(
-            self.total_consumption,
-            self.monitoring_start_time,
-            current_date_time,
-        );
-        self.monitoring_start_time = start_of_day(current_date_time);
+    /// Sets the total to 0 and sends it, if the date has changed since the last call.
+    async fn start_new_day_if_due(&mut self, now: NaiveDateTime) {
+        let today = start_of_day(now);
+        if self.monitoring_start_time == today {
+            return;
+        }
+        self.total_consumption =
+            total_for_today(self.total_consumption, self.monitoring_start_time, now);
+        self.monitoring_start_time = today;
+        self.send_monitoring_update(DrinkMonitoringUpdate::TotalConsumed(self.total_consumption))
+            .await;
+    }
 
-        // calculate the rate and notify the system
-        let consumption_rate = day_average_rate(self.total_consumption, current_date_time.time());
+    async fn update_day_average_consumption_rate(&mut self, now: NaiveTime) -> f32 {
+        let consumption_rate = day_average_rate(self.total_consumption, now);
         self.send_monitoring_update(DrinkMonitoringUpdate::DayAverageHourlyConsumptionRate(
             consumption_rate,
         ))
@@ -246,11 +249,10 @@ where
         }
     }
 
-    async fn update_targets(&mut self) {
+    async fn update_targets(&mut self, now: NaiveTime) {
         match self.target_mode {
             MonitoringTargetPeriodOptions::Daily => {
-                let current_time = self.rtc_accessor.get_date_time().time();
-                let hours_left = hours_left(current_time, self.daily_consumption_target_time);
+                let hours_left = hours_left(now, self.daily_consumption_target_time);
                 self.send_monitoring_update(DrinkMonitoringUpdate::LastHour(hours_left == 1.0))
                     .await;
 
@@ -283,9 +285,14 @@ where
         .await;
     }
 
+    /// Adds a drink, or 0, to the day's total, and works out everything that depends on it.
     async fn update(&mut self, new_consumption: f32) {
-        self.update_targets().await;
-        self.update_day_average_consumption_rate().await;
+        // One time for all of it, so that midnight cannot fall in between
+        let now = self.rtc_accessor.get_date_time();
+        self.start_new_day_if_due(now).await;
+        self.total_consumption += new_consumption;
+        self.update_targets(now.time()).await;
+        self.update_day_average_consumption_rate(now.time()).await;
 
         let snapshot = DrinkMonitorLogData::new(
             self.hourly_consumption_target,
@@ -461,7 +468,6 @@ where
                         self.update_monitoring_substate(MonitoringStateSubstates::VesselPlaced)
                             .await;
                         let consumption = drink_volume(vessel_placed_weight, new_stable_weight);
-                        self.total_consumption += consumption;
 
                         // this is not strictly accurate, but only for up to a minute and makes things more responsive,
                         // with less penalty caused by reading the flash for the history
