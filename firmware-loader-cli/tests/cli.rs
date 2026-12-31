@@ -28,6 +28,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const OLD: &[u8] = b"old firmware";
+const COMPLETED: &str =
+    "Firmware transfer completed - please wait for device to load firmware and boot";
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// Held while a pseudo-terminal is made and while a program is started. A program that inherited the coaster's end would
@@ -71,17 +73,17 @@ struct Finished {
 impl Tool {
     /// Starts the tool. Its output goes to files, because it would stop if it filled a pipe.
     fn start(folder: &Path, args: &[&str]) -> Self {
-        let stderr = File::create(folder.join("stderr")).unwrap();
-        Self::start_with_stderr(folder, args, stderr)
+        let output = |name| File::create(folder.join(name)).unwrap();
+        Self::start_with_output(folder, args, output("stdout"), output("stderr"))
     }
 
-    fn start_with_stderr(folder: &Path, args: &[&str], stderr: File) -> Self {
+    fn start_with_output(folder: &Path, args: &[&str], stdout: File, stderr: File) -> Self {
         let _guard = STARTING.lock().unwrap_or_else(|e| e.into_inner());
         let process = Command::new(env!("CARGO_BIN_EXE_firmware-loader-cli"))
             .args(args)
             .env_remove("RUST_LOG")
             .stdin(Stdio::null())
-            .stdout(File::create(folder.join("stdout")).unwrap())
+            .stdout(stdout)
             .stderr(stderr)
             .spawn()
             .unwrap();
@@ -184,15 +186,13 @@ fn installs_a_firmware_file() {
 
 #[test]
 #[req("HOST-04")]
-#[should_panic(expected = "issue #50:")]
 fn says_that_the_transfer_completed() {
     let update = update("completed", &image(1000), Behaviour::Normal, &[]);
 
     assert_eq!(update.outcome, Outcome::Finished);
-    assert!(
-        update.tool.stdout.contains("Firmware transfer completed"),
-        "issue #50: the tool does not say that the transfer completed"
-    );
+    assert_eq!(update.tool.status.code(), Some(0));
+    let stdout = update.tool.stdout;
+    assert_eq!(stdout.lines().last(), Some(COMPLETED), "{stdout}");
 }
 
 #[test]
@@ -208,6 +208,7 @@ fn reports_a_rejected_image() {
         stderr.contains("The coaster rejected the firmware because it arrived damaged. It keeps its old firmware."),
         "{stderr}"
     );
+    assert!(!update.tool.stdout.contains(COMPLETED));
 }
 
 #[test]
@@ -220,17 +221,18 @@ fn reports_a_coaster_that_is_unplugged() {
     assert!(update.flash.starts_with(OLD));
     assert_eq!(update.tool.status.code(), Some(1));
     assert!(update.tool.stderr.contains("Serial read error"));
+    assert!(!update.tool.stdout.contains(COMPLETED));
 }
 
-/// Runs an update with the progress bar on a terminal, because it is not shown anywhere else. Gives the chunk counts
-/// that were shown, as (sent, total).
-fn shown_progress(test: &str, image: &[u8]) -> Vec<(u32, u32)> {
+/// Runs an update with all output on a terminal, because the progress bar is not shown anywhere else. Gives everything
+/// that was sent to the terminal.
+fn terminal_output(test: &str, image: &[u8]) -> String {
     let folder = folder(test);
     let file = folder.join("firmware.bin");
     fs::write(&file, image).unwrap();
     let (coaster_end, host_end) = pseudo_terminal();
     let (mut screen, terminal) = pseudo_terminal();
-    let stderr = File::options()
+    let output = File::options()
         .read(true)
         .write(true)
         .open(terminal.name().unwrap())
@@ -239,7 +241,8 @@ fn shown_progress(test: &str, image: &[u8]) -> Vec<(u32, u32)> {
     let coaster = coaster(coaster_end, Behaviour::Normal);
     let port = host_end.name().unwrap();
     let args = ["--port", &port, file.to_str().unwrap()];
-    let tool = Tool::start_with_stderr(&folder, &args, stderr).finish();
+    let tool =
+        Tool::start_with_output(&folder, &args, output.try_clone().unwrap(), output).finish();
     drop(host_end);
     assert!(tool.status.success());
     assert!(coaster.join().unwrap().1.starts_with(image));
@@ -254,7 +257,12 @@ fn shown_progress(test: &str, image: &[u8]) -> Vec<(u32, u32)> {
             Err(e) => panic!("the screen could not be read: {e}"),
         }
     }
-    let shown = String::from_utf8_lossy(&shown);
+    String::from_utf8_lossy(&shown).into_owned()
+}
+
+/// The chunk counts that an update showed, as (sent, total).
+fn shown_progress(test: &str, image: &[u8]) -> Vec<(u32, u32)> {
+    let shown = terminal_output(test, image);
     let counts = shown.split(" chunks").filter_map(|text| {
         let (sent, total) = text.rsplit(' ').next()?.split_once('/')?;
         Some((sent.parse().ok()?, total.parse().ok()?))
@@ -270,6 +278,19 @@ fn shows_progress() {
     assert!(shown.len() > 2, "{shown:?}");
     assert!(shown.iter().all(|&(_, total)| total == 10), "{shown:?}");
     assert!(shown.is_sorted(), "{shown:?}");
+}
+
+/// The bar leaves the cursor at the end of its line, so the message would otherwise be on the same line.
+#[test]
+#[req("HOST-04")]
+fn removes_the_progress_bar_before_it_says_that_the_transfer_completed() {
+    /// Goes to the start of the line and erases it.
+    const ERASE_LINE: &str = "\r\x1b[2K";
+    let shown = terminal_output("completed_on_terminal", &image(2500));
+
+    let (before, _) = shown.split_once(COMPLETED).expect("no message was shown");
+    assert!(before.contains(" chunks"), "no progress was shown");
+    assert!(before.ends_with(ERASE_LINE), "{shown:?}");
 }
 
 #[test]

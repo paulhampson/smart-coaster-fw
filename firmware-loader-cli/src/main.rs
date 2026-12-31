@@ -145,16 +145,7 @@ fn main() -> IoResult<()> {
                             }
                         }
                     }
-                    Err(smartcoaster_host_core::SessionHandlerError::SessionEnded) => {
-                        log::debug!("Session ended successfully");
-                        if let Some(pb) = progress_bar {
-                            pb.finish_with_message("✓ Firmware transfer completed");
-                        }
-                        println!(
-                            "Firmware transfer completed - please wait for device to load firmware and boot"
-                        );
-                        break;
-                    }
+                    Err(smartcoaster_host_core::SessionHandlerError::SessionEnded) => break,
                     Err(smartcoaster_host_core::SessionHandlerError::ImageRejected) => {
                         return Err(IoError::other(
                             "The coaster rejected the firmware because it arrived damaged. \
@@ -184,6 +175,14 @@ fn main() -> IoResult<()> {
             }
         }
     }
+
+    log::debug!("Session ended successfully");
+
+    // The bar leaves the cursor at the end of its line
+    if let Some(pb) = progress_bar {
+        pb.finish_and_clear();
+    }
+    println!("Firmware transfer completed - please wait for device to load firmware and boot");
 
     Ok(())
 }
