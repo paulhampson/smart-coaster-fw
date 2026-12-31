@@ -91,12 +91,12 @@ fn damaged_replies_are_noticed() {
 }
 
 #[test]
-#[req("SYS-09")]
+#[req("SYS-09", "SET-12")]
 fn version_describes_the_coaster() {
     let mut coaster = new_coaster("version");
     assert_eq!(
         coaster.get("version"),
-        "version=1.2.3 commit=abc1234 build=simulated pcb=none"
+        "version=1.2.3 package=2026.2.0 bootloader=0.5.0 commit=abc1234 build=simulated pcb=none"
     );
 }
 

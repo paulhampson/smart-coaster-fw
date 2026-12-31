@@ -977,7 +977,7 @@ Every message is a two-byte big-endian length followed by that many bytes of
 | Message | Direction | Variant | Fields | Total bytes |
 |---|---|---|---|---|
 | `Hello` | Host to device | General 0 | None | 6 |
-| `HelloResp` | Device to host | General 1 | Mode, version | 13 to 19 |
+| `HelloResp` | Device to host | General 1 | Mode, version | 13 to 25 |
 | `ReadyToDownload` | Host to device | Bootloader 0 | Size, version, hash (32 bytes) | About 50 to 90 |
 | `ReadyToDownloadResponse` | Device to host | Bootloader 1 | Chunk size | 9 |
 | `ChunkReq` | Device to host | Bootloader 2 | Chunk number | 7 or more |
@@ -991,14 +991,17 @@ Every message is a two-byte big-endian length followed by that many bytes of
 - **The last chunk is padded with zeros.** The CRC32 (ISO-HDLC, little-endian) covers all 256 bytes. The image hash
   covers only the real image bytes.
 - **Versions:** 0.0.0 means "not known". Bootloaders up to release v2026.1.0 send it, and the host sends it for an image
-  that does not hold its version. Neither side acts on the version it receives.
+  that does not hold its version. Neither side acts on the version it receives. After the three numbers comes a suffix of
+  up to 5 characters, such as `dev` or `rc1`. A full release leaves it out, and released bootloaders and tools ignore it.
 - **Buffers:** 1024 bytes on the device and 4096 on the host.
 - **`Hello` is always the same six bytes.** They cannot appear inside another message from the host. The bootloader looks
   for them at every byte, so it recognises a new session even if the last one stopped in the middle of a message.
 
-The host finds the image's version in a block of 24 bytes that `memory.x` puts directly after the vector table, 192 bytes
+The host finds the image's version in a block of 28 bytes that `memory.x` puts directly after the vector table, 192 bytes
 from the start of the image. It holds the text `SmartCoaster ver`, then major, minor and patch as two bytes each, lowest
-byte first, then two zero bytes. Its place and layout must not change, because tools in use look for it there.
+byte first, then the suffix in five bytes, filled up with zeros, then a zero byte. Its place and layout must not change,
+because tools in use look for it there. The bootloader holds the same block after its own vector table, at `0x100001C0`. The
+application reads it for the About screen.
 
 ### 8.5 Session states
 
@@ -1064,7 +1067,8 @@ update tools send. `cargo xtask size` checks the built firmware against its flas
 `cargo xtask build test-image` builds the application with the test command interface, in a folder of its own, and
 `cargo xtask test-code` checks that a release has none of it. The test image is never released.
 `cargo xtask update-golden` rewrites the reference images of the screens. `cargo xtask coverage` checks that every
-requirement that is built has a test.
+requirement that is built has a test. `cargo xtask check-version` checks the versions of the released parts.
+[RELEASE_PROCESS.md](RELEASE_PROCESS.md) describes the versions, and how to make a release.
 
 ```mermaid
 flowchart TD
@@ -1095,7 +1099,8 @@ flowchart TD
 The web page includes a copy of the firmware from the latest published release at the time it is built. After
 publishing a firmware release, push a new `web-interface-v` tag so that the page offers it.
 
-The application records its version, git commit and tag at build time with the `built` crate, for the About screen.
+The application records its version, git commit and tag at build time with the `built` crate, and the package version from
+`PACKAGE_VERSION`, for the About screen.
 
 ## 10. Common design rules
 

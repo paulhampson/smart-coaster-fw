@@ -26,6 +26,7 @@ pub use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
+pub use smartcoaster_messages::image_version;
 use smartcoaster_messages::{BootloaderMessages, GeneralMessages};
 use smartcoaster_shared_utils::bootloader_screens::{BootloaderStatusMessage, TransferProgress};
 

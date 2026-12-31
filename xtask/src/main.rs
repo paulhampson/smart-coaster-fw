@@ -16,6 +16,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod check_version;
 mod coverage;
 mod image_version;
 mod size;
@@ -80,6 +81,9 @@ enum Command_ {
     TestCode(&'static test_code::Image),
     UpdateGolden,
     Coverage,
+    CheckVersion {
+        tag: Option<String>,
+    },
 }
 
 fn main() {
@@ -212,6 +216,13 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
             Some(arg) => Err(format!("Unknown coverage argument: {}", arg)),
             None => Ok(Command_::Coverage),
         },
+        "check-version" => match &args[1..] {
+            [] => Ok(Command_::CheckVersion { tag: None }),
+            [tag] => Ok(Command_::CheckVersion {
+                tag: Some(tag.clone()),
+            }),
+            _ => Err("check-version takes one tag at most".to_string()),
+        },
         "help" => Ok(Command_::Help),
         _ => Err(format!("Unknown command: {}", args[0])),
     }
@@ -241,6 +252,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::TestCode(image) => test_code::run(image),
         Command_::UpdateGolden => update_golden(),
         Command_::Coverage => coverage::run(),
+        Command_::CheckVersion { tag } => check_version::run(tag.as_deref()),
         Command_::Help => {
             print_usage();
             Ok(())
@@ -253,7 +265,7 @@ fn build(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::Bootloader => {
             println!("Building bootloader...");
             run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi")?;
-            generate_bin(BOOTLOADER_CODE.elf_path)?;
+            generate_bootloader_bin()?;
             println!("✓ Bootloader built successfully");
         }
         BuildTarget::Application => {
@@ -281,7 +293,7 @@ fn build(target: &BuildTarget) -> Result<(), String> {
         BuildTarget::Both => {
             println!("Building bootloader...");
             run_cargo_build("smartcoaster-bootloader", "thumbv6m-none-eabi")?;
-            generate_bin(BOOTLOADER_CODE.elf_path)?;
+            generate_bootloader_bin()?;
             println!("✓ Bootloader built successfully");
             println!("Building application...");
             run_cargo_build("smartcoaster-application", "thumbv6m-none-eabi")?;
@@ -509,7 +521,19 @@ fn run_cargo_run(package: &str, target: &str, extra_args: &[String]) -> Result<(
 
 /// For the application, and for the test image, which is the application too.
 fn generate_application_bin(elf_path: &str) -> Result<(), String> {
-    image_version::check(&generate_bin(elf_path)?)
+    image_version::check(
+        "smartcoaster-application",
+        &generate_bin(elf_path)?,
+        image_version::FIND_APPLICATION,
+    )
+}
+
+fn generate_bootloader_bin() -> Result<(), String> {
+    image_version::check(
+        BOOTLOADER_CODE.name,
+        &generate_bin(BOOTLOADER_CODE.elf_path)?,
+        image_version::FIND_BOOTLOADER,
+    )
 }
 
 /// Puts the `.bin` file beside the ELF file, and gives its path.
@@ -708,6 +732,7 @@ fn print_usage() {
          \tsize        Check the built firmware against its flash limits and static RAM baseline\n\
          \ttest-code   Check that the built bootloader or application has no test commands, or that the test image has\n\
          \tcoverage    Check that every requirement that is built has a test\n\
+         \tcheck-version [TAG]  Check the versions of the package and its parts, and a release tag\n\
          \tupdate-golden  Accept the current screens as the reference images\n\
          \thelp        Show this help message\n\
          \n\

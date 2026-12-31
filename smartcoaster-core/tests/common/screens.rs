@@ -32,11 +32,12 @@ use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
 use smartcoaster_core::rtc::signal::RTC_TIME_UPDATE;
 
 pub const BUILD_INFO: BuildInfo = BuildInfo {
-    name: "smartcoaster-application",
+    package_version: "2026.2.0",
     version: "1.2.3",
+    bootloader_version: Some("0.5.0"),
     repository: "https://github.com/paulhampson/smart-coaster-fw",
     license: "GPL-3.0",
-    git_version: Some("v1.2.3"),
+    git_version: Some("v2026.2.0"),
     git_commit_hash_short: Some("abc1234"),
     git_dirty: Some(false),
 };

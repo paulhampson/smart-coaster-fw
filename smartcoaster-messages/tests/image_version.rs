@@ -20,8 +20,15 @@ use smartcoaster_messages::image_version;
 use smartcoaster_test_macros::req;
 
 /// Version 0.3.1. Tools in use look for these bytes, so they must not change.
-const BLOCK: &[u8; 24] = b"SmartCoaster ver\x00\x00\x03\x00\x01\x00\x00\x00";
+const BLOCK: &[u8; 28] = b"SmartCoaster ver\x00\x00\x03\x00\x01\x00\x00\x00\x00\x00\x00\x00";
 const VECTOR_TABLE_SIZE: usize = 192;
+
+/// Every suffix that a version in `Cargo.toml` can have, with some of the numbers for `rc`.
+const SUFFIXES: [&str; 6] = ["dev", "alpha", "beta", "rc1", "rc20", "rc999"];
+
+fn version(text: &str) -> VersionNumber {
+    VersionNumber::from_text(text).unwrap_or_else(|| panic!("{text} is not a version"))
+}
 
 /// An image that has `block` after `offset` bytes.
 fn image_with(block: &[u8], offset: usize) -> Vec<u8> {
@@ -35,8 +42,6 @@ fn reads_a_version_from_text() {
         ("0.3.1", (0, 3, 1)),
         ("2026.1.10", (2026, 1, 10)),
         ("65535.65535.65535", (u16::MAX, u16::MAX, u16::MAX)),
-        ("1.2.3-rc1", (1, 2, 3)),
-        ("1.2.3+build.5", (1, 2, 3)),
     ] {
         let (major, minor, patch) = version;
         assert_eq!(
@@ -45,6 +50,33 @@ fn reads_a_version_from_text() {
             "{text}"
         );
     }
+}
+
+#[test]
+#[req("BOOT-07")]
+fn reads_a_suffix_from_text() {
+    for suffix in SUFFIXES {
+        let text = format!("2026.1.999-{suffix}");
+        let version = version(&text);
+        assert_eq!(version.suffix(), suffix);
+        assert_eq!(version.patch(), 999);
+        assert_eq!(version.to_string(), text);
+        assert_ne!(version, VersionNumber::new(2026, 1, 999));
+    }
+    assert_eq!(version("1.2.3").suffix(), "");
+}
+
+#[test]
+#[req("BOOT-07")]
+fn a_log_shows_the_suffix_as_text() {
+    assert_eq!(
+        format!("{:?}", version("2026.2.999-dev")),
+        "VersionNumber { major: 2026, minor: 2, patch: 999, suffix: \"dev\" }"
+    );
+    assert_eq!(
+        format!("{:?}", version("0.5.0")),
+        "VersionNumber { major: 0, minor: 5, patch: 0, suffix: \"\" }"
+    );
 }
 
 #[test]
@@ -65,6 +97,18 @@ fn refuses_text_that_is_not_a_version() {
         "65536.0.0",
         "0.0.65536",
         "0.99999999999999999999.0",
+        "1.2.3-",
+        "1.2.3-test",
+        "1.2.3-DEV",
+        "1.2.3-devel",
+        "1.2.3-dev1",
+        "1.2.3-rc",
+        "1.2.3-rc0",
+        "1.2.3-rc01",
+        "1.2.3-rc1000",
+        "1.2.3-rc1a",
+        "1.2.3-dev-dev",
+        "1.2.3+build.5",
     ] {
         assert_eq!(VersionNumber::from_text(text), None, "{text:?}");
     }
@@ -73,10 +117,36 @@ fn refuses_text_that_is_not_a_version() {
 #[test]
 #[req("BOOT-07")]
 fn version_block_format() {
-    assert_eq!(&image_version::block(VersionNumber::new(0, 3, 1)), BLOCK);
+    assert_eq!(
+        image_version::block(VersionNumber::new(0, 3, 1))[..],
+        BLOCK[..]
+    );
 
     let block = image_version::block(VersionNumber::new(0x0102, 0x0304, 0x0506));
-    assert_eq!(block[16..], [2, 1, 4, 3, 6, 5, 0, 0]);
+    assert_eq!(block[16..], [2, 1, 4, 3, 6, 5, 0, 0, 0, 0, 0, 0]);
+
+    for (text, end) in [("0.0.0-dev", b"dev\0\0\0"), ("0.0.0-alpha", b"alpha\0")] {
+        assert_eq!(&image_version::block(version(text))[22..], end);
+    }
+}
+
+/// The application reads it from there, whatever version of the bootloader is on the coaster.
+#[test]
+#[req("SET-12")]
+fn finds_the_version_of_a_bootloader_in_flash() {
+    let version = version("0.4.999-dev");
+    let block = image_version::block(version);
+    let flash = image_with(&block, 256 + VECTOR_TABLE_SIZE);
+    let read = image_version::BOOTLOADER_READ_SIZE;
+    assert_eq!(read, 256 + VECTOR_TABLE_SIZE + 28);
+    assert_eq!(
+        image_version::find_bootloader(&flash[..read]),
+        Some(version)
+    );
+
+    assert_eq!(image_version::find_bootloader(&[0xFF; 1000]), None);
+    let application = image_with(&block, VECTOR_TABLE_SIZE);
+    assert_eq!(image_version::find_bootloader(&application), None);
 }
 
 #[test]
@@ -85,6 +155,12 @@ fn finds_the_version_in_an_image() {
     let image = image_with(BLOCK, VECTOR_TABLE_SIZE);
     let version = Some(VersionNumber::new(0, 3, 1));
     assert_eq!(image_version::find(&image), version);
+
+    for suffix in SUFFIXES {
+        let version = self::version(&format!("2026.1.999-{suffix}"));
+        let image = image_with(&image_version::block(version), VECTOR_TABLE_SIZE);
+        assert_eq!(image_version::find(&image), Some(version));
+    }
 
     let shortest = &image[..VECTOR_TABLE_SIZE + BLOCK.len()];
     assert_eq!(image_version::find(shortest), version);

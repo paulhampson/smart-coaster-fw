@@ -25,6 +25,8 @@ compile_error!("Check if https://github.com/embassy-rs/embassy/issues/1634 has b
 #[cfg(not(any(feature = "pcb_rev1")))]
 compile_error!("no board configured - use feature \"pcb_rev1\"");
 
+extern crate alloc;
+
 #[cfg(not(feature = "test-cli"))]
 mod hooks;
 pub mod storage;
@@ -58,6 +60,7 @@ use smartcoaster_messages::custom_data_types::VersionNumber;
 use smartcoaster_messages::image_version;
 
 use embassy_rp::Peri;
+use embassy_rp::flash::FLASH_BASE;
 use embassy_rp::gpio::{self, Input, Level, Output, OutputOpenDrain, Pull};
 use embassy_rp::i2c::{self, Config};
 #[cfg(feature = "multicore")]
@@ -181,8 +184,15 @@ mod built_info {
     include!(concat!(env!("OUT_DIR"), "/built.rs"));
 }
 
-static BUILD_INFO: BuildInfo = BuildInfo {
-    name: built_info::PKG_NAME,
+/// The version of the package that this application is released in.
+const PACKAGE_VERSION: &str = include_str!("../../PACKAGE_VERSION").trim_ascii();
+const _: VersionNumber =
+    VersionNumber::from_text(PACKAGE_VERSION).expect("the package version can be read");
+
+/// All but the version of the bootloader, which is read when the application starts.
+const BUILD_INFO: BuildInfo = BuildInfo {
+    package_version: PACKAGE_VERSION,
+    bootloader_version: None,
     version: built_info::PKG_VERSION,
     repository: built_info::PKG_REPOSITORY,
     license: built_info::PKG_LICENSE,
@@ -190,6 +200,17 @@ static BUILD_INFO: BuildInfo = BuildInfo {
     git_commit_hash_short: built_info::GIT_COMMIT_HASH_SHORT,
     git_dirty: built_info::GIT_DIRTY,
 };
+
+/// The version of the bootloader that is on the coaster. An update does not replace it, so it can be older than the
+/// application. `None` if it does not give one, as in releases up to v2026.1.0.
+fn bootloader_version() -> Option<&'static str> {
+    // SAFETY: this is the start of flash, which can always be read. Only a debug probe writes to it.
+    let flash = unsafe {
+        core::slice::from_raw_parts(FLASH_BASE.cast(), image_version::BOOTLOADER_READ_SIZE)
+    };
+    let version = image_version::find_bootloader(flash)?;
+    Some(alloc::format!("{version}").leak())
+}
 
 /// The version for the host tools to find in the image. `memory.x` puts it directly after the vector table.
 #[used]
@@ -225,6 +246,8 @@ bind_interrupts!(struct I2c1Irqs {
     I2C1_IRQ => i2c::InterruptHandler<I2C1>;
 });
 
+static STARTED_BUILD_INFO: StaticCell<BuildInfo> = StaticCell::new();
+
 static CORE0_LOW_PRIO_EXECUTOR: StaticCell<Executor> = StaticCell::new();
 static CORE0_HIGH_PRIO_EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -251,6 +274,11 @@ fn main() -> ! {
         unsafe { HEAP.init(addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
     }
 
+    let build_info: &'static BuildInfo = STARTED_BUILD_INFO.init(BuildInfo {
+        bootloader_version: bootloader_version(),
+        ..BUILD_INFO
+    });
+
     let core0_high_prio_resources = Core0HighPrioResources {
         hmi_inputs: resources.hmi_inputs,
         led_control: resources.led_control,
@@ -275,7 +303,7 @@ fn main() -> ! {
             unsafe { &mut *addr_of_mut!(CORE1_STACK) },
             move || {
                 let executor1 = CORE1_LOW_PRIO_EXECUTOR.init(Executor::new());
-                executor1.run(|spawner| core1_main(spawner, core1_resources, &HEAP));
+                executor1.run(|spawner| core1_main(spawner, core1_resources, &HEAP, build_info));
             },
         );
     }
@@ -284,13 +312,13 @@ fn main() -> ! {
     let core0_hp_spawner = CORE0_HIGH_PRIO_EXECUTOR.start(interrupt::SWI_IRQ_0);
     core0_high_prio_main(core0_hp_spawner, core0_high_prio_resources);
     #[cfg(feature = "test-cli")]
-    test_cli::spawn(core0_hp_spawner, p.USB);
+    test_cli::spawn(core0_hp_spawner, p.USB, build_info);
 
     let core0_lp_executor = CORE0_LOW_PRIO_EXECUTOR.init(Executor::new());
     core0_lp_executor.run(|spawner| {
         core0_low_prio_main(spawner, core0_low_prio_resources);
         #[cfg(not(feature = "multicore"))]
-        core1_main(spawner, core1_resources, &HEAP)
+        core1_main(spawner, core1_resources, &HEAP, build_info)
     });
 }
 
@@ -321,11 +349,17 @@ fn core0_high_prio_main(spawner: SendSpawner, resources: Core0HighPrioResources)
     spawner.must_spawn(rtc_task(resources.rtc));
 }
 
-fn core1_main(spawner: Spawner, resources: Core1Resources, heap: &'static Heap) {
+fn core1_main(
+    spawner: Spawner,
+    resources: Core1Resources,
+    heap: &'static Heap,
+    build_info: &'static BuildInfo,
+) {
     spawner.must_spawn(display_task(
         resources.display_i2c,
         APP_CHANNEL.subscriber().unwrap(),
         UI_ACTION_CHANNEL.publisher().unwrap(),
+        build_info,
     ));
     #[cfg(feature = "test-cli")]
     test_cli::spawn_reset(spawner);
@@ -447,6 +481,7 @@ async fn display_task(
     mut display_i2c_pins: DisplayI2cPins,
     app_subscriber: ApplicationChannelSubscriber<'static>,
     ui_action_publisher: UiActionChannelPublisher<'static>,
+    build_info: &'static BuildInfo,
 ) {
     match free_data_line(
         &mut open_drain(display_i2c_pins.sda_pin.reborrow()),
@@ -473,7 +508,7 @@ async fn display_task(
         app_subscriber,
         ui_action_publisher,
         &settings,
-        &BUILD_INFO,
+        build_info,
     )
     .await;
     hooks::task::display(display_manager.run()).await;

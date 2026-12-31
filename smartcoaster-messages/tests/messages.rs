@@ -124,6 +124,95 @@ fn hello_resp_wire_format() {
 }
 
 #[test]
+#[req("BOOT-07")]
+fn version_suffix_wire_format() {
+    let development = VersionNumber::from_text("2026.1.999-dev").unwrap();
+    let mut version = vec![0x84, 0x19, 0x07, 0xEA, 1, 0x19, 0x03, 0xE7];
+    version.extend([0x63, b'd', b'e', b'v']);
+
+    let mut expected = vec![0, 19, 0x82, 1, 0x81, 0x82, 0x82, 0, 0x80];
+    expected.extend(&version);
+    assert_wire_format(hello_resp(SystemMode::Bootloader, development), &expected);
+
+    let mut expected = vec![0, 52, 0x82, 0, 0x81, 0x83, 1];
+    expected.extend(&version);
+    expected.extend([0x81, 0x98, 32]);
+    expected.extend([0; 32]);
+    assert_wire_format(ready_to_download(1, development, [0; 32]), &expected);
+}
+
+/// The version in the messages of releases v0.3.0 to v2026.1.0. Do not change it.
+#[derive(Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct ReleasedVersion {
+    #[n(0)]
+    major: u16,
+    #[n(1)]
+    minor: u16,
+    #[n(2)]
+    patch: u16,
+}
+
+#[derive(Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct ReleasedReadyToDownload {
+    #[n(0)]
+    image_size_bytes: u32,
+    #[n(1)]
+    version: ReleasedVersion,
+    #[n(2)]
+    hash: ReleasedHash,
+}
+
+#[derive(Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct ReleasedHash {
+    #[n(0)]
+    hash: [u8; 32],
+}
+
+#[derive(Debug, PartialEq, minicbor::Encode, minicbor::Decode)]
+enum ReleasedBootloaderMessages {
+    #[n(0)]
+    ReadyToDownload(#[n(0)] ReleasedReadyToDownload),
+}
+
+/// Coasters in use keep their released bootloader, which must be able to read the version of new firmware.
+#[test]
+#[req("BOOT-07")]
+fn released_bootloaders_read_a_version_with_a_suffix() {
+    for text in ["2026.1.999-dev", "2026.1.999-alpha", "2026.1.999"] {
+        let version = VersionNumber::from_text(text).unwrap();
+        let framed = frame(&ready_to_download(300, version, [7; 32]));
+        let expected = ReleasedBootloaderMessages::ReadyToDownload(ReleasedReadyToDownload {
+            image_size_bytes: 300,
+            version: ReleasedVersion {
+                major: 2026,
+                minor: 1,
+                patch: 999,
+            },
+            hash: ReleasedHash { hash: [7; 32] },
+        });
+        let read: ReleasedBootloaderMessages = minicbor::decode(&framed[2..]).unwrap();
+        assert_eq!(read, expected, "{text}");
+    }
+}
+
+#[test]
+#[req("BOOT-07")]
+fn refuses_a_suffix_that_is_too_long() {
+    let mut framed = frame(&hello_resp(
+        SystemMode::Bootloader,
+        VersionNumber::from_text("1.2.3-alpha").unwrap(),
+    ));
+    let length = framed.len();
+    framed[1] += 1;
+    framed[length - 6] += 1; // The length of the text
+    framed.push(b'x');
+    assert_eq!(
+        decode_framed_message::<GeneralMessages>(&framed),
+        Err(FrameError::DecodingError)
+    );
+}
+
+#[test]
 #[req("BOOT-05", "BOOT-07")]
 fn ready_to_download_wire_format() {
     let mut expected = vec![0, 56, 0x82, 0, 0x81, 0x83];
@@ -190,7 +279,7 @@ fn goodbye_wire_format() {
 
 #[test]
 fn largest_messages_fit_the_device_buffer() {
-    let version = || VersionNumber::new(u16::MAX, u16::MAX, u16::MAX);
+    let version = || VersionNumber::from_text("65535.65535.65535-alpha").unwrap();
     for frame in [
         frame(&ready_to_download(u32::MAX, version(), [0xFF; 32])),
         frame(&chunk_resp(u32::MAX, [0xFF; CHUNK_SIZE])),
@@ -337,8 +426,16 @@ fn message_of_another_group_is_refused() {
 // Property tests
 
 fn any_version() -> impl Strategy<Value = VersionNumber> {
-    any::<(u16, u16, u16)>()
-        .prop_map(|(major, minor, patch)| VersionNumber::new(major, minor, patch))
+    let suffix = prop_oneof![
+        Just(String::new()),
+        Just("-dev".into()),
+        Just("-alpha".into()),
+        Just("-beta".into()),
+        (1..=999).prop_map(|number| format!("-rc{number}")),
+    ];
+    (any::<(u16, u16, u16)>(), suffix).prop_map(|((major, minor, patch), suffix)| {
+        VersionNumber::from_text(&format!("{major}.{minor}.{patch}{suffix}")).unwrap()
+    })
 }
 
 fn any_general_message() -> impl Strategy<Value = GeneralMessages> {

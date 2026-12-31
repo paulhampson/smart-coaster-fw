@@ -14,6 +14,7 @@ Read the parts that matter to your task before you change anything.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it is built |
 | [docs/VERIFICATION_PLAN.md](docs/VERIFICATION_PLAN.md) | How it is tested |
 | [docs/UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md) | How screens, LEDs and input behave today |
+| [docs/RELEASE_PROCESS.md](docs/RELEASE_PROCESS.md) | How versions work, how to make a release, and what is checked |
 | [docs/decisions/](docs/decisions/README.md) | What was decided, and why |
 
 - Work must follow the requirements, architecture, verification plan and UI specification.
@@ -147,6 +148,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Check firmware size, after building | `cargo xtask size` |
 | Check that every requirement has a test | `cargo xtask coverage` |
 | Check dependencies | `cargo deny check -W unsound -W unmaintained` |
+| Check the versions | `cargo xtask check-version` |
 | List all commands | `cargo xtask help` |
 
 - `cargo test` on the whole workspace does not work, because the application and bootloader build only for the RP2040.
@@ -161,6 +163,9 @@ Dependencies already in use when this rule was added have not been reviewed.
 - **Lint:** CI fails on any `clippy` warning. The `[lints.clippy]` list in a crate's `Cargo.toml` allows findings that were
   there when the check was added. Do not add to it. Remove a lint once its findings are fixed.
 - **Licence header:** start each new source file with the header used in the other source files.
+- **Versions:** change the version of the package, application, bootloader or command-line tool only when the developer
+  asks for a release, or for the development versions after one. Follow the release
+  process. That needs no decision record of its own.
 - **Stored data:** settings and history on existing coasters must survive an update. A change to a stored format needs a
   plan for old data in its decision record.
 - **Bootloader:** coasters in use keep their old bootloader. Host tools must keep working with released versions.
