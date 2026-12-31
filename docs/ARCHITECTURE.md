@@ -941,9 +941,9 @@ sequenceDiagram
     participant F as DFU partition
 
     H->>B: Hello
-    B->>H: HelloResp(mode, bootloader version)
+    B->>H: HelloResp(mode, bootloader version, schema number)
     H->>H: Calculate Ascon-Hash256 of the image, and read its version
-    H->>B: ReadyToDownload(size, image version, hash)
+    H->>B: ReadyToDownload(size, image version, hash, schema number)
     opt Image larger than the active partition
         B->>H: Goodbye(ImageTooLarge), then wait for Hello
     end
@@ -977,8 +977,8 @@ Every message is a two-byte big-endian length followed by that many bytes of
 | Message | Direction | Variant | Fields | Total bytes |
 |---|---|---|---|---|
 | `Hello` | Host to device | General 0 | None | 6 |
-| `HelloResp` | Device to host | General 1 | Mode, version | 13 to 25 |
-| `ReadyToDownload` | Host to device | Bootloader 0 | Size, version, hash (32 bytes) | About 50 to 90 |
+| `HelloResp` | Device to host | General 1 | Mode, version, schema number | 13 to 28 |
+| `ReadyToDownload` | Host to device | Bootloader 0 | Size, version, hash (32 bytes), schema number | About 50 to 95 |
 | `ReadyToDownloadResponse` | Device to host | Bootloader 1 | Chunk size | 9 |
 | `ChunkReq` | Device to host | Bootloader 2 | Chunk number | 7 or more |
 | `ChunkResp` | Host to device | Bootloader 3 | Chunk number, data (256 bytes), CRC32 | About 270 to 540 |
@@ -993,6 +993,14 @@ Every message is a two-byte big-endian length followed by that many bytes of
 - **Versions:** 0.0.0 means "not known". Bootloaders up to release v2026.1.0 send it, and the host sends it for an image
   that does not hold its version. Neither side acts on the version it receives. After the three numbers comes a suffix of
   up to 5 characters, such as `dev` or `rc1`. A full release leaves it out, and released bootloaders and tools ignore it.
+- **Schema number:** says which update protocol the sender uses. A missing number means 1. An update goes on whatever the
+  numbers are, and each side uses only what the other's number covers. If the coaster's number is higher than the host's,
+  the host session reports an unknown or unexpected message as "newer bootloader".
+
+  | Number | Used by | What it added |
+  |---|---|---|
+  | 1 | Releases v0.3.0 to v2026.1.0, which do not send it | |
+  | 2 | Later ones | The schema number, the version suffix, `Goodbye(ImageTooLarge)`, and `Hello` at any time to start again |
 - **Buffers:** 1024 bytes on the device and 4096 on the host.
 - **`Hello` is always the same six bytes.** They cannot appear inside another message from the host. The bootloader looks
   for them at every byte, so it recognises a new session even if the last one stopped in the middle of a message.
@@ -1167,8 +1175,10 @@ release tag of that package version.
 
 ### Change the update protocol
 
-1. Change the types in `smartcoaster-messages`. Add new variants and fields with new numbers.
+1. Change the types in `smartcoaster-messages`. Only add: new variants and fields get new numbers, and new fields are
+   optional and go at the end. `Hello` keeps its bytes, and every released tool must still be able to read `HelloResp`.
+   Raise the schema number by one if the other side can notice the change, and add it to the list in section 8.4.
 2. Update both `firmware_download.rs` in `smartcoaster-bootloader-core` and `smartcoaster-host-core`, and the transfer
    tests that join them.
 3. Remember that coasters keep their old bootloader. Updates over USB replace only the application, so host tools must
-   still work with released bootloaders.
+   still work with released bootloaders. The transfer tests check this with a copy of the released code.

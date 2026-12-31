@@ -123,20 +123,27 @@ enum Behaviour {
     Normal,
     RejectsImage,
     AsksForLargeChunks,
+    /// Has schema number 3, and refuses the image for a reason that the tool does not know.
+    IsNewer,
     UnpluggedAfterBytes(u64),
 }
 
-/// Changes the coaster's `ReadyToDownloadResponse` to ask for chunks of 512 bytes instead of 256.
-struct LargeChunks(TTYPort);
+/// `ReadyToDownloadResponse`, which asks for chunks of 256 bytes.
+const READY: &[u8] = &[130, 1, 129, 129, 25, 1, 0];
+const READY_FOR_LARGE_CHUNKS: &[u8] = &[130, 1, 129, 129, 25, 2, 0];
+/// `HelloResp` from a bootloader with version 0.0.0 and schema number 2.
+const HELLO_RESP: &[u8] = &[130, 1, 129, 131, 130, 0, 128, 131, 0, 0, 0, 2];
+const NEWER_HELLO_RESP: &[u8] = &[130, 1, 129, 131, 130, 0, 128, 131, 0, 0, 0, 3];
+const GOODBYE_FOR_UNKNOWN_REASON: &[u8] = &[130, 4, 129, 129, 130, 3, 128];
 
-impl Write for LargeChunks {
+/// Changes messages from the coaster into others of the same length.
+struct ChangedMessages(TTYPort, &'static [(&'static [u8], &'static [u8])]);
+
+impl Write for ChangedMessages {
     /// The coaster writes the length of a message first, and then the whole message.
     fn write(&mut self, message: &[u8]) -> io::Result<usize> {
-        let changed = match message {
-            [130, 1, 129, 129, 25, 1, 0] => &[130, 1, 129, 129, 25, 2, 0],
-            _ => message,
-        };
-        self.0.write_all(changed)?;
+        let change = self.1.iter().find(|(from, _)| *from == message);
+        self.0.write_all(change.map_or(message, |(_, to)| to))?;
         Ok(message.len())
     }
 
@@ -159,7 +166,20 @@ fn coaster(port: TTYPort, behaviour: Behaviour) -> JoinHandle<(Outcome, Vec<u8>,
         let outcome = match behaviour {
             Behaviour::Normal => coaster.download(port, to_host),
             Behaviour::RejectsImage => coaster.download(WrongHash::new(port), to_host),
-            Behaviour::AsksForLargeChunks => coaster.download(port, LargeChunks(to_host)),
+            Behaviour::AsksForLargeChunks => coaster.download(
+                port,
+                ChangedMessages(to_host, &[(READY, READY_FOR_LARGE_CHUNKS)]),
+            ),
+            Behaviour::IsNewer => coaster.download(
+                port,
+                ChangedMessages(
+                    to_host,
+                    &[
+                        (HELLO_RESP, NEWER_HELLO_RESP),
+                        (READY, GOODBYE_FOR_UNKNOWN_REASON),
+                    ],
+                ),
+            ),
             Behaviour::UnpluggedAfterBytes(count) => coaster.download(port.take(count), to_host),
         };
         (outcome, coaster.start(), plugged_in)
@@ -368,6 +388,22 @@ fn reports_an_impossible_chunk_size() {
 }
 
 #[test]
+#[req("HOST-08")]
+fn says_that_a_newer_tool_is_needed() {
+    let update = update("newer", &image(1000), Behaviour::IsNewer, &[]);
+
+    let stderr = update.tool.stderr;
+    assert!(
+        stderr.contains("The coaster has a newer bootloader than this tool knows. Download the latest version of the tool, and try again."),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Session handler error"), "{stderr}");
+    assert_eq!(update.tool.status.code(), Some(1));
+    assert!(!update.tool.stdout.contains(COMPLETED));
+    assert!(update.flash.starts_with(OLD));
+}
+
+#[test]
 #[req("HOST-06")]
 fn refuses_a_file_that_is_too_large_before_sending_anything() {
     let folder = folder("too_large");
@@ -456,7 +492,7 @@ fn reports_a_port_that_does_not_exist() {
 }
 
 #[test]
-#[req("HOST-02")]
+#[req("HOST-02", "BOOT-13")]
 fn shows_debug_messages_only_when_asked() {
     for (options, shown) in [
         (&[][..], false),
@@ -471,5 +507,7 @@ fn shows_debug_messages_only_when_asked() {
             shown,
             "{options:?}"
         );
+        let schemas = "Update protocol: coaster 2, this tool 2";
+        assert_eq!(update.tool.stderr.contains(schemas), shown, "{options:?}");
     }
 }

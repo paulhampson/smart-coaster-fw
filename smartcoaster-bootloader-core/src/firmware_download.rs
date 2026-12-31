@@ -27,6 +27,7 @@ use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
 use smartcoaster_messages::general::hello::SystemMode::Bootloader;
 pub use smartcoaster_messages::image_version;
+use smartcoaster_messages::protocol_schema::{PROTOCOL_SCHEMA, schema_of};
 use smartcoaster_messages::{BootloaderMessages, GeneralMessages};
 use smartcoaster_shared_utils::bootloader_screens::{BootloaderStatusMessage, TransferProgress};
 
@@ -65,6 +66,7 @@ pub async fn firmware_download<W: Write, R: Read, DFU: NorFlash, STATE: NorFlash
             .hello_resp()
             .mode(Bootloader)
             .version(version)
+            .protocol_schema(PROTOCOL_SCHEMA)
             .build();
         send_cbor_message(sender, &hello_resp)
             .await
@@ -128,6 +130,11 @@ async fn receive_image<W: Write, R: Read, DFU: NorFlash, STATE: NorFlash>(
     };
     let image_size = ready_to_download.image_size_bytes as usize;
     let expected_image_hash = ready_to_download.hash;
+    info!(
+        "Update protocol: host {}, this bootloader {}",
+        schema_of(ready_to_download.protocol_schema),
+        PROTOCOL_SCHEMA
+    );
     info!("Image size: {} bytes", image_size);
     info!("Image hash: {:?}", Debug2Format(&expected_image_hash));
 

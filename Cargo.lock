@@ -2531,6 +2531,8 @@ name = "smartcoaster-bootloader-core"
 version = "0.1.0"
 dependencies = [
  "ascon-hash",
+ "circular-buffer",
+ "crc",
  "critical-section",
  "defmt 1.0.1",
  "embassy-boot",

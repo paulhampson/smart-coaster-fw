@@ -26,7 +26,8 @@ use smartcoaster_messages::bootloader::ready_to_download::{
 use smartcoaster_messages::custom_data_types::{AsconHash256Bytes, VersionNumber};
 use smartcoaster_messages::general::builder::GeneralMessagesBuilder;
 use smartcoaster_messages::general::goodbye::GoodbyeReason;
-use smartcoaster_messages::general::hello::SystemMode;
+use smartcoaster_messages::general::hello::{HelloResp, SystemMode};
+use smartcoaster_messages::protocol_schema::PROTOCOL_SCHEMA;
 use smartcoaster_messages::{
     BootloaderMessages, GeneralMessages, decode_framed_message, frame_message,
 };
@@ -385,6 +386,80 @@ fn damaged_messages_are_errors() {
             );
         }
     }
+}
+
+fn hello_resp_with_schema(schema: Option<u16>) -> Vec<u8> {
+    general(GeneralMessages::HelloResp(HelloResp {
+        mode: SystemMode::Bootloader,
+        version: VersionNumber::new(0, 6, 0),
+        protocol_schema: schema,
+    }))
+}
+
+fn sessions_with_schema(schema: Option<u16>) -> [Loader; 2] {
+    [false, true].map(|transferring| {
+        let session = waiting_for_hello_resp(image(10));
+        let response = hello_resp_with_schema(schema);
+        let mut session = Loader::session_handler(session, &response).unwrap();
+        let ready = sent_ready_to_download(&mut session);
+        assert_eq!(ready.protocol_schema, Some(PROTOCOL_SCHEMA));
+        if transferring {
+            session = Loader::session_handler(session, &ready_response(256)).unwrap();
+        }
+        session
+    })
+}
+
+#[test]
+#[req("BOOT-13")]
+fn updates_a_coaster_with_any_schema_number() {
+    for schema in [None, Some(1), Some(PROTOCOL_SCHEMA), Some(u16::MAX)] {
+        let [_, session] = sessions_with_schema(schema);
+        let (session, chunk) = request_chunk(session, 0);
+        assert_eq!(chunk.chunk_data[..10], image(10));
+        let done = goodbye(GoodbyeReason::InstallingNewFirmware);
+        let session = Loader::session_handler(session, &done).unwrap();
+        assert!(Loader::is_session_ended(&session), "{schema:?}");
+    }
+}
+
+#[test]
+#[req("HOST-08")]
+fn blames_a_newer_coaster_for_messages_it_does_not_know() {
+    // Goodbye with reason 255, message number 9, and a known message that does not belong here
+    let new_reason = &[0, 8, 0x82, 4, 0x81, 0x81, 0x82, 0x18, 0xFF, 0x80][..];
+    let new_message = &[0, 5, 0x82, 9, 0x81, 0x81, 0];
+    let [out_of_place, _] = messages_for_the_coaster();
+    let decoding = SessionHandlerError::FramingError(FrameError::DecodingError);
+    for (message, usual) in [
+        (new_reason, decoding),
+        (new_message, decoding),
+        (&out_of_place, SessionHandlerError::UnexpectedMessage),
+    ] {
+        for (schema, expected) in [
+            (None, usual),
+            (Some(1), usual),
+            (Some(PROTOCOL_SCHEMA), usual),
+            (
+                Some(PROTOCOL_SCHEMA + 1),
+                SessionHandlerError::CoasterIsNewer,
+            ),
+        ] {
+            for session in sessions_with_schema(schema) {
+                let error = error_of(Loader::session_handler(session, message));
+                assert_eq!(error, Some(expected), "{schema:?}, {message:02x?}");
+            }
+        }
+    }
+}
+
+/// Errors that the tool understands keep their own message.
+#[test]
+#[req("HOST-08", "HOST-04")]
+fn a_newer_coaster_can_reject_an_image() {
+    let [_, session] = sessions_with_schema(Some(PROTOCOL_SCHEMA + 1));
+    let result = Loader::session_handler(session, &goodbye(GoodbyeReason::DownloadHashMismatch));
+    assert_eq!(error_of(result), Some(SessionHandlerError::ImageRejected));
 }
 
 // Chunks

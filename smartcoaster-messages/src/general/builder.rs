@@ -46,6 +46,7 @@ impl Default for GeneralMessagesBuilder {
 pub struct HelloRespBuilder {
     mode: Option<SystemMode>,
     version: Option<VersionNumber>,
+    protocol_schema: Option<u16>,
 }
 
 impl HelloRespBuilder {
@@ -53,6 +54,7 @@ impl HelloRespBuilder {
         Self {
             mode: None,
             version: None,
+            protocol_schema: None,
         }
     }
 
@@ -68,6 +70,12 @@ impl HelloRespBuilder {
         self
     }
 
+    /// Sets the schema number of the sender's protocol. Without it, the message is as in released versions.
+    pub fn protocol_schema(mut self, schema: u16) -> Self {
+        self.protocol_schema = Some(schema);
+        self
+    }
+
     /// Builds the `GeneralMessages::HelloResp` message.
     ///
     /// # Panics
@@ -77,6 +85,7 @@ impl HelloRespBuilder {
         GeneralMessages::HelloResp(HelloResp {
             mode: self.mode.expect("mode must be set"),
             version: self.version.expect("version must be set"),
+            protocol_schema: self.protocol_schema,
         })
     }
 }

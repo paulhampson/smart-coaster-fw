@@ -135,6 +135,11 @@ impl WasmFirmwareLoader {
                             "The firmware file is too large. The coaster has room for 2 MB."
                                 .to_string()
                         }
+                        SessionHandlerError::CoasterIsNewer => {
+                            "The coaster has a newer bootloader than this page knows. \
+                             Reload the page, and try again."
+                                .to_string()
+                        }
                         SessionHandlerError::UnsupportedChunkSize(size) => format!(
                             "The coaster asked for chunks of {size} bytes. Only 1 to 256 bytes are supported."
                         ),
