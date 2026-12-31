@@ -248,6 +248,9 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
                 return;
             }
 
+            // Before the port opens, as a second click would close this connection. closeConnection() enables it again
+            document.getElementById('connect-btn').disabled = true;
+
             if (!navigator.serial) {
                 throw new Error('Web Serial API not supported. Please use Chrome/Edge/Opera.');
             }
@@ -259,7 +262,6 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
             log('Device connected', 'success');
             setStatus('Connected');
 
-            document.getElementById('connect-btn').disabled = true;
             document.getElementById('disconnect-btn').disabled = false;
             document.getElementById('firmware-file').disabled = true;
 
@@ -276,13 +278,7 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         } catch (err) {
             log(`Connection error: ${err.message}`, 'error');
             setStatus('Connection Failed');
-            if (port) {
-                try {
-                    await port.close();
-                } catch (e) {
-                    // Ignore
-                }
-            }
+            await closeConnection();
         }
     });
 
@@ -391,33 +387,47 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         log('Upload loop completed', 'debug');
     }
 
-    async function disconnectDevice() {
-        try {
-            isConnected = false;
-            isUploading = false;
+    /** Closes what is open, then lets the user connect again. Never fails, as the connection may already be broken. */
+    async function closeConnection() {
+        isConnected = false;
+        isUploading = false;
+        document.getElementById('disconnect-btn').disabled = true;
 
-            if (reader) {
-                await reader.cancel();
-                reader = null;
+        const attempt = async (step) => {
+            try {
+                await step();
+            } catch (err) {
+                log(`While closing the connection: ${err.message}`, 'debug');
             }
-            if (writer) {
-                await writer.close();
-                writer = null;
-            }
-            if (port) {
-                await port.close();
-                port = null;
-            }
-
-            log('Device disconnected', 'success');
-            setStatus('Disconnected');
-
-            document.getElementById('connect-btn').disabled = false;
-            document.getElementById('disconnect-btn').disabled = true;
-            document.getElementById('firmware-file').disabled = false;
-        } catch (err) {
-            log(`Disconnection error: ${err.message}`, 'error');
+        };
+        // The port cannot close while its streams are locked. Aborting also gives up on a write that is stuck
+        if (reader) {
+            await attempt(() => reader.cancel());
+            await attempt(() => reader.releaseLock());
+            reader = null;
         }
+        if (writer) {
+            await attempt(() => writer.abort());
+            await attempt(() => writer.releaseLock());
+            writer = null;
+        }
+        if (port) {
+            await attempt(() => port.close());
+            port = null;
+        }
+
+        document.getElementById('connect-btn').disabled = false;
+        document.getElementById('firmware-file').disabled = false;
+    }
+
+    async function disconnectDevice() {
+        // Already closed, or being closed
+        if (!isConnected) {
+            return;
+        }
+        await closeConnection();
+        log('Device disconnected', 'success');
+        setStatus('Disconnected');
     }
 
     async function startUpload() {
@@ -476,7 +486,12 @@ this program.  If not, see <https://www.gnu.org/licenses/>.
         } catch (err) {
             console.error('Full error:', err);
             log(`Upload failed: ${err.message}`, 'error');
-            setStatus('Upload Failed');
+            // Not if the user chose Disconnect, which closes the connection and sets the status itself
+            if (isConnected) {
+                setStatus('Upload Failed');
+                await closeConnection();
+                log('To try again, restart the coaster in update mode, then connect again', 'info');
+            }
         } finally {
             isUploading = false;
         }

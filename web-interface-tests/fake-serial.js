@@ -13,8 +13,8 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Runs in the page before its own scripts, in place of the browser's Web Serial. Where the page depends on it, this
-// follows the Web Serial specification: a stream that is cancelled, closed or broken is gone from the port, and a port
-// stays open, even if its device is lost, until it is closed.
+// follows the Web Serial specification: a stream that is cancelled, closed or broken is gone from the port, a port stays
+// open, even if its device is lost, until it is closed, and aborting ends a write that is stuck.
 //
 // coaster.js provides `window.sendToCoaster`, and calls `window.fakePort`.
 {
@@ -34,6 +34,7 @@
                 throw new DOMException('The port is already open.', 'InvalidStateError');
             }
             isOpen = true;
+            await window.fakePort.opening;
             window.fakePort.timesOpened += 1;
             port.readable = new ReadableStream({
                 start(controller) {
@@ -47,7 +48,13 @@
                 start(controller) {
                     outgoing = controller;
                 },
-                write: (bytes) => window.sendToCoaster([...bytes]),
+                write: (bytes, {signal}) =>
+                    Promise.race([
+                        window.sendToCoaster([...bytes]),
+                        new Promise((_, reject) => {
+                            signal.addEventListener('abort', () => reject(signal.reason));
+                        }),
+                    ]),
                 close() {
                     port.writable = null;
                 },
@@ -66,6 +73,8 @@
 
     window.fakePort = {
         timesOpened: 0,
+        // A promise that holds back the opening of the port
+        opening: null,
         receive(bytes) {
             if (port.readable) {
                 incoming.enqueue(new Uint8Array(bytes));
@@ -80,5 +89,5 @@
         },
     };
 
-    Object.defineProperty(navigator, 'serial', {value: {requestPort: async () => port}});
+    Object.defineProperty(navigator, 'serial', {configurable: true, value: {requestPort: async () => port}});
 }

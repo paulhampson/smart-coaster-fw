@@ -30,23 +30,29 @@ export const OLD_FIRMWARE = Buffer.from('old firmware');
  * Connects a coaster in update mode to `page`, which must not have been opened yet.
  *
  * `rejectsImage` makes the coaster find a wrong hash. `unpluggedAtMessage` is the number of the message from the page
- * that never arrives, because the coaster is unplugged. `replace` is a message from the coaster, and the bytes that arrive
- * instead of it.
+ * that never arrives, because the coaster is unplugged. `stopsReadingAtMessage` is the number of the message whose
+ * sending never ends. `replace` is a message from the coaster, and the bytes that arrive instead of it.
  *
- * Returns a function that waits for the transfer to end, turns the coaster off and on, and gives what is in the
- * application's flash.
+ * Returns two functions. `flashAfterRestart` waits for the transfer to end, turns the coaster off and on, and gives what is
+ * in the application's flash. `startAgain` waits for the coaster to stop, then starts it in update mode, without faults and
+ * with its old firmware.
  */
-export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAtMessage = Infinity, replace} = {}) {
+export async function connectCoaster(
+    t, page, {rejectsImage = false, unpluggedAtMessage = Infinity, stopsReadingAtMessage = Infinity, replace} = {}) {
     const folder = await mkdtemp(path.join(tmpdir(), 'coaster-'));
     const running = path.join(folder, 'running.bin');
     const result = path.join(folder, 'result.bin');
     await writeFile(running, OLD_FIRMWARE);
 
-    const options = rejectsImage ? ['--wrong-hash'] : [];
-    const coaster = spawn(SIMULATOR, [...options, running, result], {stdio: ['pipe', 'pipe', 'inherit']});
-    // Rejects if the program cannot be started
-    const exited = once(coaster, 'exit');
-    exited.catch(() => {});
+    let coaster;
+    let exited;
+    const start = (options) => {
+        coaster = spawn(SIMULATOR, [...options, running, result], {stdio: ['pipe', 'pipe', 'inherit']});
+        // Rejects if the program cannot be started
+        exited = once(coaster, 'exit');
+        exited.catch(() => {});
+    };
+    start(rejectsImage ? ['--wrong-hash'] : []);
     t.after(async () => {
         coaster.kill();
         await rm(folder, {recursive: true});
@@ -55,7 +61,9 @@ export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAt
     let messages = 0;
     await page.exposeFunction('sendToCoaster', async (bytes) => {
         messages += 1;
-        if (messages < unpluggedAtMessage) {
+        if (messages === stopsReadingAtMessage) {
+            await new Promise(() => {});
+        } else if (messages < unpluggedAtMessage) {
             coaster.stdin.write(Buffer.from(bytes));
         } else if (messages === unpluggedAtMessage) {
             coaster.stdin.end();
@@ -75,18 +83,26 @@ export async function connectCoaster(t, page, {rejectsImage = false, unpluggedAt
         }
         return Buffer.concat(whole);
     };
-    coaster.stdout.on('data', (bytes) => {
+    const passOn = () => coaster.stdout.on('data', (bytes) => {
         bytes = replace ? replaced(bytes) : bytes;
         // Fails only if the page has closed, and then the test has ended
         page.evaluate((bytes) => window.fakePort.receive(bytes), [...bytes]).catch(() => {});
     });
+    passOn();
     await page.addInitScript({path: path.join(here, 'fake-serial.js')});
 
-    return async () => {
+    const flashAfterRestart = async () => {
         const [code] = await exited;
         if (code !== 0) {
             throw new Error(`The simulated coaster stopped with code ${code}`);
         }
         return readFile(result);
     };
+    const startAgain = async () => {
+        await exited;
+        unpluggedAtMessage = Infinity;
+        start([]);
+        passOn();
+    };
+    return {flashAfterRestart, startAgain};
 }
