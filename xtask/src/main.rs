@@ -13,7 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod coverage;
@@ -27,6 +27,9 @@ const GOLDEN_TESTS: [&str; 4] = [
     "golden_settings",
     "golden_bootloader",
 ];
+
+/// Where `web-interface/index.html` loads the web module from, in the repository
+const WASM_OUTPUT: &str = "web-interface/pkg";
 
 #[derive(Debug)]
 enum BuildTarget {
@@ -44,9 +47,15 @@ enum Command_ {
     Run(BuildTarget, Vec<String>),
     Help,
     Attach(BuildTarget),
-    Wasm { release: bool, output: PathBuf },
+    Wasm {
+        release: bool,
+        output: Option<PathBuf>,
+    },
     WasmWatch,
-    Size { target: BuildTarget, update: bool },
+    Size {
+        target: BuildTarget,
+        update: bool,
+    },
     UpdateGolden,
     Coverage,
 }
@@ -129,7 +138,7 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
         }
         "wasm" => {
             let mut release = false;
-            let mut output = PathBuf::from("web-interface/pkg");
+            let mut output = None;
 
             let mut i = 1;
             while i < args.len() {
@@ -137,7 +146,7 @@ fn parse_command(args: &[String]) -> Result<Command_, String> {
                     "--release" | "-r" => release = true,
                     "--output" | "-o" => {
                         if i + 1 < args.len() {
-                            output = PathBuf::from(&args[i + 1]);
+                            output = Some(PathBuf::from(&args[i + 1]));
                             i += 1;
                         } else {
                             return Err("--output requires a path argument".to_string());
@@ -197,7 +206,7 @@ fn execute_command(cmd: Command_) -> Result<(), String> {
         Command_::Flash(target) => flash(&target),
         Command_::Run(target, extra_args) => run(&target, extra_args),
         Command_::Attach(target) => attach(&target),
-        Command_::Wasm { release, output } => build_wasm(release, &output),
+        Command_::Wasm { release, output } => build_wasm(release, output.as_deref()),
         Command_::WasmWatch => watch_wasm(),
         Command_::Size { target, update } => check_size(&target, update),
         Command_::UpdateGolden => update_golden(),
@@ -526,12 +535,25 @@ fn run_probe_rs_attach(package: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn build_wasm(release: bool, output: &PathBuf) -> Result<(), String> {
+/// The full path of the folder for the web module. `wasm-pack` starts a relative path from the crate
+/// that it builds, which is neither the repository nor the folder the user is in.
+fn wasm_output_dir(output: Option<&Path>, repository: &Path, current_dir: &Path) -> PathBuf {
+    match output {
+        Some(output) => current_dir.join(output),
+        None => current_dir.join(repository).join(WASM_OUTPUT),
+    }
+}
+
+fn build_wasm(release: bool, output: Option<&Path>) -> Result<(), String> {
     println!("🔨 Building WASM package for smartcoaster-host-core...");
 
     ensure_wasm_pack_installed()?;
 
     let smartcoaster_host_core = find_crate_dir("smartcoaster-host-core")?;
+
+    let current_dir =
+        env::current_dir().map_err(|e| format!("Failed to find the current folder: {}", e))?;
+    let output = wasm_output_dir(output, &repository_dir(), &current_dir);
 
     let mut cmd = Command::new("wasm-pack");
     cmd.arg("build")
@@ -539,7 +561,7 @@ fn build_wasm(release: bool, output: &PathBuf) -> Result<(), String> {
         .arg("--target")
         .arg("web")
         .arg("--out-dir")
-        .arg(output);
+        .arg(&output);
 
     if release {
         cmd.arg("--release");
@@ -599,15 +621,17 @@ fn ensure_wasm_pack_installed() -> Result<(), String> {
     Ok(())
 }
 
-fn find_crate_dir(crate_name: &str) -> Result<PathBuf, String> {
+fn repository_dir() -> PathBuf {
     let manifest_path = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string());
 
-    let root = PathBuf::from(&manifest_path)
+    PathBuf::from(&manifest_path)
         .parent()
         .unwrap_or(&PathBuf::from("."))
-        .to_path_buf();
+        .to_path_buf()
+}
 
-    let crate_path = root.join(crate_name);
+fn find_crate_dir(crate_name: &str) -> Result<PathBuf, String> {
+    let crate_path = repository_dir().join(crate_name);
 
     if !crate_path.exists() {
         return Err(format!(
@@ -673,6 +697,51 @@ mod tests {
     fn parse(args: &[&str]) -> Result<Command_, String> {
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
         parse_command(&args)
+    }
+
+    /// The folder given to `wasm-pack` for a command run from `current_dir`
+    fn wasm_output(args: &[&str], repository: &Path, current_dir: &Path) -> PathBuf {
+        match parse(args) {
+            Ok(Command_::Wasm { output, .. }) => {
+                wasm_output_dir(output.as_deref(), repository, current_dir)
+            }
+            other => panic!("Not a wasm command: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn wasm_goes_where_the_web_page_loads_it_by_default() {
+        let repository = env::temp_dir().join("repository");
+        let elsewhere = repository.join("web-interface-tests");
+        assert_eq!(
+            wasm_output(&["wasm", "--release"], &repository, &elsewhere),
+            repository.join("web-interface").join("pkg")
+        );
+    }
+
+    #[test]
+    fn relative_wasm_output_starts_from_the_current_folder() {
+        let repository = env::temp_dir().join("repository");
+        let elsewhere = env::temp_dir().join("elsewhere");
+        assert_eq!(
+            wasm_output(&["wasm", "-o", "./dist"], &repository, &elsewhere),
+            elsewhere.join("dist")
+        );
+    }
+
+    #[test]
+    fn full_wasm_output_path_is_kept() {
+        let repository = env::temp_dir().join("repository");
+        let elsewhere = env::temp_dir().join("elsewhere");
+        let full = env::temp_dir().join("full").join("pkg");
+        assert_eq!(
+            wasm_output(
+                &["wasm", "--output", full.to_str().unwrap()],
+                &repository,
+                &elsewhere
+            ),
+            full
+        );
     }
 
     #[test]
