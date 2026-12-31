@@ -25,9 +25,9 @@ use crate::drink_monitor::messaging::{
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::logging::{Debug2Format, debug, error, info, trace, warn};
 use crate::rtc::accessor::RtcAccessor;
-use crate::storage::historical::LogEncodeDecode;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
 use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
+use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{
@@ -81,6 +81,18 @@ async fn stored_empty_limit(settings: &impl SettingsAccessor) -> u32 {
         Some(SettingValue::UInt(grams)) => grams,
         _ => DEFAULT_EMPTY_COASTER_LIMIT,
     }
+}
+
+/// The drink in a log entry, or `None` if the entry is damaged. The rest of the log still counts.
+fn drink_record(entry: &RetrievedLogEntry) -> Option<DrinkMonitorLogData> {
+    let record = DrinkMonitorLogData::from_bytes(&entry.data);
+    if record.is_err() {
+        warn!(
+            "Leaving out a damaged log entry of {}",
+            Debug2Format(&entry.timestamp)
+        );
+    }
+    record.ok()
 }
 
 impl<WS> DrinkMonitoring<WS>
@@ -273,12 +285,10 @@ where
                 HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
                 }
                 HistoricalLogMessage::Record(entry) => {
+                    let Some(log_entry) = drink_record(&entry) else {
+                        continue;
+                    };
                     total_entries += 1;
-                    let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
-                        .map_err(|_| {
-                            error!("Failed to decode data from log");
-                        })
-                        .unwrap();
                     last_hour_consumption += log_entry.get_last_consumption();
                     trace!(
                         "{} - consumption was {}",
@@ -408,18 +418,9 @@ where
         let mode_from_settings = settings
             .get_setting(SettingsAccessorId::MonitoringTargetType)
             .await;
-        if let Some(SettingValue::SmallUInt(mode_id)) = mode_from_settings {
-            let mode = mode_id.try_into().unwrap();
-            info!("Monitoring mode initialised to: {}", Debug2Format(&mode));
-            self.change_monitoring_mode(mode, settings).await;
-        } else {
-            let mode = MonitoringTargetPeriodOptions::Daily;
-            warn!(
-                "No saved monitoring mode found. Initialising to: {}",
-                Debug2Format(&mode)
-            );
-            self.change_monitoring_mode(mode, settings).await;
-        }
+        let mode = MonitoringTargetPeriodOptions::from_setting(mode_from_settings);
+        info!("Monitoring mode initialised to: {}", Debug2Format(&mode));
+        self.change_monitoring_mode(mode, settings).await;
     }
 
     async fn clear_history(&mut self) {
@@ -491,12 +492,10 @@ where
                 HistoricalLogMessage::Record(entry) if is_from_wrong_date(entry.timestamp, now) => {
                 }
                 HistoricalLogMessage::Record(entry) => {
+                    let Some(log_entry) = drink_record(&entry) else {
+                        continue;
+                    };
                     total_entries += 1;
-                    let log_entry = DrinkMonitorLogData::from_bytes(&entry.data)
-                        .map_err(|_| {
-                            error!("Failed to decode data from log");
-                        })
-                        .unwrap();
                     total_consumption = total_with_record(
                         total_consumption,
                         log_entry.get_last_consumption(),
@@ -711,16 +710,11 @@ where
                             }
                         }
                         SettingsAccessorId::MonitoringTargetType => {
-                            if let SettingValue::SmallUInt(mode_id) = changed_setting.value {
-                                let new_mode = mode_id.try_into().unwrap();
-                                debug!("Monitoring mode changed to: {}", Debug2Format(&new_mode));
-                                self.change_monitoring_mode(new_mode, &settings).await;
-                            } else {
-                                warn!(
-                                    "Unexpected MonitoringTargetType setting value: {}",
-                                    Debug2Format(&changed_setting.value)
-                                );
-                            }
+                            let new_mode = MonitoringTargetPeriodOptions::from_setting(Some(
+                                changed_setting.value,
+                            ));
+                            debug!("Monitoring mode changed to: {}", Debug2Format(&new_mode));
+                            self.change_monitoring_mode(new_mode, &settings).await;
                         }
                         _ => {}
                     }

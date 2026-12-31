@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2026-12-31 |
 | **Requirements** | TGT-01, MON-07, MON-08 and NVM-02, whose statuses do not change |
 | **Related** | Fixes [#33](https://github.com/paulhampson/smart-coaster-fw/issues/33), [#42](https://github.com/paulhampson/smart-coaster-fw/issues/42) and [#43](https://github.com/paulhampson/smart-coaster-fw/issues/43). Follows [DR-0041](DR-0041-default-for-a-timeout-that-is-not-an-option.md), which does the same for the display timeout, and [DR-0046](DR-0046-restore-the-whole-days-total.md) |
 

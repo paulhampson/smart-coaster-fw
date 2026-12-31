@@ -259,6 +259,14 @@ impl LogEncodeDecode for DrinkMonitorLogData {
 
         trace!("Decoded {} bytes", data_start);
 
+        // Any other value would spoil the day's total
+        for value in [&s.total_consumption, &s.last_consumption] {
+            if !matches!(value, StoredDataValue::Float(amount) if amount.is_finite()) {
+                error!("Not an amount: {}", Debug2Format(value));
+                return Err(LogEncodeDecodeError::DecodeFailed);
+            }
+        }
+
         Ok(s)
     }
 }

@@ -19,7 +19,7 @@ mod common;
 
 use chrono::NaiveTime;
 use common::MemorySettings;
-use common::golden::Golden;
+use common::golden::{Golden, pixels};
 use common::screens::{BUILD_INFO, Screens, with_screens};
 use smartcoaster_core::application::application_state::CalibrationStateSubstates::{
     Calibration, CalibrationDone, Tare, Wait,
@@ -187,4 +187,28 @@ fn settings_screens_match_their_references() {
         golden.add("about-moved-down", &screens.frame().await);
     });
     golden.check();
+}
+
+/// The first item of the Drink Monitoring menu, which is the target type, and the target screen.
+fn target_screens(target_type: u8) -> Vec<Vec<u8>> {
+    let mut frames = Vec::new();
+    with_screens(&settings(target_type), BUILD_INFO, async |screens| {
+        screens.state(ApplicationState::Settings).await;
+        screens.input(".").await;
+        frames.push(pixels(&screens.frame().await));
+        let target = ApplicationState::NumberEntry(SettingsAccessorId::MonitoringTargetDaily);
+        screens.state(target).await;
+        frames.push(pixels(&screens.frame().await));
+    });
+    frames
+}
+
+#[test]
+#[req("TGT-01")]
+fn a_target_type_that_is_not_known_is_shown_as_daily() {
+    let daily = target_screens(0);
+    assert!(target_screens(1) != daily);
+    for unknown in [2, 255] {
+        assert!(target_screens(unknown) == daily, "{unknown}");
+    }
 }

@@ -28,6 +28,7 @@ use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::mono_font::ascii::{FONT_6X10, FONT_7X13_BOLD};
 use embedded_graphics::pixelcolor::BinaryColor;
 use led_brightness_options::LedBrightnessOptions;
+use monitoring_options::MonitoringTargetPeriodOptions;
 use simple_embedded_graphics_menu::items::SelectedData;
 use simple_embedded_graphics_menu::{Menu, MenuStyle};
 
@@ -84,27 +85,15 @@ where
         menu: &mut Menu<'_, BinaryColor, SettingMenuIdentifier>,
         settings: &SA,
     ) {
-        let monitoring_target_type: u8 = {
-            if let Some(result) = settings
-                .get_setting(SettingsAccessorId::MonitoringTargetType)
-                .await
-            {
-                match result {
-                    SettingValue::SmallUInt(v) => v,
-                    _ => {
-                        warn!("Unable to retrieve monitoring target type");
-                        0
-                    }
-                }
-            } else {
-                0
-            }
-        };
+        let stored_type = settings
+            .get_setting(SettingsAccessorId::MonitoringTargetType)
+            .await;
+        let target_type = MonitoringTargetPeriodOptions::from_setting(stored_type);
         menu.add_selector(
             "Target type",
             SettingMenuIdentifier::SetMonitoringTargetType,
-            monitoring_options::MonitoringTargetPeriodOptions::option_strings(),
-            Some(monitoring_target_type as usize),
+            MonitoringTargetPeriodOptions::option_strings(),
+            Some(u8::from(target_type).into()),
         );
 
         menu.add_action("Target", SettingMenuIdentifier::SetMonitoringTargetValue);

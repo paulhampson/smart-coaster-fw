@@ -65,7 +65,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0057](DR-0057-protocol-schema-number.md) | Exchange a schema number for the update protocol | Approved |
 | [DR-0058](DR-0058-release-tag-of-the-built-commit.md) | Show a tag on the About screen only if it is the release tag of the built commit | Approved |
 | [DR-0060](DR-0060-default-for-an-option-index-out-of-range.md) | Return the default for a display timeout option index that is out of range | Approved |
-| [DR-0061](DR-0061-survive-damaged-stored-values.md) | Use the default for an unknown target type, and leave out damaged log entries | Proposed |
+| [DR-0061](DR-0061-survive-damaged-stored-values.md) | Use the default for an unknown target type, and leave out damaged log entries | Approved |
 
 ## Status
 

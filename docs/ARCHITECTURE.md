@@ -486,7 +486,7 @@ own default.
 | 2 | `SystemLedBrightness` | u8 | LEDs | 128 |
 | 3 | `SystemDisplayBrightness` | u8 | Display | 128 |
 | 4 | `WeighingSystemBitsToDiscard` | u8 | Scale | Measured at the first reading |
-| 5 | `MonitoringTargetType` | u8 | Drink monitor | 0, daily |
+| 5 | `MonitoringTargetType` | u8 | Drink monitor | 0, daily. Also used for a number that is not known |
 | 6 | `MonitoringTargetDaily` | u32, ml | Drink monitor | 0 |
 | 7 | `DisplayTimeoutMinutes` | u8 | Display | 30. Also used for a number that is not an option |
 | 8 | `MonitoringDailyTargetTime` | Time | Drink monitor | 21:00 |
@@ -515,7 +515,8 @@ data:
 | 35-39 | Consumption since the last entry (float) |
 
 Each field after the timestamp starts with a one-byte type tag. Reading back uses only the timestamp, the total and the
-last field. A full log holds 43,436 to 43,520 entries, which is about 30 days at one entry a minute.
+last field. An entry that cannot be decoded, or whose total or consumption is not a finite number, is left out. A full
+log holds 43,436 to 43,520 entries, which is about 30 days at one entry a minute.
 
 The timestamp is the time that the total was worked out, not the time of writing. After a restart, the day's total is
 restored from today's entries, oldest first. After each one it is the larger of the total so far plus the entry's

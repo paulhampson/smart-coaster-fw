@@ -18,7 +18,6 @@ use chrono::{NaiveDate, NaiveTime};
 use sequential_storage::map::{SerializationError, Value};
 use smartcoaster_core::storage::StoredDataValue;
 use smartcoaster_test_macros::req;
-use std::panic::catch_unwind;
 
 fn examples() -> Vec<(StoredDataValue, Vec<u8>)> {
     let time = NaiveTime::from_hms_nano_opt(21, 45, 59, 0x01020304).unwrap();
@@ -61,64 +60,18 @@ fn stored_bytes_are_read_back() {
     }
 }
 
-fn assert_cut_short_is_an_error(value: StoredDataValue, bytes: &[u8]) {
-    assert_eq!(
-        StoredDataValue::deserialize_from(bytes),
-        Err(SerializationError::BufferTooSmall),
-        "{value:?} cut to {} bytes",
-        bytes.len()
-    );
-}
-
 #[test]
 #[req("NVM-02")]
 fn short_data_is_an_error() {
     for (value, bytes) in examples() {
-        // Numbers with some of their data are in the two tests below
-        let is_number = matches!(value, StoredDataValue::Float(_) | StoredDataValue::UInt(_));
-        let lengths = if is_number { 0..2 } else { 0..bytes.len() };
-        for length in lengths {
-            assert_cut_short_is_an_error(value, &bytes[..length]);
+        for length in 0..bytes.len() {
+            assert_eq!(
+                StoredDataValue::deserialize_from(&bytes[..length]),
+                Err(SerializationError::BufferTooSmall),
+                "{value:?} cut to {length} bytes"
+            );
         }
     }
-}
-
-#[test]
-#[should_panic(expected = "issue #33:")]
-#[req("NVM-02")]
-fn short_float_is_an_error() {
-    let result = catch_unwind(|| {
-        (2..5)
-            .map(|length| StoredDataValue::deserialize_from(&[1, 0x00, 0x00, 0xC0, 0x3F][..length]))
-            .collect::<Vec<_>>()
-    });
-    assert!(
-        result.is_ok(),
-        "issue #33: a cut-short number caused a panic"
-    );
-    assert_eq!(
-        result.unwrap(),
-        vec![Err(SerializationError::BufferTooSmall); 3]
-    );
-}
-
-#[test]
-#[should_panic(expected = "issue #33:")]
-#[req("NVM-02")]
-fn short_uint_is_an_error() {
-    let result = catch_unwind(|| {
-        (2..5)
-            .map(|length| StoredDataValue::deserialize_from(&[3, 0x10, 0x27, 0, 0][..length]))
-            .collect::<Vec<_>>()
-    });
-    assert!(
-        result.is_ok(),
-        "issue #33: a cut-short number caused a panic"
-    );
-    assert_eq!(
-        result.unwrap(),
-        vec![Err(SerializationError::BufferTooSmall); 3]
-    );
 }
 
 #[test]

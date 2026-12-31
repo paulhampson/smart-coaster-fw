@@ -120,8 +120,10 @@ impl Value<'_> for StoredDataValue {
             0 => Ok(StoredDataValue::Default),
             1 => {
                 // float32
-                let value = f32::deserialize_from(value_buffer)?;
-                Ok(StoredDataValue::Float(value))
+                let bytes = value_buffer
+                    .first_chunk()
+                    .ok_or(SerializationError::BufferTooSmall)?;
+                Ok(StoredDataValue::Float(f32::from_le_bytes(*bytes)))
             }
             2 => {
                 // u8
@@ -133,8 +135,10 @@ impl Value<'_> for StoredDataValue {
             }
             3 => {
                 // u32
-                let value = u32::deserialize_from(value_buffer)?;
-                Ok(StoredDataValue::UInt(value))
+                let bytes = value_buffer
+                    .first_chunk()
+                    .ok_or(SerializationError::BufferTooSmall)?;
+                Ok(StoredDataValue::UInt(u32::from_le_bytes(*bytes)))
             }
             4 => {
                 // NaiveTime

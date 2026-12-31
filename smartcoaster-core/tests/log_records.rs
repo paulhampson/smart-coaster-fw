@@ -16,10 +16,7 @@
 //!
 //! The format has been the same since release v0.3.0.
 
-mod common;
-
 use chrono::{NaiveDate, NaiveTime};
-use common::catch_known_panic;
 use proptest::prelude::*;
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
@@ -34,8 +31,11 @@ use std::panic::catch_unwind;
 /// Where the type of each value is in a drink record
 const TYPE_BYTES: [usize; 6] = [0, 5, 10, 12, 17, 25];
 
-/// The target mode has 1 byte of data. If its type is damaged into a number of 4 bytes, issue #33 applies
+/// The target mode has 1 byte of data, so its type must not be that of a number, which has 4
 const TARGET_MODE: usize = 10;
+/// Where the total and the last drink are
+const TOTAL: usize = 12;
+const DRINK: usize = 25;
 const NUMBER_TYPES: [u8; 2] = [1, 3];
 
 const RECORD: [u8; 30] = [
@@ -169,9 +169,6 @@ fn decodes(bytes: &[u8]) -> bool {
 fn damaged_type_never_panics() {
     for index in TYPE_BYTES {
         for value in 0..=u8::MAX {
-            if index == TARGET_MODE && NUMBER_TYPES.contains(&value) {
-                continue; // in the next test
-            }
             let mut damaged = RECORD;
             damaged[index] = value;
             assert!(decodes(&damaged), "byte {index} set to {value}");
@@ -179,25 +176,39 @@ fn damaged_type_never_panics() {
     }
 }
 
+fn assert_damaged(bytes: &[u8]) {
+    let result = DrinkMonitorLogData::from_bytes(bytes);
+    assert!(
+        matches!(result, Err(LogEncodeDecodeError::DecodeFailed)),
+        "{bytes:?}"
+    );
+}
+
 #[test]
-#[should_panic(expected = "issue #33:")]
 #[req("NVM-02")]
 fn target_mode_damaged_into_a_number_is_an_error() {
-    let results = NUMBER_TYPES.map(|value| {
+    for value in NUMBER_TYPES {
         let mut damaged = RECORD;
         damaged[TARGET_MODE] = value;
-        catch_known_panic("out of range for slice of length 1", || {
-            matches!(
-                DrinkMonitorLogData::from_bytes(&damaged),
-                Err(LogEncodeDecodeError::DecodeFailed)
-            )
-        })
-    });
-    assert_ne!(
-        results, [None; 2],
-        "issue #33: a cut-short number caused a panic"
-    );
-    assert_eq!(results, [Some(true); 2]);
+        assert_damaged(&damaged);
+    }
+}
+
+/// The day's total is worked out from these, so one damaged record would spoil it until midnight
+#[test]
+#[req("NVM-02", "MON-08")]
+fn total_or_drink_that_is_not_a_number_is_an_error() {
+    const UINT: u8 = 3;
+    for index in [TOTAL, DRINK] {
+        for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut damaged = RECORD;
+            damaged[index + 1..index + 5].copy_from_slice(&value.to_le_bytes());
+            assert_damaged(&damaged);
+        }
+        let mut damaged = RECORD;
+        damaged[index] = UINT;
+        assert_damaged(&damaged);
+    }
 }
 
 proptest! {
@@ -215,7 +226,6 @@ proptest! {
                 }
             }
         }
-        prop_assume!(data.get(TARGET_MODE).is_none_or(|value| !NUMBER_TYPES.contains(value)));
         let _ = DrinkMonitorLogData::from_bytes(&data);
     }
 
