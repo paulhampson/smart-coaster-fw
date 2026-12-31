@@ -6,7 +6,7 @@
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | *Name and date, once approved* |
 | **Requirements** | New: SYS-13. Changed: SET-12, BOOT-07, SYS-06 |
-| **Related** | [#74](https://github.com/paulhampson/smart-coaster-fw/issues/74). Settles [OI-0016](../OPEN_ITEMS.md). Builds on [DR-0023](DR-0023-exchange-real-versions.md) |
+| **Related** | [#74](https://github.com/paulhampson/smart-coaster-fw/issues/74). Settles [OI-0016](../OPEN_ITEMS.md), and part of [OI-0009](../OPEN_ITEMS.md). Builds on [DR-0023](DR-0023-exchange-real-versions.md) |
 
 The first version of this record gave options for five questions. On 2026-12-31, Paul Hampson:
 
@@ -15,6 +15,7 @@ The first version of this record gave options for five questions. On 2026-12-31,
 - asked for a suffix of up to 5 characters in the version fields, for `dev`, `rcN`, `alpha` and `beta`
 - decided that the date-style number in the tag is the version of the whole package, that the application keeps a version
   of its own, and that the About screen shows the package version and the individual parts
+- asked for an arrow on the About screen, to show that the user can move up and down
 
 The record now describes those choices, and waits for approval.
 
@@ -237,8 +238,16 @@ scrolled to the version:
 ![Now](../images/decisions/DR-0047-before.png)
 
 **After.** Three new lines, `Pkg`, `App` and `Boot`, take the place of the line with the application's name and
-version. The words are short so that every version fits without scrolling. The screen has room for six of the seven
-lines, so turning the encoder once shows the repository address.
+version. The words are short so that every version fits without scrolling.
+
+The screen has room for six of the seven lines, so the encoder moves the list by one line. Small arrows at the right edge
+show which way it can move:
+
+- An arrow that points down, beside the last row, means that there are lines below.
+- An arrow that points up, beside the first row, means that there are lines above.
+- The arrows have a column of their own, so a line now has room for 20 characters instead of 21.
+- The list stops at each end. Today, turning further moves the lines off the screen one by one, and then starts again at
+  the first. The arrows would not be right for that.
 
 A full release, as it opens and after one step of the encoder:
 
@@ -281,6 +290,7 @@ The tables above give the alternatives for each choice. These are for the suffix
 | Send the suffix as a number for its kind, such as 1 for `alpha` | Smaller | Every new kind needs a change on both sides. Text can be read in a log |
 | Show the bootloader version that belongs to the package | No need to read it from flash | Wrong on every coaster that keeps an older bootloader, which is most of them |
 | Let the bootloader pass its version to the application in RAM | No fixed place in flash | More complicated, and released bootloaders do not do it either |
+| Leave the list going round, with both arrows always shown | Turning one way reaches every line | The arrows would say nothing about where the list is, and most positions would show a nearly empty screen |
 | Use longer words on the About screen, such as `Package` | Easier to read | `Package 2026.1.999-dev` is one character too long for the screen |
 | Use only the 2 spare bytes of the version block | The block keeps its size | Too small for 5 characters |
 
@@ -288,6 +298,7 @@ The tables above give the alternatives for each choice. These are for the suffix
 
 - The bootloader gains 28 bytes of flash. The place and layout of its block are then fixed, because later applications look
   for it there.
+- The list on the About screen no longer goes back to the start after the last line.
 - The About screen no longer shows the text `smartcoaster-application`.
 - A release holds four version numbers. The release notes must list them.
 - Changing shared code, such as `smartcoaster-messages`, means a new version for each part that uses it.
@@ -321,7 +332,7 @@ These tests are written first, and seen to fail.
 | **UT-MSG:** versions with each suffix are read from text. Text with any other suffix is refused | BOOT-07 |
 | **UT-MSG:** the exact bytes of both messages with and without a suffix. A copy of the released format reads the new messages, and the new code reads the released ones | BOOT-07 |
 | **UT-MSG:** the version block has exactly the bytes above, and is found in an image with its suffix | BOOT-07 |
-| **UI-SET:** the About screen shows the three versions, a suffix, and `unknown` for the bootloader. All seven lines can be reached. New reference images | SET-12 |
+| **UI-SET:** the About screen shows the three versions, a suffix, and `unknown` for the bootloader. All seven lines can be reached. Each arrow is there only when the list can move that way, and the list stops at each end. New reference images | SET-12 |
 | **SIM-CLI:** the `version` command gives the three versions | SET-12 |
 | **UT-HOST, XFR:** the suffix of the image and of the bootloader arrive at the other side in a whole transfer. Transfers with a released bootloader's version still work | BOOT-07 |
 | **ST-2:** the check of the `.bin` files refuses another suffix, and a bootloader without its version | BOOT-07 |
@@ -339,7 +350,8 @@ with the new bootloader and with the one of v2026.1.0.
 
 ## Changes to grounding documents
 
-Applied after approval. OI-0016 is closed in the same change.
+Applied after approval. OI-0016 is closed in the same change. OI-0009 stays open for the
+monitoring layouts, and its text will say that the About screen no longer relies on wrapping.
 
 ````diff
 --- a/docs/REQUIREMENTS.md
@@ -417,6 +429,12 @@ Applied after approval. OI-0016 is closed in the same change.
 +
 +A version that ends in `.999-dev` is a development build, made after the release that the first two numbers name. One that
 +ends in `-alpha`, `-beta` or `-rc` and a number came before the full release.
+@@ 7.6, last paragraph @@
+-Lines that are too long scroll left by one character at each redraw, then start again. Turning the encoder moves the list
+-up or down by one line; turning back stops at the first line. Press to leave.
++Lines that are too long scroll left by one character at each redraw, then start again. Turning the encoder moves the list
++up or down by one line, and it stops at each end. An arrow at the right edge points down beside the last row if there are
++lines below, and up beside the first row if there are lines above. Press to leave.
 --- a/AGENTS.md
 +++ b/AGENTS.md
 @@ Grounding documents, table @@
