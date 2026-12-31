@@ -628,7 +628,21 @@ An earlier form of this change was tried once, with the same full log and old re
 | Settings and calibration | Unchanged | Unchanged, byte for byte |
 
 In that form, the LED and weighing tasks still waited until the storage was free, about 3 seconds after the start. In the
-proposed form they do not. It passes all tests on a computer, and is still to be tried on the coaster.
+proposed form they do not.
+
+**Added after the approval:** the proposed form was started 8 times on the coaster with a full log and old records to move,
+and never stopped. In 2 of the starts it copied records. In the other 6, the new log already had them.
+
+| What | Proposed form |
+|---|---|
+| Scale has its calibration | 0.2 s after the start, while the records are being moved |
+| Moving 615 and 654 old records | Done 14.0 s and 14.6 s after the start. Every record is in the new log, in the right order |
+| Restoring the day's total from about 1,550 records | 0.8 to 0.9 s once the move is done, and the right total, 300 ml |
+| Finding the last hour in a full log, about 170 records | 0.21 to 0.28 s |
+| Settings and calibration | Unchanged, byte for byte |
+
+The move takes longer than with the earlier form. The likely reason is that the other tasks now run at the same time. After
+such an update, the day's total is shown about 15 seconds after the start, once.
 
 ### Alternatives considered
 
