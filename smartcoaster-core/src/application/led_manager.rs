@@ -40,6 +40,8 @@ pub struct LedManager<LC> {
     monitoring_last_hour: bool,
     /// The monitoring screen shows a scale error
     scale_error: bool,
+    /// The drink monitor has sent something since the start
+    has_figures: bool,
 }
 
 impl<LC> LedManager<LC>
@@ -61,6 +63,7 @@ where
             monitoring_mode: MonitoringTargetPeriodOptions::Hourly,
             monitoring_last_hour: false,
             scale_error: false,
+            has_figures: false,
         }
     }
 
@@ -98,11 +101,7 @@ where
                                     })
                                 }
                                 ApplicationState::ErrorScreenWithMessage(_) => self.show_error(),
-                                ApplicationState::Monitoring => {
-                                    if self.scale_error {
-                                        self.show_error();
-                                    }
-                                }
+                                ApplicationState::Monitoring => self.show_monitoring(),
                                 ApplicationState::Settings => {
                                     self.led_control.set_mode(LedArrayMode::StaticColour {
                                         colour: RGB8::new(191, 64, 191),
@@ -149,6 +148,7 @@ where
                     },
                 },
                 Either3::Third(drink_monitor_update) => {
+                    self.has_figures = true;
                     match drink_monitor_update {
                         DrinkMonitoringUpdate::DayAverageHourlyConsumptionRate(_new_rate) => {
                             // if self.monitoring_mode == MonitoringTargetPeriodOptions::Hourly {
@@ -180,15 +180,21 @@ where
                         }
                     }
                     if self.application_state == ApplicationState::Monitoring {
-                        if self.scale_error {
-                            self.show_error();
-                        } else {
-                            self.rate_update(self.consumption_rate, self.target_rate)
-                                .await;
-                        }
+                        self.show_monitoring();
                     }
                 }
             }
+        }
+    }
+
+    /// Uses what is already known, because the drink monitor sends nothing while it waits for a steady weight.
+    fn show_monitoring(&mut self) {
+        if self.scale_error {
+            self.show_error();
+        } else if self.has_figures {
+            self.rate_update(self.consumption_rate, self.target_rate);
+        } else {
+            self.led_control.set_mode(LedArrayMode::Off);
         }
     }
 
@@ -199,7 +205,7 @@ where
         });
     }
 
-    async fn rate_update(&mut self, consumption_rate: f32, target_rate: f32) {
+    fn rate_update(&mut self, consumption_rate: f32, target_rate: f32) {
         let rate_delta;
         if self.monitoring_last_hour {
             rate_delta = -target_rate;

@@ -420,7 +420,6 @@ fn scale_error_is_shown_only_while_monitoring() {
 }
 
 #[test]
-#[should_panic(expected = "issue #16:")]
 #[req("LED-01")]
 fn progress_is_shown_as_soon_as_settings_are_left() {
     with_leds(&full_brightness(), async |leds| {
@@ -430,12 +429,32 @@ fn progress_is_shown_as_soon_as_settings_are_left() {
         leds.enter(State::Settings).await;
         leds.expect(Pattern::Steady(PURPLE)).await;
 
+        // Without waiting for the drink monitor
         leds.enter(State::Monitoring).await;
-        wait_ms(1000).await;
-        let seen = leds.pattern().await;
-        assert!(
-            matches(&seen, &turning(MONITORING_GREEN, 4060)),
-            "issue #16: {seen:?}"
-        );
+        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+
+        // Figures that arrive while the settings are open are used
+        leds.enter(State::Settings).await;
+        leds.rates(100.0, 1000.0).await;
+        leds.expect(Pattern::Steady(PURPLE)).await;
+        leds.enter(State::Monitoring).await;
+        leds.expect(turning(MONITORING_RED, 1390)).await;
+    });
+}
+
+#[test]
+#[req("LED-01")]
+fn no_progress_is_shown_before_there_are_figures() {
+    with_leds(&full_brightness(), async |leds| {
+        leds.enter(State::Startup).await;
+        leds.enter(State::Monitoring).await;
+        leds.expect(Pattern::Steady(BLACK)).await;
+        leds.enter(State::Settings).await;
+        leds.expect(Pattern::Steady(PURPLE)).await;
+        leds.enter(State::Monitoring).await;
+        leds.expect(Pattern::Steady(BLACK)).await;
+
+        leds.rates(100.0, 100.0).await;
+        leds.expect(turning(MONITORING_GREEN, 4060)).await;
     });
 }

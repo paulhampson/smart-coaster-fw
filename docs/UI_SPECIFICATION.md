@@ -349,6 +349,8 @@ Both error screens ignore all input. The coaster must be restarted.
   the target time and after it, the amount still to drink is used instead.
 - **Rotating** patterns fade from bright to dark round the ring: three times while monitoring, and twice for
   calibration.
+- **When the monitoring screen opens,** the LEDs show progress at once, from the latest figures. After a start they stay
+  off until there are some.
 - **A scale error while monitoring** pulses for as long as the message is on the monitoring screen (5.1). In the settings
   and on other screens, the LEDs keep the pattern of that screen.
 - **Other screens** keep the pattern from the screen before. The number, time, date, confirmation and heap screens
