@@ -79,7 +79,8 @@ stateDiagram-v2
 ### 2.3 Display timeout
 
 - The display goes blank after a period with no activity (DSP-10). The user can choose 5, 10, 15, 30 or 60 minutes.
-- Button and encoder input, a change of screen, a brightness change and new monitoring data all count as activity.
+- Button and encoder input, a change of screen and a brightness change count as activity. New monitoring data also
+  counts, but only while the monitoring screen is shown.
 - Any input turns the display back on. **That input is also carried out**, so a press on a blank monitoring screen
   opens the settings menu.
 - Calibration and the full-screen errors (7.7) are exceptions: input there does not count as activity or turn the

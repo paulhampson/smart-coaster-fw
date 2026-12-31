@@ -332,7 +332,6 @@ fn drink_updates_are_passed_on_while_monitoring() {
 }
 
 #[test]
-#[should_panic(expected = "issue #7:")]
 #[req("MON-09")]
 fn drink_updates_are_read_in_every_state() {
     // Not the error screen, because the coaster must be restarted then
@@ -360,15 +359,10 @@ fn drink_updates_are_read_in_every_state() {
         });
     }
     assert!(!blocked.contains(&State::Monitoring));
-    assert_eq!(
-        blocked,
-        [],
-        "issue #7: the drink monitor has to wait in these states"
-    );
+    assert_eq!(blocked, [], "the drink monitor has to wait in these states");
 }
 
 #[test]
-#[should_panic(expected = "issue #7:")]
 #[req("MON-09")]
 fn monitoring_and_input_carry_on_during_30_minutes_in_settings() {
     let sent = Sent::default();
@@ -416,7 +410,7 @@ fn monitoring_and_input_carry_on_during_30_minutes_in_settings() {
                         true,
                         30
                     ),
-                    "issue #7: vessel changes, drink counted, inputs passed on"
+                    "vessel changes, drink counted, inputs passed on"
                 );
             },
         );

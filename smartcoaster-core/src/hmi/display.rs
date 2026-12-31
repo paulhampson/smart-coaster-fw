@@ -509,11 +509,22 @@ where
                                                 );
                                             });
                                     }
-                                    _ => {
-                                        trace!("App data update");
-                                        if let ApplicationData::MonitoringUpdate(_) = data_update {
+                                    ApplicationData::MonitoringUpdate(_) => {
+                                        trace!("Monitoring update");
+                                        // Does not keep the display on while another screen is shown
+                                        if self.display_state == ApplicationState::Monitoring {
                                             last_activity = Instant::now();
                                         }
+                                        // Also while another screen is shown, so that it is up to date on the return
+                                        self.monitoring_screen
+                                            .ui_input_handler(
+                                                UiInput::ApplicationData(data_update),
+                                                &self.ui_action_publisher,
+                                            )
+                                            .await;
+                                    }
+                                    _ => {
+                                        trace!("App data update");
                                         self.route_ui_input(UiInput::ApplicationData(data_update))
                                             .await;
                                     }

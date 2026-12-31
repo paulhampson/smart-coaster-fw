@@ -33,14 +33,14 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
 | MON-01 | After power-up the device shall wait for a weight change of more than 10 g before showing monitoring data. | Implemented | `CORE/drink_monitor/drink_monitoring.rs` |
-| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Partial | `drink_monitoring.rs`. A change that happens at the same moment as a button press, a turn or another message can be missed. See [#53](https://github.com/paulhampson/smart-coaster-fw/issues/53). |
+| MON-02 | The device shall treat a stable weight change of more than 10 g as a vessel being placed or removed. A weight is stable when 4 consecutive readings are within 5 g. | Implemented | `drink_monitoring.rs` |
 | MON-03 | When a vessel is placed, the device shall count the weight lost since the last placement as consumption, at 1 g = 1 ml. | Implemented | `drink_monitoring.rs` |
 | MON-04 | A weight gain between placements shall be treated as a refill and not change consumption. | Implemented | `drink_monitoring.rs` |
 | MON-05 | The device shall keep a total for the current day and reset it at midnight. | Partial | The total resets, but the display keeps showing the old one until the next drink. See [#12](https://github.com/paulhampson/smart-coaster-fw/issues/12). A drink in the first minute after midnight can be left out of the new total. See [#54](https://github.com/paulhampson/smart-coaster-fw/issues/54). |
 | MON-06 | The device shall calculate the day's average rate (ml/hour since midnight), using at least 1 hour as the divisor. | Implemented | `drink_monitoring.rs` |
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
 | MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Partial | The log holds roughly 10-11 hours (see NVM-04), so drinks earlier in the day than that are lost from the total. |
-| MON-09 | Monitoring shall continue while the user is in the settings menu. | Partial | Monitoring stalls after about 2-3 minutes outside the monitoring screen. See [#7](https://github.com/paulhampson/smart-coaster-fw/issues/7). |
+| MON-09 | Monitoring shall continue while the user is in the settings menu. | Implemented | `CORE/application/application_manager.rs` |
 | MON-10 | The user shall be able to add or subtract consumption manually. | Planned | TN: Monitoring functionality |
 | MON-11 | When a drink exceeds a large-consumption threshold, the device shall ask whether the vessel was changed. | Planned | TN: Application logic. Whether to use a fixed threshold or learned history is undecided. |
 | MON-12 | The large-consumption threshold shall be settable. | Planned | TN: Settings menu |
