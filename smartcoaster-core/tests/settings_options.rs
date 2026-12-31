@@ -156,20 +156,14 @@ fn other_led_brightness_values_have_an_option() {
 }
 
 #[test]
-#[should_panic(expected = "issue #45:")]
 #[req("SET-07")]
 fn other_timeouts_are_shown_as_the_default() {
     const DEFAULT: usize = 3; // 30 minutes
-    const LONGEST: usize = 4;
     assert_eq!(
         DisplayTimeoutOptions::option_index_to_minutes(DEFAULT),
         DisplayTimeoutOptions::DEFAULT
     );
 
     let shown = [0, 1, 6, 7, 59, 61, 255].map(DisplayTimeoutOptions::minutes_to_option_index);
-    assert_ne!(
-        shown, [LONGEST; 7],
-        "issue #45: shown as the longest timeout"
-    );
     assert_eq!(shown, [DEFAULT; 7]);
 }

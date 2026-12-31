@@ -48,6 +48,7 @@ use smartcoaster_shared_utils::screen_text::draw_message_screen;
 const DEFAULT_BRIGHTNESS: u8 = 128;
 
 fn timeout_from_minutes(minutes: u8) -> Duration {
+    let minutes = DisplayTimeoutOptions::minutes_to_use(minutes);
     Duration::from_secs(u64::from(minutes) * 60)
 }
 
