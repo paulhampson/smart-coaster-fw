@@ -41,9 +41,9 @@ use crate::storage::settings::{
     SettingsAccessorId,
 };
 use chrono::{NaiveDateTime, NaiveTime};
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select4};
 use embassy_sync::pubsub::WaitResult;
-use embassy_time::{Duration, Instant, Ticker};
+use embassy_time::{Duration, Instant, Ticker, Timer};
 use sh1106::mode::GraphicsMode;
 use smartcoaster_shared_utils::screen_text::draw_message_screen;
 
@@ -65,6 +65,8 @@ where
 
     display_state: ApplicationState,
     last_display_update: Instant,
+    /// When to do a redraw that came too soon after the last one
+    delayed_redraw: Option<Instant>,
     display_timeout: Duration,
 
     settings_screen: SettingMenu<'a, SA>,
@@ -88,7 +90,8 @@ where
     DI: sh1106::interface::DisplayInterface,
     SA: SettingsAccessor,
 {
-    const FRAME_TIMING_MS: u32 = 1000 / 30;
+    /// The least time from the end of one redraw to the start of the next
+    const REDRAW_PAUSE: Duration = Duration::from_millis(1000 / 30);
 
     pub async fn new(
         mut display: GraphicsMode<DI>,
@@ -113,6 +116,7 @@ where
 
             display_state: ApplicationState::Startup,
             last_display_update: Instant::MIN,
+            delayed_redraw: None,
             display_timeout: timeout_from_minutes(DisplayTimeoutOptions::DEFAULT),
 
             settings_screen: SettingMenu::new(settings).await,
@@ -337,7 +341,8 @@ where
     }
 
     pub async fn update_screen(&mut self) {
-        if self.last_display_update.elapsed().as_millis() < Self::FRAME_TIMING_MS as u64 {
+        if self.last_display_update.elapsed() < Self::REDRAW_PAUSE {
+            self.delayed_redraw = Some(self.last_display_update + Self::REDRAW_PAUSE);
             return;
         }
         trace!("Update screen");
@@ -345,6 +350,7 @@ where
     }
 
     async fn update_now(&mut self) {
+        self.delayed_redraw = None;
         self.display.clear();
         match self.display_state {
             ApplicationState::Startup => {
@@ -461,14 +467,15 @@ where
 
         loop {
             trace!("Waiting for next display update message or tick");
-            let wait_result = select3(
+            let wait_result = select4(
                 self.app_channel_subscriber.next_message(),
                 update_ticker.next(),
                 self.rtc_accessor.wait_for_next_second(),
+                Timer::at(self.delayed_redraw.unwrap_or(Instant::MAX)),
             )
             .await;
             match wait_result {
-                Either3::First(w) => match w {
+                Either4::First(w) => match w {
                     WaitResult::Lagged(count) => {
                         warn! {"Display lost {} messages from application channel", count}
                     }
@@ -579,15 +586,19 @@ where
                         }
                     }
                 },
-                Either3::Second(_) => {
+                Either4::Second(_) => {
                     trace!("Display update tick");
                 }
-                Either3::Third(dt) => {
+                Either4::Third(dt) => {
                     trace!("RTC update");
                     if self.display_state != ApplicationState::SetSystemDateTime {
                         trace!("DateTime update");
                         self.route_ui_input(UiInput::DateTimeUpdate(dt)).await;
                     }
+                }
+                Either4::Fourth(()) => {
+                    trace!("Delayed redraw");
+                    self.delayed_redraw = None;
                 }
             }
             // In any state, because the user may have left the monitoring screen before there was room

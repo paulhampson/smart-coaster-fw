@@ -62,6 +62,11 @@ impl Panel {
         data[data.len() - FRAME_BYTES..].to_vec()
     }
 
+    /// How many frames have been sent.
+    pub fn frames(&self) -> usize {
+        self.data.borrow().len() / FRAME_BYTES
+    }
+
     pub fn is_blank(&self) -> bool {
         self.frame().iter().all(|byte| *byte == 0)
     }

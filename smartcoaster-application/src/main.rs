@@ -85,7 +85,9 @@ use smartcoaster_core::weight::messaging::{
     WeightRequestSubscriber,
 };
 use smartcoaster_core::weight::weight::WeightScale;
-use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
+use smartcoaster_shared_utils::display_bus::{
+    BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
+};
 use static_cell::StaticCell;
 
 use crate::storage::log_config::Logs;
@@ -494,12 +496,14 @@ async fn display_task(
         DataLine::Freed => info!("The display held its data line, and has let go"),
         DataLine::Held => error!("The display's I2C lines are held low"),
     }
+    let mut i2c_config = Config::default();
+    i2c_config.frequency = BUS_FREQUENCY_HZ;
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
         display_i2c_pins.sda_pin,
         I2cIrqs,
-        Config::default(),
+        i2c_config,
     );
 
     let settings = FlashSettingsAccessor;

@@ -37,9 +37,10 @@ On 2026-12-31, on the test coaster, with trial builds that were not kept. Each i
 For quick steps, the second part shortens the longest wait but not the mean.
 
 **Does the data arrive intact?** The RP2040 recorded its own bus lines, decoded them and compared them with what it had
-sent. The times are at the RP2040's pins.
+sent. The times are at the RP2040's pins. The limits are those of the SH1106 datasheet, version 2.2, page 43, which gives
+400 kHz as the fastest clock.
 
-| | 100 kHz | 400 kHz | 500 kHz | Fast-mode I2C limit |
+| | 100 kHz | 400 kHz | 500 kHz | Datasheet limit at 400 kHz |
 |---|---|---|---|---|
 | Bytes compared, bytes wrong | 1,990, 0 | 6,800, 0 | 6,800, 0 | |
 | Clock low, shortest | 6.08 µs | 1.57 µs | 1.26 µs | 1.3 µs |

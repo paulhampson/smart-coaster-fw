@@ -343,8 +343,9 @@ Things to know:
 
 - **Tasks at the same level cooperate.** A task keeps the processor until it reaches an `.await` that has to wait.
 - **The display blocks its level.** The SH1106 driver uses blocking I2C and sends the whole 1024-byte frame each
-  time. At the default 100 kHz that is at least 92 ms (*calculated*). The code limits drawing to 30 frames per
-  second, but the bus allows only about 10. The other low-priority tasks wait during each frame.
+  time. The bus runs at 400 kHz, the most that the display is made for, so that takes about 30 ms (*measured*). The other
+  low-priority tasks wait during each frame. There are at least 33 ms between frames. A redraw that falls due sooner is
+  delayed until then, not dropped.
 - **A display that does not answer cannot stop the coaster.** A reset can leave the display holding the I2C data line low.
   Before the bootloader and the application set up I2C, they free the line with clock pulses. A write that has not finished
   after 50 ms is given up and logged. The code is `display_bus` in `smartcoaster-shared-utils`.

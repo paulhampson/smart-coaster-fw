@@ -83,6 +83,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-15 | The device shall show the consumption history as a graph. | Planned | TN: Historical log |
 | DSP-16 | The user shall be able to build custom screens from standard widgets. | Proposed | TN: Monitoring functionality |
 | DSP-17 | The top status bar shall show a warning icon from when the scale fails until a vessel is next placed with the scale working. | Implemented | `monitoring/top_status_bar.rs`, `drink_monitoring.rs` |
+| DSP-18 | The screen shall show the effect of an input within 200 ms, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/display.rs`, `display_bus.rs` in `smartcoaster-shared-utils` |
 
 ## 5. Settings and controls (SET)
 

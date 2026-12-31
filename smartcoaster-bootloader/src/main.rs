@@ -42,7 +42,9 @@ use embassy_rp::{bind_interrupts, peripherals};
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::{Builder, prelude::*};
 use smartcoaster_bootloader_core::button_check::held_at_power_on;
-use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
+use smartcoaster_shared_utils::display_bus::{
+    BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
+};
 
 static STATUS_CHANNEL: BootloaderStatusChannel = PubSubChannel::new();
 
@@ -167,12 +169,14 @@ async fn display_task(
         DataLine::Freed => info!("The display held its data line, and has let go"),
         DataLine::Held => error!("The display's I2C lines are held low"),
     }
+    let mut i2c_config = Config::default();
+    i2c_config.frequency = BUS_FREQUENCY_HZ;
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
         display_i2c_pins.sda_pin,
         I2cIrqs,
-        Config::default(),
+        i2c_config,
     );
 
     info!("Display task started");
