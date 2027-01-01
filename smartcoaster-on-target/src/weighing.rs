@@ -237,7 +237,8 @@ pub fn drink_cycle(coaster: &mut Coaster) -> Result<(), String> {
     coaster.send(&format!("weight noise {NOISE}"))?;
     coaster.pause(Duration::from_secs(5))?;
 
-    let mut start = None;
+    // The history of earlier tests is still there. This is before the first step, which must not count as a drink
+    let start = total(coaster)?;
     let mut drunk = 0.0;
     for (what, grams, substate, rise) in [
         ("400 g placed", 400, "VesselPlaced", 0.0),
@@ -250,9 +251,7 @@ pub fn drink_cycle(coaster: &mut Coaster) -> Result<(), String> {
         coaster.send(&format!("weight set {grams}"))?;
         coaster.pause(Duration::from_secs(3))?;
         expect_substate(coaster, substate, what)?;
-        let total = total(coaster)?;
-        // The history of earlier tests is still there
-        drunk = total - *start.get_or_insert(total);
+        drunk = total(coaster)? - start;
         if (drunk - rise).abs() > 0.5 {
             return Err(format!(
                 "{what}: the total is {drunk:.1} ml higher, not {rise} ml"
