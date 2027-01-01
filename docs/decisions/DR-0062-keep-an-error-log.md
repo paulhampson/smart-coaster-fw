@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved, with a proposed [amendment](#amendment-store-the-start-of-a-repeat-at-once) |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | Paul Hampson, 2026-12-31: all of the proposed options (A) |
 | **Requirements** | NVM-08. Also touches NVM-02 and SET-03 |
@@ -260,4 +260,65 @@ and in section 9:
 
 ```diff
 +| NVM-08 | UT-ERR, CT-STO, CT-WGH, CT-RTC, CT-APP, UI-SET, SIM-ERR | HT-16 |
+```
+
+## Amendment: store the start of a repeat at once
+
+| | |
+|---|---|
+| **Status** | Proposed. The developer chose on 2027-01-01 to store the start of a repeat at once. The limit for more repeats, below, is new |
+| **Date proposed** | 2027-01-01 |
+| **Approved by** | |
+
+### Context
+
+An error that came back within 10 minutes of the last save was not stored until those 10 minutes were over. If the power
+was lost meanwhile, the log showed the end of the time before, as if the error had not come back.
+
+### Decision
+
+- **When an error comes back and the flash says that it has ended,** the entry is stored at once. If the power is then lost,
+  its end is shown as not known.
+- **While the flash already says that it lasts,** more repeats and ends are stored at most every 10 minutes, as before.
+
+```mermaid
+flowchart LR
+    s1["Starts"] -- "stored at once" --> e1["Ends"]
+    e1 -- "stored at once,<br/>the first time" --> s2["Comes back"]
+    s2 -- "stored at once" --> more["Ends and<br/>comes back again"]
+    more -- "stored after<br/>10 minutes" --> e2["Flash says ended,<br/>or still lasts"]
+    e2 -- "if it says ended" --> s2
+```
+
+### Alternatives considered
+
+- **Store every repeat at once.** The count would always be right. But a loose wire can make the scale fail twice a second.
+  That is about 170,000 writes a day, and each sector of the log would reach 100,000 erases in about a year.
+- **Keep it as it was,** and describe it. The log would sometimes show an end that is wrong.
+
+### Consequences
+
+- If the power is lost, the count can miss the repeats of up to the last 10 minutes.
+- If the power is lost within 10 minutes after a repeated error has ended, its end can be shown as not known.
+- A repeat that is over before the storage task runs still waits up to 10 minutes. This is always so for errors with no
+  length, such as `Setting not saved`. If the power is lost first, the log shows the time and count from before it.
+- **Wear:** up to two writes for each kind of error every 10 minutes, in place of one. If all eight errors repeated without a
+  pause, each sector would be erased about four times a day. That is more than 60 years for 100,000 erases.
+- The stored format and the screens do not change.
+
+### Verification
+
+CT-STO, seen to fail first: power lost during the first and a later repeat. Also an error that comes back while its end is
+being stored, and one that repeats twice a second for an hour, which must not write more than the limit. An earlier test
+expected that no repeat is stored at once. It now expects that the first one is.
+
+### Changes to grounding documents
+
+**Architecture**, section 6.4:
+
+```diff
+-adds to its entry. The hour is measured with the processor's timer. The start and first end are stored at once, and later
+-changes at most every 10 minutes.
++adds to its entry. The hour is measured with the processor's timer. The start and first end are stored at once. So is the
++start of a repeat, if the flash says that the error has ended. Other changes are stored at most every 10 minutes.
 ```

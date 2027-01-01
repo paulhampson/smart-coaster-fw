@@ -207,6 +207,8 @@ struct Recent {
     /// When the error last began or ended
     at: Instant,
     stored_at: Option<Instant>,
+    /// The flash says that the error has ended
+    is_end_stored: bool,
 }
 
 /// Something that is not in flash yet.
@@ -291,6 +293,7 @@ impl ErrorLog {
                 number,
                 at: now,
                 stored_at: None,
+                is_end_stored: false,
             });
         }
         self.has_changes = true;
@@ -455,10 +458,14 @@ impl ErrorLog {
             let mut recent = self.recent.iter().flatten();
             let recent = recent.find(|recent| recent.number == entry.number);
             let stored_at = recent.and_then(|recent| recent.stored_at);
+            // If the power were lost now, an old end would be shown. Once it is stored that the error is back, more
+            // repeats can wait, so an error that comes and goes quickly does not wear out the flash
+            let has_come_back =
+                !entry.has(HAS_ENDED) && recent.is_some_and(|recent| recent.is_end_stored);
             let may_change_soon =
                 stored_at.is_some_and(|at| now.saturating_duration_since(at) < STORE_AGAIN);
             if entry.has(FIRST_IS_UPTIME | LAST_IS_UPTIME)
-                || may_change_soon && !entry.has(IS_URGENT)
+                || may_change_soon && !entry.has(IS_URGENT) && !has_come_back
             {
                 continue;
             }
@@ -476,6 +483,7 @@ impl ErrorLog {
                 let mut recent = self.recent.iter_mut().flatten();
                 if let Some(recent) = recent.find(|recent| recent.number == stored.number) {
                     recent.stored_at = Some(now);
+                    recent.is_end_stored = stored.has(HAS_ENDED);
                 }
                 // It can have changed while it was stored
                 if let Some(entry) = self.entry(stored.number)

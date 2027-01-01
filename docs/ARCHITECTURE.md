@@ -547,8 +547,8 @@ Any task reports the start and end of an error to `ERROR_LOG`, which does not wa
 and the storage task writes the changed ones to flash after each pass over the other queues. The screen reads the RAM.
 
 An entry has the kind of error, the first and last time, and how often it happened. The same error again within an hour
-adds to its entry. The hour is measured with the processor's timer. The start and first end are stored at once, and later
-changes at most every 10 minutes.
+adds to its entry. The hour is measured with the processor's timer. The start and first end are stored at once. So is the
+start of a repeat, if the flash says that the error has ended. Other changes are stored at most every 10 minutes.
 
 In flash, entries are key/value pairs in `sequential_storage::map`. The key is the entry's number modulo 100, so a new entry
 replaces the oldest. Key 100 holds the number of the newest entry that the user has cleared. The numbers of the kinds of

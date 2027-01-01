@@ -251,7 +251,7 @@ fn programmed(flash: &RamFlash) -> usize {
 
 #[test]
 #[req("NVM-08")]
-fn a_start_and_the_first_end_are_stored_at_once_and_the_rest_later() {
+fn an_error_that_repeats_is_stored_at_once_and_then_every_10_minutes() {
     run_slowly(async {
         let flash = new_flash();
         let coaster = Coaster::start(&flash).await;
@@ -263,19 +263,100 @@ fn a_start_and_the_first_end_are_stored_at_once_and_the_rest_later() {
         coaster.log.end(SCALE);
         assert!(writes(&coaster, &flash).await > 0, "the first end");
 
-        for _ in 0..59 {
+        for repeat in 0..59 {
             pass(5);
             coaster.log.start(SCALE);
-            assert_eq!(writes(&coaster, &flash).await, 0);
+            // From the first repeat on, the flash says that it still lasts
+            assert_eq!(writes(&coaster, &flash).await > 0, repeat == 0);
             pass(5);
             coaster.log.end(SCALE);
             assert_eq!(writes(&coaster, &flash).await, 0);
         }
-        pass(10);
+        pass(15);
         assert!(writes(&coaster, &flash).await > 0, "after 10 minutes");
         let stored = Coaster::start(&flash).await.errors();
         assert_eq!(stored, coaster.errors());
         assert_eq!(stored[0].count, 60);
+    });
+}
+
+#[test]
+#[req("NVM-08")]
+fn no_old_end_is_shown_if_the_power_is_lost_during_a_repeat() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        let stored = async || Coaster::start(&flash).await.errors();
+        coaster.log.start(SCALE);
+        coaster.store().await;
+        pass(2);
+        coaster.log.end(SCALE);
+        coaster.store().await;
+
+        pass(60);
+        coaster.log.start(SCALE);
+        coaster.store().await;
+        let [error] = stored().await[..] else {
+            panic!("{:?}", stored().await)
+        };
+        assert_eq!((error.count, error.end), (2, ErrorEnd::NotKnown));
+
+        // Also at a later repeat, after the end has been stored
+        pass(1);
+        coaster.log.end(SCALE);
+        pass(600);
+        coaster.store().await;
+        assert_eq!(stored().await, coaster.errors());
+        coaster.log.start(SCALE);
+        coaster.store().await;
+        let error = stored().await[0];
+        assert_eq!((error.count, error.end), (3, ErrorEnd::NotKnown));
+    });
+}
+
+/// The end is stored at the same time as the error comes back, so the new start is not in it.
+#[test]
+#[req("NVM-08")]
+fn a_repeat_that_begins_while_the_end_is_stored_is_stored_too() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        coaster.log.start(SCALE);
+        coaster.store().await;
+        coaster.log.end(SCALE);
+        {
+            let storage = coaster.storage.lock().await;
+            let mut store = pin!(coaster.store());
+            assert!(poll_once(store.as_mut()).is_pending());
+            coaster.log.start(SCALE);
+            drop(storage);
+            store.await;
+        }
+        let error = Coaster::start(&flash).await.errors()[0];
+        assert_eq!((error.count, error.end), (2, ErrorEnd::NotKnown));
+    });
+}
+
+#[test]
+#[req("NVM-08")]
+fn an_error_that_repeats_twice_a_second_does_not_wear_out_the_flash() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        let before = programmed(&flash);
+        for _ in 0..2 * 3600 {
+            coaster.log.start(SCALE);
+            MockDriver::get().advance(Duration::from_millis(250));
+            coaster.store().await;
+            coaster.log.end(SCALE);
+            MockDriver::get().advance(Duration::from_millis(250));
+            coaster.store().await;
+        }
+        // At most 2 entries every 10 minutes, and the first two
+        assert_eq!(flash.erases(), 0);
+        let written = programmed(&flash) - before;
+        assert!(written <= (2 * 6 + 2) * 26, "{written} bytes were written");
+        assert_eq!(coaster.errors()[0].count, 2 * 3600);
     });
 }
 
