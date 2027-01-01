@@ -18,6 +18,8 @@ mod common;
 
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use common::{RamFlash, SECTOR_SIZE, SharedStorage, Storage, run, run_slowly};
+use core::pin::pin;
+use embassy_futures::poll_once;
 use embassy_time::{Duration, Instant, MockDriver};
 use smartcoaster_core::storage::StoredDataValue;
 use smartcoaster_core::storage::error_log::store::{load_error_log, store_errors};
@@ -422,6 +424,68 @@ fn errors_are_stored_later_if_the_flash_fails() {
         pass(600);
         coaster.store().await;
         assert_eq!(Coaster::start(&flash).await.errors(), errors);
+    });
+}
+
+#[test]
+#[req("NVM-08")]
+fn a_clear_does_not_wait_after_the_flash_has_failed() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        coaster.add(3).await;
+        flash.set_writes_fail(true);
+        coaster.log.happen(SCALE);
+        coaster.store().await;
+        flash.set_writes_fail(false);
+        pass(60);
+        coaster.log.clear();
+        coaster.store().await;
+        assert_eq!(Coaster::start(&flash).await.errors(), []);
+    });
+}
+
+#[test]
+#[req("NVM-08")]
+fn a_clear_does_not_wait_if_it_comes_while_a_store_fails() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        coaster.add(3).await;
+        flash.set_writes_fail(true);
+        coaster.log.happen(SCALE);
+        {
+            let storage = coaster.storage.lock().await;
+            let mut store = pin!(coaster.store());
+            assert!(poll_once(store.as_mut()).is_pending());
+            coaster.log.clear();
+            drop(storage);
+            store.await;
+        }
+        flash.set_writes_fail(false);
+        coaster.store().await;
+        assert_eq!(Coaster::start(&flash).await.errors(), []);
+    });
+}
+
+#[test]
+#[req("NVM-08")]
+fn a_clear_that_fails_is_tried_again_later() {
+    run_slowly(async {
+        let flash = new_flash();
+        let coaster = Coaster::start(&flash).await;
+        coaster.add(3).await;
+        let errors = coaster.errors();
+        flash.set_writes_fail(true);
+        coaster.log.clear();
+        coaster.store().await;
+        flash.set_writes_fail(false);
+        pass(590);
+        coaster.store().await;
+        assert_eq!(Coaster::start(&flash).await.errors(), errors);
+        pass(10);
+        coaster.store().await;
+        assert_eq!(Coaster::start(&flash).await.errors(), []);
     });
 }
 

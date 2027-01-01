@@ -344,6 +344,8 @@ impl ErrorLog {
         self.recent = [None; ErrorKind::COUNT];
         self.cleared = self.newest;
         self.is_clear_stored = false;
+        // The user asked for it, so it does not wait even if the flash has failed
+        self.store_from = Instant::MIN;
         self.has_changes = true;
     }
 
@@ -485,7 +487,12 @@ impl ErrorLog {
         }
     }
 
-    fn set_not_stored(&mut self, now: Instant) {
+    fn set_not_stored(&mut self, change: Change, now: Instant) {
+        let is_latest_clear = matches!(change, Change::Cleared(number) if number == self.cleared);
+        if !self.is_clear_stored && !is_latest_clear {
+            // The user cleared the log meanwhile, and that has not been tried yet
+            return;
+        }
         self.store_from = now + STORE_AGAIN;
     }
 }

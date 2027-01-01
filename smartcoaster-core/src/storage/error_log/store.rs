@@ -109,7 +109,7 @@ pub async fn store_errors(
         let now = Instant::now();
         if let Err(e) = stored {
             warn!("Unable to store an error: {}", e);
-            log.with(|log| log.set_not_stored(now));
+            log.with(|log| log.set_not_stored(change, now));
             return;
         }
         log.with(|log| log.set_stored(change, now));
