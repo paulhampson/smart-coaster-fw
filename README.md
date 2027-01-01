@@ -103,6 +103,7 @@ from the [latest release](https://github.com/paulhampson/smart-coaster-fw/releas
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): the full architecture
 - [UI_SPECIFICATION.md](docs/UI_SPECIFICATION.md): the user interface
 - [REQUIREMENTS.md](docs/REQUIREMENTS.md): the requirements
+- [ROADMAP.md](docs/ROADMAP.md): what is planned, and in which order
 - [VERIFICATION_PLAN.md](docs/VERIFICATION_PLAN.md): the test plan
 - [docs/decisions](docs/decisions/README.md): decision records
 - [OPEN_ITEMS.md](docs/OPEN_ITEMS.md): open items

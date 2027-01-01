@@ -1,7 +1,7 @@
 # Smart Coaster Roadmap
 
-**Status: Proposed.** It waits for approval of [DR-0066](decisions/DR-0066-feature-roadmap.md), which has the exact
-changes to the requirements. Based on `main` at `ea8d594`, and on an interview with Paul Hampson on 2027-01-01.
+**Status: Approved** by Paul Hampson on 2027-01-01, in [DR-0066](decisions/DR-0066-feature-roadmap.md).
+Based on `main` at `ea8d594`, and on an interview with Paul Hampson on the same day.
 
 This says what is built in which order, and why. It does not design the features. Each one still gets its own decision
 record, with pictures of any UI change, before it is built.
@@ -68,7 +68,7 @@ changes several parts or stored data.
 | Work | IDs | Size |
 |---|---|---|
 | **Fix first** | | |
-| Merge the input fix ([#80](https://github.com/paulhampson/smart-coaster-fw/pull/80)). Holding the button depends on it | SET-01 | S |
+| Input fix ([#80](https://github.com/paulhampson/smart-coaster-fw/pull/80)). Holding the button depends on it. **Merged on 2027-01-01** | SET-01 | S |
 | First input only wakes the display ([#18](https://github.com/paulhampson/smart-coaster-fw/issues/18)), and input wakes it on every screen | DSP-10 | S |
 | False scale readings ([#126](https://github.com/paulhampson/smart-coaster-fw/issues/126)) and missed vessels ([OI-0019](OPEN_ITEMS.md)) | | M |
 | Start with a blocked clock chip ([#119](https://github.com/paulhampson/smart-coaster-fw/issues/119)) | | S |
@@ -229,7 +229,7 @@ Look at this release again after release 4. Use will show whether these are stil
 
 ## 6. Questions for later
 
-These do not hold up approval of the roadmap. The decision record of each feature settles them.
+The decision record of each feature settles them.
 
 | Question | Settle in | Item |
 |---|---|---|
@@ -241,11 +241,10 @@ These do not hold up approval of the roadmap. The decision record of each featur
 | What counts for a streak? | Release 4 | [OI-0026](OPEN_ITEMS.md) |
 | How do the dashboard and the bridge share the coaster? | Release 5 | [OI-0027](OPEN_ITEMS.md) |
 
-## 7. First steps after approval
+## 7. First steps
 
-1. Update the requirements as [DR-0066](decisions/DR-0066-feature-roadmap.md) says.
-2. Merge [#80](https://github.com/paulhampson/smart-coaster-fw/pull/80), and decide on the records for on-target tests ([#124](https://github.com/paulhampson/smart-coaster-fw/pull/124),
+1. Decide on the records for on-target tests ([#124](https://github.com/paulhampson/smart-coaster-fw/pull/124),
    [#125](https://github.com/paulhampson/smart-coaster-fw/pull/125)).
-3. Check by hand whether the enclosure touches the drink pad.
-4. Write the decision record for short press and hold, as the corrections need it.
-5. Carry on with the release gate beside the features.
+2. Check by hand whether the enclosure touches the drink pad.
+3. Write the decision record for short press and hold, as the corrections need it.
+4. Carry on with the release gate beside the features.
