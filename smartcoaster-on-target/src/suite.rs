@@ -15,15 +15,18 @@
 //! The tests, in the order in which they run. Section 7 of the verification plan describes them.
 
 use crate::coaster::{Coaster, Reference};
-use crate::runner::{Outcome, Test};
+use crate::runner::{Outcome, Test, Tests};
 use crate::weighing::{calibration, drink_cycle, real_scale};
 use std::time::Duration;
+
+mod release;
 
 pub const TESTS: &[Test] = &[
     Test {
         id: "HT-01",
         name: "Start-up",
         requirements: &["SYS-01"],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(15),
         expected_errors: &[],
         run: start_up,
@@ -32,6 +35,7 @@ pub const TESTS: &[Test] = &[
         id: "HT-02",
         name: "Real scale",
         requirements: &["WGH-01", "SYS-01"],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(180),
         expected_errors: &[],
         run: real_scale,
@@ -40,6 +44,7 @@ pub const TESTS: &[Test] = &[
         id: "HT-03",
         name: "Calibration",
         requirements: &["WGH-02", "WGH-03", "WGH-04"],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(90),
         expected_errors: &[],
         run: calibration,
@@ -48,10 +53,47 @@ pub const TESTS: &[Test] = &[
         id: "HT-04",
         name: "Drink cycle",
         requirements: &["MON-01", "MON-02", "MON-03", "MON-04", "SYS-09"],
+        needs: Tests::TestImage,
         // Three minutes of it are for midnight
         limit: Duration::from_secs(260),
         expected_errors: &[],
         run: drink_cycle,
+    },
+    Test {
+        id: "RT-01",
+        name: "Identity",
+        requirements: &["SET-12", "SYS-13"],
+        needs: Tests::Release,
+        limit: Duration::from_secs(30),
+        expected_errors: &[],
+        run: release::identity,
+    },
+    Test {
+        id: "RT-02",
+        name: "Start-up and use",
+        requirements: &["SET-02"],
+        needs: Tests::Release,
+        limit: Duration::from_secs(330),
+        expected_errors: &[],
+        run: release::use_for_5_minutes,
+    },
+    Test {
+        id: "RT-03",
+        name: "Enter update mode",
+        requirements: &["BOOT-01", "BOOT-02", "BOOT-09", "SYS-10"],
+        needs: Tests::Release,
+        limit: Duration::from_secs(60),
+        expected_errors: &[],
+        run: release::enter_update_mode,
+    },
+    Test {
+        id: "RT-09",
+        name: "USB identity",
+        requirements: &["BOOT-03"],
+        needs: Tests::Release,
+        limit: Duration::from_secs(60),
+        expected_errors: &[],
+        run: release::usb_identity,
     },
 ];
 
@@ -88,6 +130,7 @@ pub const SELF_CHECK: [Test; 2] = [
         id: "CHECK-ERROR",
         name: "Error message",
         requirements: &[],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(15),
         expected_errors: &[],
         run: |coaster| {
@@ -100,6 +143,7 @@ pub const SELF_CHECK: [Test; 2] = [
         id: "CHECK-PANIC",
         name: "Panic",
         requirements: &[],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(15),
         expected_errors: &[],
         run: |coaster| {

@@ -14,9 +14,11 @@
 
 //! What a test does with the coaster.
 
-use crate::device::{Device, Kind, Screen};
+use crate::bootloader_screen;
+use crate::device::{Device, Image, Kind, Screen, UsbPort};
 use crate::evidence::TestFiles;
-use crate::runner::Test;
+use crate::release::Release;
+use crate::runner::{Outcome, Test};
 use crate::screen_png::{difference, from_png};
 use smartcoaster_core::hmi::display_recorder::WIDTH;
 use std::time::Duration;
@@ -42,6 +44,28 @@ impl Reference {
     }
 }
 
+/// What was on the screen, and what was wanted.
+struct Look {
+    /// How many pixels were different
+    count: usize,
+    expected: Vec<u8>,
+    screen: Screen,
+}
+
+fn look_at_bootloader(device: &mut dyn Device, expected: &[u8]) -> Result<Option<Look>, String> {
+    let memory = device.bootloader_screen_memory()?;
+    let closest = bootloader_screen::closest(&memory, expected);
+    Ok(closest.map(|(count, pixels)| Look {
+        count,
+        expected: expected.into(),
+        // The bootloader turns the display on and never off. It logs an error if that fails
+        screen: Screen {
+            pixels,
+            is_on: true,
+        },
+    }))
+}
+
 /// The coaster during one test. Each call also reads the log, and fails if the test has to stop.
 pub struct Coaster<'a> {
     device: &'a mut dyn Device,
@@ -50,6 +74,10 @@ pub struct Coaster<'a> {
     problems: Vec<String>,
     notes: Vec<String>,
     is_stopped: bool,
+    /// Which image runs, as far as the test has seen. Its log must have a message
+    running: Image,
+    /// The time before the last restart
+    earlier: Duration,
 }
 
 impl<'a> Coaster<'a> {
@@ -61,10 +89,12 @@ impl<'a> Coaster<'a> {
             problems: Vec::new(),
             notes: Vec::new(),
             is_stopped: false,
+            running: Image::Application,
+            earlier: Duration::ZERO,
         }
     }
 
-    /// The coaster's time since the test started it.
+    /// The coaster's time since the test last started it.
     pub fn time(&self) -> Duration {
         self.device.time()
     }
@@ -79,10 +109,14 @@ impl<'a> Coaster<'a> {
         self.notes.push(note);
     }
 
-    /// Turns the coaster off and on, as far as that can be done. What was injected is gone, and what it stored is not.
+    /// Turns the coaster off and on, as far as that can be done. What was injected is gone, and what it stored is not. The
+    /// time goes on.
     pub fn restart(&mut self) -> Result<(), String> {
         self.check()?;
+        self.check_has_logged();
+        self.files.command(self.time(), '>', "restart")?;
         let result = self.device.restart();
+        self.running = Image::Application;
         self.check()?;
         result
     }
@@ -140,52 +174,223 @@ impl<'a> Coaster<'a> {
         }
     }
 
-    /// Waits for a screen, with the display on, until this long after the start. Keeps it, or the closest one, with the evidence.
+    /// Waits for a screen, with the display on, until this long after the start. Keeps it, or the closest one, with the
+    /// evidence.
     pub fn wait_for_screen(&mut self, wanted: &Reference, end: Duration) -> Result<(), String> {
+        let screens = [wanted.screen()];
+        self.wait_for_one_of(wanted.name, &screens, wanted.rows_left_out, end, end)
+    }
+
+    /// Like [`Self::wait_for_screen`], until this long from now.
+    pub fn see(&mut self, wanted: &Reference, limit: Duration) -> Result<(), String> {
+        let (screens, end) = ([wanted.screen()], self.time() + limit);
+        self.wait_for_one_of(wanted.name, &screens, wanted.rows_left_out, end, limit)
+    }
+
+    /// Like [`Self::see`], for any of these screens.
+    pub fn see_one_of(
+        &mut self,
+        name: &str,
+        screens: &[Vec<u8>],
+        limit: Duration,
+    ) -> Result<(), String> {
+        self.wait_for_one_of(name, screens, 0, self.time() + limit, limit)
+    }
+
+    fn wait_for_one_of(
+        &mut self,
+        name: &str,
+        wanted: &[Vec<u8>],
+        rows_left_out: usize,
+        end: Duration,
+        limit: Duration,
+    ) -> Result<(), String> {
+        let left_out = rows_left_out * WIDTH;
+        self.wait(name, end, limit, |device| {
+            let Some(screen) = device.screen()? else {
+                return Ok(None);
+            };
+            let different = |expected: &Vec<u8>| {
+                let pairs = screen.pixels.iter().zip(expected).skip(left_out);
+                pairs.filter(|(a, e)| a != e).count()
+            };
+            let closest = wanted
+                .iter()
+                .map(|expected| (different(expected), expected));
+            let (count, expected) = closest.min_by_key(|(count, _)| *count).expect("a screen");
+            let expected = expected.clone();
+            Ok(Some(Look {
+                count,
+                expected,
+                screen,
+            }))
+        })?;
+        self.running = Image::Application;
+        Ok(())
+    }
+
+    /// Like [`Self::wait_for_screen`], for a screen of the bootloader.
+    pub fn wait_for_bootloader_screen(
+        &mut self,
+        wanted: &Reference,
+        end: Duration,
+    ) -> Result<(), String> {
         let expected = wanted.screen();
-        let left_out = wanted.rows_left_out * WIDTH;
-        let mut closest: Option<(usize, Screen)> = None;
+        self.wait(wanted.name, end, end, |device| {
+            look_at_bootloader(device, &expected)
+        })
+    }
+
+    /// Like [`Self::wait_for_bootloader_screen`], until this long from now.
+    pub fn see_bootloader_screen(
+        &mut self,
+        wanted: &Reference,
+        limit: Duration,
+    ) -> Result<(), String> {
+        let (expected, end) = (wanted.screen(), self.time() + limit);
+        self.wait(wanted.name, end, limit, |device| {
+            look_at_bootloader(device, &expected)
+        })
+    }
+
+    /// The bootloader must show this now.
+    pub fn check_bootloader_screen(&mut self, wanted: &Reference) -> Result<(), String> {
+        self.check()?;
+        let time = self.time().as_secs_f64();
+        let look = look_at_bootloader(self.device, &wanted.screen())?;
+        if look.is_some_and(|look| look.count == 0) {
+            return Ok(());
+        }
+        Err(format!("no {} screen at {time:.1} s", wanted.name))
+    }
+
+    fn wait(
+        &mut self,
+        name: &str,
+        end: Duration,
+        limit: Duration,
+        mut look: impl FnMut(&mut dyn Device) -> Result<Option<Look>, String>,
+    ) -> Result<(), String> {
+        let mut closest: Option<Look> = None;
         loop {
-            let screen = self.device.screen()?;
+            let look = look(self.device)?;
             if self.time() > end {
                 break;
             }
-            if let Some(screen) = screen {
-                let pairs = screen.pixels.iter().zip(&expected).skip(left_out);
-                let count = pairs.filter(|(a, e)| a != e).count();
-                if count == 0 && screen.is_on {
-                    return self.files.screen(wanted.name, &screen.pixels);
+            if let Some(look) = look {
+                if look.count == 0 && look.screen.is_on {
+                    return self.files.screen(name, &look.screen.pixels);
                 }
-                if closest.as_ref().is_none_or(|(least, _)| count < *least) {
-                    closest = Some((count, screen));
+                if closest
+                    .as_ref()
+                    .is_none_or(|least| look.count < least.count)
+                {
+                    closest = Some(look);
                 }
             }
             self.pause(STEP)?;
         }
 
         let detail = match closest {
-            Some((count, screen)) => {
-                let name = |kind| format!("{}-{kind}", wanted.name);
-                self.files.screen(&name("closest"), &screen.pixels)?;
-                let difference = difference(&expected, &screen.pixels).to_png();
-                self.files.png(&name("difference"), &difference)?;
-                let display = if screen.is_on {
+            Some(look) => {
+                let file = |kind| format!("{name}-{kind}");
+                self.files.screen(&file("closest"), &look.screen.pixels)?;
+                let difference = difference(&look.expected, &look.screen.pixels).to_png();
+                self.files.png(&file("difference"), &difference)?;
+                let display = if look.screen.is_on {
                     ""
                 } else {
                     ", but the display was off"
                 };
-                format!("The closest screen had {count} other pixels{display}")
+                format!(
+                    "The closest screen had {} other pixels{display}",
+                    look.count
+                )
             }
             None => "No whole screen was read".into(),
         };
-        let (name, seconds) = (wanted.name, end.as_secs_f64());
+        let seconds = limit.as_secs_f64();
         Err(format!("no {name} screen within {seconds} s. {detail}"))
+    }
+
+    fn input(
+        &mut self,
+        name: &str,
+        act: impl FnOnce(&mut dyn Device) -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.check()?;
+        self.files.command(self.time(), '>', name)?;
+        act(self.device)
+    }
+
+    /// Presses the button for a moment.
+    pub fn click(&mut self) -> Result<(), String> {
+        const TIME: Duration = Duration::from_millis(50);
+        self.input("press the button", |device| device.press_button())?;
+        self.pause(TIME)?;
+        self.release_button()?;
+        self.pause(TIME)
+    }
+
+    /// Like [`Self::click`], where the press makes the application restart into the bootloader.
+    pub fn click_to_restart(&mut self) -> Result<(), String> {
+        self.read_last_log();
+        self.check()?;
+        self.device.expect_restart();
+        self.running = Image::Bootloader;
+        self.click()
+    }
+
+    pub fn release_button(&mut self) -> Result<(), String> {
+        self.input("release the button", |device| device.release_button())
+    }
+
+    /// Turns the encoder by one step.
+    pub fn turn(&mut self, clockwise: bool) -> Result<(), String> {
+        let name = if clockwise {
+            "turn clockwise"
+        } else {
+            "turn anticlockwise"
+        };
+        self.input(name, |device| device.turn(clockwise))?;
+        self.pause(Duration::from_millis(100))
+    }
+
+    /// Restarts the coaster with the button pressed. The time starts again.
+    pub fn restart_with_button_pressed(&mut self) -> Result<(), String> {
+        self.check()?;
+        self.read_last_log();
+        self.check()?;
+        let name = "restart with the button pressed";
+        self.files.command(self.time(), '>', name)?;
+        self.earlier += self.time();
+        self.running = Image::Bootloader;
+        let started = self.device.start_with_button_pressed();
+        started.map_err(|reason| format!("the coaster did not start: {reason}"))
+    }
+
+    /// The serial ports on USB with these IDs.
+    pub fn usb_ports(&mut self, id: (u16, u16)) -> Result<Vec<UsbPort>, String> {
+        self.check()?;
+        let mut ports = self.device.usb_ports()?;
+        ports.retain(|port| port.id == id);
+        Ok(ports)
+    }
+
+    pub fn open_usb_port(&mut self, name: &str) -> Result<(), String> {
+        self.input(&format!("open {name}"), |device| device.open_usb_port(name))
+    }
+
+    /// What the tested files should be.
+    pub fn release(&self) -> Result<&Release, String> {
+        let release = self.device.release();
+        release.ok_or("these are not the files of a release".into())
     }
 
     /// Reads the log, and checks the time limit.
     fn check(&mut self) -> Result<(), String> {
         self.read_log();
-        if !self.is_stopped && self.time() > self.test.limit {
+        if !self.is_stopped && self.earlier + self.time() > self.test.limit {
             let limit = self.test.limit.as_secs_f64();
             self.problems
                 .push(format!("the test took longer than {limit} s"));
@@ -217,24 +422,46 @@ impl<'a> Coaster<'a> {
         }
     }
 
-    /// Gives all the problems and notes, once the test has ended with this result.
-    pub(crate) fn finish(mut self, result: Result<(), String>) -> (Vec<String>, Vec<String>) {
-        // Time for what the firmware logs last to arrive
+    /// Reads what the firmware logs last, before the test ends or restarts the coaster.
+    fn read_last_log(&mut self) {
+        // Time for it to arrive
         const LAST_LOG: Duration = Duration::from_millis(100);
-        let _ = self.check();
-        let was_stopped = self.is_stopped;
         let _ = self.device.pause(LAST_LOG);
         self.read_log();
-        if !self.device.has_logged() {
+        self.check_has_logged();
+    }
+
+    fn check_has_logged(&mut self) {
+        if !self.device.has_logged(self.running) {
             // Every start logs something, so the log was not found, or the firmware was built without it
-            let problem = "the application logged nothing, so its errors cannot be seen";
-            self.problems.push(problem.into());
+            let image = match self.running {
+                Image::Application => "application",
+                Image::Bootloader => "bootloader",
+            };
+            let problem = format!("the {image} logged nothing, so its errors cannot be seen");
+            // A test can start the same image more than once
+            if !self.problems.contains(&problem) {
+                self.problems.push(problem);
+            }
         }
+    }
+
+    /// Gives the outcome, once the test has ended with this result.
+    pub(crate) fn finish(mut self, result: Result<(), String>) -> Outcome {
+        let _ = self.check();
+        let was_stopped = self.is_stopped;
+        self.read_last_log();
         if let Err(problem) = result
             && !was_stopped
         {
             self.problems.insert(0, problem);
         }
-        (self.problems, self.notes)
+        Outcome {
+            id: self.test.id,
+            name: self.test.name,
+            time: self.earlier + self.device.time(),
+            problems: self.problems,
+            notes: self.notes,
+        }
     }
 }

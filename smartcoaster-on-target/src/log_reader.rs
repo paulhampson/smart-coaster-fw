@@ -32,6 +32,7 @@ pub struct LogReader {
     found: Vec<Found>,
     /// The log is not read before the first start, nor after the probe or the firmware has failed
     is_reading: bool,
+    expects_restart: bool,
 }
 
 impl LogReader {
@@ -39,6 +40,12 @@ impl LogReader {
     pub fn start(&mut self) {
         self.found.clear();
         self.is_reading = true;
+        self.expects_restart = false;
+    }
+
+    /// The next restart was caused by the test, so it is not reported.
+    pub fn expect_restart(&mut self) {
+        self.expects_restart = true;
     }
 
     pub fn stop(&mut self) {
@@ -47,12 +54,21 @@ impl LogReader {
 
     /// What was found since the last call.
     pub fn take(&mut self) -> Vec<Found> {
-        std::mem::take(&mut self.found)
+        let mut found = std::mem::take(&mut self.found);
+        if self.expects_restart {
+            let is_restart = |found: &Found| matches!(found, Found::Log(_, Event::Restarted));
+            if let Some(position) = found.iter().position(is_restart) {
+                found.remove(position);
+                self.expects_restart = false;
+            }
+        }
+        found
     }
 
     /// Lets `look` add what is new. It gives a fault if there is nothing more to come.
     ///
-    /// A panic in it is a fault too. It must not end the log thread, or later tests would pass with nobody reading the log.
+    /// A panic in it is a fault too. It must not end the log thread, or later tests would pass with nobody reading the
+    /// log.
     pub fn poll(&mut self, look: impl FnOnce(&mut Vec<Found>) -> Result<Option<String>, String>) {
         if !self.is_reading {
             return;

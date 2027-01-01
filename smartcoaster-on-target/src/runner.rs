@@ -21,12 +21,22 @@ use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
+/// The firmware that a test needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tests {
+    /// The test image, which takes test commands
+    TestImage,
+    /// The files of a release
+    Release,
+}
+
 #[derive(Clone)]
 pub struct Test {
     /// As in section 7 of the verification plan
     pub id: &'static str,
     pub name: &'static str,
     pub requirements: &'static [&'static str],
+    pub needs: Tests,
     pub limit: Duration,
     /// Parts of the error messages that the test causes on purpose. A panic is never expected
     pub expected_errors: &'static [&'static str],
@@ -60,15 +70,13 @@ pub fn run(
 ) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
     for test in tests {
-        let result = run_one(test, device, evidence);
-        let (problems, notes) = result.unwrap_or_else(|problem| (vec![problem], Vec::new()));
-        let outcome = Outcome {
+        let outcome = run_one(test, device, evidence).unwrap_or_else(|problem| Outcome {
             id: test.id,
             name: test.name,
             time: device.time(),
-            problems,
-            notes,
-        };
+            problems: vec![problem],
+            notes: Vec::new(),
+        });
         let result = if outcome.passed() { "passed" } else { "FAILED" };
         let time = outcome.time.as_secs_f64();
         report(&format!(
@@ -83,12 +91,8 @@ pub fn run(
     outcomes
 }
 
-/// Gives the problems, and what was measured.
-fn run_one(
-    test: &Test,
-    device: &mut dyn Device,
-    evidence: &Evidence,
-) -> Result<(Vec<String>, Vec<String>), String> {
+/// Fails if the test could not start.
+fn run_one(test: &Test, device: &mut dyn Device, evidence: &Evidence) -> Result<Outcome, String> {
     let files = evidence.test(test.id)?;
     let started = device.start();
     started.map_err(|reason| format!("the coaster did not start: {reason}"))?;

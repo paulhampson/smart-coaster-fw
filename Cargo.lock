@@ -3429,6 +3429,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "defmt-decoder",
+ "embedded-graphics",
  "object 0.39.1",
  "probe-rs",
  "serialport",

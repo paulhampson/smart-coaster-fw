@@ -14,10 +14,12 @@
 
 //! A real coaster, with a debug probe on its SWD pins and a USB cable.
 
-use crate::device::{Device, Kind, LogLine, Screen};
+use crate::bootloader_screen::TASK_DATA;
+use crate::device::{Device, Image, Kind, LogLine, Screen, UsbPort};
 use crate::log_memory::{Event, ID_WORDS, LogBuffer, Memory};
 use crate::log_reader::{Found, LogReader};
 use crate::mirror;
+use crate::release::{Firmware, Release, ReleaseFiles};
 use crate::simulated::describe;
 use defmt_decoder::{DecodeError, StreamDecoder, Table};
 use object::{Object, ObjectSymbol};
@@ -47,6 +49,18 @@ pub const SETTINGS: (u64, usize) = (0x10FF_E000, 0x2000);
 const SECTOR: usize = 0x1000;
 const FLASH_ERASED: u32 = 0xFFFF_FFFF;
 
+// The control registers of the pins, and how to work an input with them. Section 6.2 of the verification plan
+const ENCODER: [u64; 2] = [0x4001_40BC, 0x4001_40C4];
+const ENCODER_LOW: u32 = 0x2002_0005;
+const ENCODER_HIGH: u32 = 0x3003_0005;
+const BUTTON: u64 = 0x4001_40CC;
+const BUTTON_PRESSED: u32 = 0x0000_3205;
+const LET_GO: u32 = 0x0000_0005;
+const GPIO_IN: u64 = 0xD000_0004;
+const ENCODER_BITS: [u32; 2] = [23, 24];
+/// Between the two lines of one step
+const ENCODER_PAUSE: Duration = Duration::from_millis(2);
+
 const HALT_LIMIT: Duration = Duration::from_secs(1);
 const LOG_PERIOD: Duration = Duration::from_millis(5);
 
@@ -67,7 +81,7 @@ struct Decoder {
     prefix: &'static str,
     table: &'static Table,
     stream: Box<dyn StreamDecoder>,
-    /// Whether there was a message since the coaster was started
+    /// Whether there was a message since the coaster was last started or restarted
     has_logged: bool,
 }
 
@@ -153,6 +167,17 @@ fn symbol(elf: &[u8], name: &str) -> Result<u32, String> {
     u32::try_from(address).map_err(text)
 }
 
+/// Where the data of the bootloader's display task is, in whole words.
+fn bootloader_screen(elf: &[u8]) -> Result<(u64, usize), String> {
+    let file = object::File::parse(elf).map_err(text)?;
+    let is_wanted = |name: object::Result<&str>| name.is_ok_and(|name| name.contains(TASK_DATA));
+    let symbol = file.symbols().find(|symbol| is_wanted(symbol.name()));
+    let symbol = symbol.ok_or(format!("the bootloader's ELF file has no {TASK_DATA}"))?;
+    let start = symbol.address() / 4 * 4;
+    let end = symbol.address() + symbol.size();
+    Ok((start, (end - start).div_ceil(4) as usize))
+}
+
 struct CoreMemory<'a, 'b>(&'a mut Core<'b>);
 
 impl Memory for CoreMemory<'_, '_> {
@@ -161,9 +186,7 @@ impl Memory for CoreMemory<'_, '_> {
     }
 
     fn write(&mut self, address: u32, word: u32) -> Result<(), String> {
-        self.0.write_word_32(address.into(), word).map_err(text)?;
-        // Otherwise it is held back until the next read
-        self.0.flush().map_err(text)
+        self::write(self.0, address.into(), word)
     }
 }
 
@@ -173,17 +196,31 @@ struct Swd {
     /// Where the log of each image is, and its reader
     logs: [(u32, LogBuffer); 2],
     mirror: u64,
+    /// Where the bootloader keeps its screen, and how many words that is. Only known for a release
+    bootloader_screen: Option<(u64, usize)>,
     reader: LogReader,
 }
 
 impl Swd {
-    fn flash(&mut self, bootloader: &[u8], application: &[u8]) -> Result<(), String> {
+    fn flash(&mut self, files: &Files) -> Result<(), String> {
         let mut loader: FlashLoader = self.session.target().flash_loader();
-        for elf in [bootloader, application] {
-            let format = ElfLoader(ElfOptions::default());
-            loader
-                .load_image(&mut self.session, &mut Cursor::new(elf), format, None)
-                .map_err(text)?;
+        match files {
+            Files::Built {
+                bootloader,
+                application,
+            } => {
+                for elf in [bootloader, application] {
+                    let format = ElfLoader(ElfOptions::default());
+                    loader
+                        .load_image(&mut self.session, &mut Cursor::new(elf), format, None)
+                        .map_err(text)?;
+                }
+            }
+            Files::Release(files) => {
+                for Firmware { bin, address, .. } in [&files.bootloader, &files.application] {
+                    loader.add_data(*address, bin).map_err(text)?;
+                }
+            }
         }
         let mut options = DownloadOptions::default();
         options.verify = true;
@@ -223,7 +260,8 @@ impl Swd {
         erase(&mut self.session, progress, start, end, false).map_err(text)
     }
 
-    fn start(&mut self) -> Result<(), String> {
+    /// Gives the time at which the firmware could start to run.
+    fn start(&mut self, is_button_pressed: bool) -> Result<Instant, String> {
         for (_, log) in &mut self.logs {
             log.forget();
         }
@@ -240,9 +278,16 @@ impl Swd {
         }
         core.enable_vector_catch(VectorCatchCondition::HardFault)
             .map_err(text)?;
+        if let Some((address, words)) = self.bootloader_screen {
+            core.write_32(address, &vec![0; words]).map_err(text)?;
+        }
+        if is_button_pressed {
+            press_from_the_start(&mut core)?;
+        }
         core.run().map_err(text)?;
+        let started = Instant::now();
         self.reader.start();
-        Ok(())
+        Ok(started)
     }
 
     /// Leaves the coaster running by itself. A restart also makes its log stop waiting for a reader.
@@ -252,6 +297,26 @@ impl Swd {
         core.disable_vector_catch(VectorCatchCondition::HardFault)
             .map_err(text)?;
         core.reset().map_err(text)
+    }
+
+    fn write(&mut self, address: u64, word: u32) -> Result<(), String> {
+        let mut core = self.session.core(0).map_err(text)?;
+        write(&mut core, address, word)
+    }
+
+    fn read(&mut self, address: u64) -> Result<u32, String> {
+        let mut core = self.session.core(0).map_err(text)?;
+        core.read_word_32(address).map_err(text)
+    }
+
+    fn bootloader_screen_memory(&mut self) -> Result<Vec<u8>, String> {
+        let (address, count) = self
+            .bootloader_screen
+            .ok_or("the place of the bootloader's screen is not known")?;
+        let mut words = vec![0; count];
+        let mut core = self.session.core(0).map_err(text)?;
+        core.read_32(address, &mut words).map_err(text)?;
+        Ok(words.into_iter().flat_map(u32::to_le_bytes).collect())
     }
 
     fn poll_log(&mut self) {
@@ -266,6 +331,34 @@ impl Swd {
         let after = core.read_word_32(self.mirror).map_err(text)?;
         Ok(mirror::screen(&words, after))
     }
+}
+
+fn write(core: &mut Core, address: u64, word: u32) -> Result<(), String> {
+    core.write_word_32(address, word).map_err(text)?;
+    // Otherwise it is held back until the next read, and an input could start late and last no time at all
+    core.flush().map_err(text)
+}
+
+/// Lets the firmware run until it sets up the pin of the button, and then presses the button. An earlier press would be
+/// undone by that. Section 6.2 of the verification plan describes it.
+fn press_from_the_start(core: &mut Core) -> Result<(), String> {
+    const DEMCR: u64 = 0xE000_EDFC;
+    const DWT_ENABLE: u32 = 1 << 24;
+    const DWT_COMPARE: u64 = 0xE000_1020;
+    const DWT_MASK: u64 = 0xE000_1024;
+    const DWT_FUNCTION: u64 = 0xE000_1028;
+    const STOP_ON_WRITE: u32 = 6;
+
+    let demcr = core.read_word_32(DEMCR).map_err(text)?;
+    write(core, DEMCR, demcr | DWT_ENABLE)?;
+    write(core, DWT_COMPARE, BUTTON as u32)?;
+    write(core, DWT_MASK, 0)?;
+    write(core, DWT_FUNCTION, STOP_ON_WRITE)?;
+    core.run().map_err(text)?;
+    let stopped = core.wait_for_core_halted(HALT_LIMIT);
+    write(core, DWT_FUNCTION, 0)?;
+    stopped.map_err(|e| format!("the bootloader did not set up the button: {e}"))?;
+    write(core, BUTTON, BUTTON_PRESSED)
 }
 
 /// Gives a fault if the processor has stopped.
@@ -292,6 +385,28 @@ fn look_at_logs(
     )))
 }
 
+/// What to flash.
+pub enum Files {
+    /// ELF files of the bootloader and the test image
+    Built {
+        bootloader: Vec<u8>,
+        application: Vec<u8>,
+    },
+    Release(Box<ReleaseFiles>),
+}
+
+impl Files {
+    pub fn read_built(bootloader: &Path, image: &Path) -> Result<Self, String> {
+        let read = |path: &Path| {
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+        };
+        Ok(Self::Built {
+            bootloader: read(bootloader)?,
+            application: read(image)?,
+        })
+    }
+}
+
 pub struct RealCoaster {
     swd: Arc<Mutex<Swd>>,
     /// In the same order as the logs
@@ -302,28 +417,38 @@ pub struct RealCoaster {
     started: Instant,
     /// What was logged before a restart, and not given yet
     earlier_log: Vec<LogLine>,
+    /// The levels of the two encoder lines, once the test has taken them over
+    encoder: Option<[bool; 2]>,
+    release: Option<Release>,
 }
 
 impl RealCoaster {
     /// Flashes the coaster, and erases its settings and history.
-    pub fn flash(bootloader: &Path, image: &Path) -> Result<Self, String> {
-        let read = |path: &Path| {
-            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    pub fn flash(files: Files) -> Result<Self, String> {
+        let (bootloader, application) = match &files {
+            Files::Built {
+                bootloader,
+                application,
+            } => (bootloader, application),
+            Files::Release(files) => (&files.bootloader.elf, &files.application.elf),
         };
-        let (bootloader, application) = (read(bootloader)?, read(image)?);
+        let bootloader_screen = match files {
+            Files::Built { .. } => None,
+            Files::Release(_) => Some(bootloader_screen(bootloader)?),
+        };
         let decoders = [
-            Decoder::new("bootloader", "bootloader ", &bootloader)?,
-            Decoder::new("application", "", &application)?,
+            Decoder::new("bootloader", "bootloader ", bootloader)?,
+            Decoder::new("application", "", application)?,
         ];
         let addresses = [
-            symbol(&bootloader, "_SEGGER_RTT")?,
-            symbol(&application, "_SEGGER_RTT")?,
+            symbol(bootloader, "_SEGGER_RTT")?,
+            symbol(application, "_SEGGER_RTT")?,
         ];
         let logs = [
             (addresses[0], LogBuffer::read_only(addresses[0])),
             (addresses[1], LogBuffer::new(addresses[1])),
         ];
-        let mirror = symbol(&application, "DISPLAY_MIRROR")?.into();
+        let mirror = symbol(application, "DISPLAY_MIRROR")?.into();
 
         let mut probe = open_probe()?;
         probe.select_protocol(WireProtocol::Swd).map_err(text)?;
@@ -335,9 +460,10 @@ impl RealCoaster {
             session,
             logs,
             mirror,
+            bootloader_screen,
             reader: LogReader::default(),
         };
-        swd.flash(&bootloader, &application)
+        swd.flash(&files)
             .map_err(|e| format!("cannot flash the coaster: {e}"))?;
 
         let swd = Arc::new(Mutex::new(swd));
@@ -359,15 +485,23 @@ impl RealCoaster {
             commands: None,
             started: Instant::now(),
             earlier_log: Vec::new(),
+            encoder: None,
+            release: match files {
+                Files::Built { .. } => None,
+                Files::Release(files) => Some(files.release),
+            },
         })
     }
 
-    fn start_firmware(&mut self) -> Result<(), String> {
+    /// Gives the time at which the firmware could start to run.
+    fn start_firmware(&mut self, is_button_pressed: bool) -> Result<Instant, String> {
         self.commands = None;
+        self.encoder = None;
         for decoder in &mut self.decoders {
             decoder.restart();
+            decoder.has_logged = false;
         }
-        lock(&self.swd).start()
+        lock(&self.swd).start(is_button_pressed)
     }
 
     /// The connection for test commands. The port goes away and comes back when the coaster starts.
@@ -445,21 +579,64 @@ fn is_test_image(usb: &UsbPortInfo) -> bool {
 
 impl Device for RealCoaster {
     fn start(&mut self) -> Result<(), String> {
-        for decoder in &mut self.decoders {
-            decoder.has_logged = false;
-        }
         self.earlier_log.clear();
+        self.started = Instant::now();
         let erased = lock(&self.swd).erase_settings();
         erased.map_err(|e| format!("cannot erase the settings: {e}"))?;
-        let result = self.start_firmware();
+        self.started = self.start_firmware(false)?;
+        Ok(())
+    }
+
+    fn start_with_button_pressed(&mut self) -> Result<(), String> {
         self.started = Instant::now();
-        result
+        self.started = self.start_firmware(true)?;
+        Ok(())
+    }
+
+    fn press_button(&mut self) -> Result<(), String> {
+        lock(&self.swd).write(BUTTON, BUTTON_PRESSED)
+    }
+
+    fn release_button(&mut self) -> Result<(), String> {
+        lock(&self.swd).write(BUTTON, LET_GO)
+    }
+
+    fn expect_restart(&mut self) {
+        lock(&self.swd).reader.expect_restart();
+        // Its messages are from the start before
+        let [bootloader, _] = &mut self.decoders;
+        bootloader.restart();
+        bootloader.has_logged = false;
+    }
+
+    fn turn(&mut self, clockwise: bool) -> Result<(), String> {
+        let level = |is_high| if is_high { ENCODER_HIGH } else { ENCODER_LOW };
+        let mut levels = match self.encoder {
+            Some(levels) => levels,
+            None => {
+                // The knob can rest with its contacts open or closed
+                let mut swd = lock(&self.swd);
+                let pins = swd.read(GPIO_IN)?;
+                let levels = ENCODER_BITS.map(|bit| pins >> bit & 1 == 1);
+                for (register, is_high) in ENCODER.into_iter().zip(levels) {
+                    swd.write(register, level(is_high))?;
+                }
+                levels
+            }
+        };
+        for line in if clockwise { [0, 1] } else { [1, 0] } {
+            levels[line] = !levels[line];
+            lock(&self.swd).write(ENCODER[line], level(levels[line]))?;
+            thread::sleep(ENCODER_PAUSE);
+        }
+        self.encoder = Some(levels);
+        Ok(())
     }
 
     fn restart(&mut self) -> Result<(), String> {
         lock(&self.swd).poll_log();
         self.earlier_log = self.log();
-        self.start_firmware()
+        self.start_firmware(false).map(drop)
     }
 
     fn time(&self) -> Duration {
@@ -491,9 +668,40 @@ impl Device for RealCoaster {
         lines
     }
 
-    fn has_logged(&self) -> bool {
-        let [_, application] = &self.decoders;
-        application.has_logged
+    fn has_logged(&self, image: Image) -> bool {
+        let [bootloader, application] = &self.decoders;
+        match image {
+            Image::Bootloader => bootloader.has_logged,
+            Image::Application => application.has_logged,
+        }
+    }
+
+    fn bootloader_screen_memory(&mut self) -> Result<Vec<u8>, String> {
+        lock(&self.swd).bootloader_screen_memory()
+    }
+
+    fn usb_ports(&mut self) -> Result<Vec<UsbPort>, String> {
+        let ports = serialport::available_ports().map_err(text)?;
+        let ports = ports.into_iter().filter_map(|port| match port.port_type {
+            SerialPortType::UsbPort(usb) => Some(UsbPort {
+                id: (usb.vid, usb.pid),
+                manufacturer: usb.manufacturer,
+                product: usb.product,
+                name: port.port_name,
+            }),
+            _ => None,
+        });
+        Ok(ports.collect())
+    }
+
+    fn open_usb_port(&mut self, name: &str) -> Result<(), String> {
+        // USB has no baud rate, but the library asks for one
+        let port = serialport::new(name, 115_200).open();
+        port.map(drop).map_err(text)
+    }
+
+    fn release(&self) -> Option<&Release> {
+        self.release.as_ref()
     }
 }
 

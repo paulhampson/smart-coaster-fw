@@ -78,3 +78,31 @@ fn nothing_is_read_before_a_start_or_after_a_stop() {
     reader.start();
     assert_eq!(reader.take(), []);
 }
+
+#[test]
+fn only_one_expected_restart_is_left_out() {
+    let restart = |reader: &mut LogReader| {
+        reader.poll(|found| {
+            found.push(Found::Log(1, Event::Restarted));
+            Ok(None)
+        });
+    };
+    let mut reader = LogReader::default();
+    reader.start();
+    restart(&mut reader);
+    assert_eq!(reader.take(), [Found::Log(1, Event::Restarted)]);
+
+    reader.expect_restart();
+    reads(&mut reader, "before");
+    restart(&mut reader);
+    reads(&mut reader, "after");
+    assert_eq!(reader.take(), [log("before"), log("after")]);
+    restart(&mut reader);
+    assert_eq!(reader.take(), [Found::Log(1, Event::Restarted)]);
+
+    // One that did not come is not expected after the next start
+    reader.expect_restart();
+    reader.start();
+    restart(&mut reader);
+    assert_eq!(reader.take(), [Found::Log(1, Event::Restarted)]);
+}

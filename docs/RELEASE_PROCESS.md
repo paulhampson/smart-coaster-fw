@@ -31,6 +31,7 @@ How to make a firmware release or publish the web page, and what is checked on t
 3. **Push the tag** for that commit on `main`: `v` and the package version. CI makes a draft release.
 4. **Complete the release notes.** List the four versions, and say whether the bootloader changed.
 5. **Test the files on a coaster and publish,** as section 8.2 of the [verification plan](VERIFICATION_PLAN.md) says.
+   `cargo xtask on-target --release <folder>` tests the downloaded files of the draft.
    The parts of it that are marked as Planned in [REQUIREMENTS.md](REQUIREMENTS.md) do not exist yet.
 6. **Merge a pull request** that sets the development versions, soon after step 3. They follow the last full release,
    also after an alpha, beta or release candidate. Until then, `check-version` fails for other pull requests.

@@ -56,6 +56,64 @@ fn wrong_options_are_refused() {
     );
 }
 
+const COMMIT: &str = "92e4150d0c75f104b26a91e937ae77331cb98634";
+
+#[test]
+fn a_release_needs_its_folder_and_the_whole_commit() {
+    let options = parse(&format!("--release files --commit {COMMIT}")).unwrap();
+    let release = options.release.unwrap();
+    assert_eq!(release.folder, Path::new("files"));
+    assert_eq!(release.commit, COMMIT);
+    for (wrong, reason) in [
+        ("--release files", "--commit is missing"),
+        (
+            "--release files --commit 92e4150",
+            "--commit needs the whole hash, with 40 characters",
+        ),
+        (
+            "--image app --bootloader boot --commit 92e4150",
+            "--commit needs --release",
+        ),
+    ] {
+        assert_eq!(parse(wrong).unwrap_err(), reason);
+    }
+    for other in ["--image app", "--bootloader boot", "--self-check"] {
+        let args = format!("--release files --commit {COMMIT} {other}");
+        assert_eq!(
+            parse(&args).unwrap_err(),
+            format!("{other} cannot be used with --release")
+                .replace(" app", "")
+                .replace(" boot", "")
+        );
+    }
+}
+
+#[test]
+fn each_kind_of_firmware_gets_its_own_tests() {
+    let ids = |args: &str| -> Vec<&str> {
+        let tests = parse(args).unwrap().tests();
+        tests.iter().map(|test| test.id).collect()
+    };
+    let (built, release) = (
+        "--image app --bootloader boot",
+        format!("--release files --commit {COMMIT}"),
+    );
+    assert_eq!(ids(built), ["HT-01", "HT-02", "HT-03", "HT-04"]);
+    assert_eq!(ids(&release), ["RT-01", "RT-02", "RT-03", "RT-09"]);
+    assert_eq!(ids(&format!("{release} --only RT-03")), ["RT-03"]);
+    assert_eq!(ids(&format!("{built} --self-check")).len(), 2);
+
+    let error = |args: String| parse(&args).unwrap_err();
+    assert_eq!(
+        error(format!("{built} --only RT-01")),
+        "RT-01 needs --release"
+    );
+    assert_eq!(
+        error(format!("{release} --only HT-01")),
+        "HT-01 cannot be used with --release"
+    );
+}
+
 /// Section 9 of the plan says which on-target tests show a requirement.
 #[test]
 fn the_plan_names_every_test_for_its_requirements() {

@@ -14,10 +14,13 @@
 
 //! The simulated coaster, for trying the tests without a real one.
 
-use crate::device::{Device, Kind, LogLine, Screen};
+use crate::device::{Device, Image, Kind, LogLine, Screen, UsbPort};
+use crate::release::Release;
 use smartcoaster_sim::{Coaster, Failure, screen_from_dump};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+const NO_BOOTLOADER: &str = "the simulated coaster has no bootloader";
 
 pub struct Simulated {
     program: String,
@@ -27,6 +30,8 @@ pub struct Simulated {
     time: Duration,
     /// How much of its log was given already, in bytes
     logged: usize,
+    /// What it says about itself on the About screen, for the tests of a release
+    pub release: Option<Release>,
 }
 
 impl Simulated {
@@ -39,6 +44,7 @@ impl Simulated {
             starts: 0,
             time: Duration::ZERO,
             logged: 0,
+            release: None,
         }
     }
 }
@@ -111,8 +117,43 @@ impl Device for Simulated {
         lines
     }
 
-    fn has_logged(&self) -> bool {
-        self.logged > 0
+    fn has_logged(&self, image: Image) -> bool {
+        image == Image::Application && self.logged > 0
+    }
+
+    fn start_with_button_pressed(&mut self) -> Result<(), String> {
+        Err(NO_BOOTLOADER.into())
+    }
+
+    fn press_button(&mut self) -> Result<(), String> {
+        self.send("btn press").map(drop)
+    }
+
+    fn release_button(&mut self) -> Result<(), String> {
+        self.send("btn release").map(drop)
+    }
+
+    fn expect_restart(&mut self) {}
+
+    fn turn(&mut self, clockwise: bool) -> Result<(), String> {
+        self.send(if clockwise { "enc 1" } else { "enc -1" })
+            .map(drop)
+    }
+
+    fn bootloader_screen_memory(&mut self) -> Result<Vec<u8>, String> {
+        Err(NO_BOOTLOADER.into())
+    }
+
+    fn usb_ports(&mut self) -> Result<Vec<UsbPort>, String> {
+        Ok(Vec::new())
+    }
+
+    fn open_usb_port(&mut self, _name: &str) -> Result<(), String> {
+        Err(NO_BOOTLOADER.into())
+    }
+
+    fn release(&self) -> Option<&Release> {
+        self.release.as_ref()
     }
 }
 

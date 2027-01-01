@@ -412,10 +412,25 @@ jobs:
           mv firmware-loader-cli-linux/firmware-loader-cli firmware-loader-cli-linux/firmware-loader-cli-linux
           mv firmware-loader-cli-macos/firmware-loader-cli firmware-loader-cli-macos/firmware-loader-cli-macos
 
+      # For the on-target tests, which compare the files that they run on with this list. The names are those in the release
+      - name: List the SHA-256 of each file
+        run: |
+          for file in \
+            smartcoaster-bootloader/smartcoaster-bootloader.{elf,bin} \
+            smartcoaster-application/smartcoaster-application.{elf,bin} \
+            firmware-loader-cli-linux/firmware-loader-cli-linux \
+            firmware-loader-cli-windows/firmware-loader-cli.exe \
+            firmware-loader-cli-macos/firmware-loader-cli-macos
+          do
+            (cd "$(dirname "$file")" && sha256sum "$(basename "$file")") >> SHA256SUMS
+          done
+          cat SHA256SUMS
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            SHA256SUMS
             smartcoaster-bootloader/smartcoaster-bootloader.elf
             smartcoaster-bootloader/smartcoaster-bootloader.bin
             smartcoaster-application/smartcoaster-application.elf
