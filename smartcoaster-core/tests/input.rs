@@ -437,22 +437,38 @@ fn spike_on_the_second_line_during_a_step_is_ignored() {
 #[req("SET-01")]
 fn direction_is_right_when_the_first_line_bounces_past_the_second() {
     for direction in [Direction::Clockwise, Direction::CounterClockwise] {
-        let sent = messages(async |controls| {
-            let (first, second) = lines_in_order(controls, direction);
-            for level in [false, true] {
-                for (line, high) in [
-                    (first, level),
-                    (first, !level),
-                    (second, level),
-                    (first, level),
-                ] {
-                    line.set(high);
-                    wait_ms(1).await;
-                }
-                wait_ms(SETTLED_MS).await;
-            }
-        });
+        let sent = bounce_past_the_second_line(direction, 2);
         assert_eq!(sent, [HmiMessage::EncoderUpdate(direction); 2]);
+    }
+}
+
+/// Two steps. In each, the first line moves for 1 ms, goes back for `back` half milliseconds, then moves again. The
+/// second line moves half a millisecond after the first one goes back.
+fn bounce_past_the_second_line(direction: Direction, back: u64) -> Vec<HmiMessage> {
+    messages_polled_every(HALF_MS, Controls::new(), async |controls| {
+        let (first, second) = lines_in_order(controls, direction);
+        for level in [false, true] {
+            first.set(level);
+            wait_ms(1).await;
+            first.set(!level);
+            Timer::after(HALF_MS).await;
+            second.set(level);
+            Timer::after(HALF_MS * (back as u32 - 1)).await;
+            first.set(level);
+            wait_ms(SETTLED_MS).await;
+        }
+    })
+}
+
+/// Nothing tells these apart from a spike on the first line, followed by a step the other way.
+#[test]
+#[req("SET-01")]
+fn step_is_ignored_when_a_long_bounce_hides_its_direction() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        for back in 3..=5 {
+            let sent = bounce_past_the_second_line(direction, back);
+            assert_eq!(sent, [], "back for {back} half milliseconds");
+        }
     }
 }
 
@@ -540,7 +556,7 @@ proptest! {
     fn quick_turn_with_bounces_is_never_reversed(
         clockwise: bool,
         lead in 1..QUICK_STEP,
-        bounces in prop::collection::vec((0..=2_usize, 0..=2_usize), 1..12),
+        bounces in prop::collection::vec((0..=3_usize, 0..=3_usize), 1..12),
     ) {
         let direction = match clockwise {
             true => Direction::Clockwise,

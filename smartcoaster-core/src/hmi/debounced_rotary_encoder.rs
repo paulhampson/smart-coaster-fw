@@ -12,7 +12,7 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::hmi::debouncer::Debouncer;
+use crate::hmi::debouncer::{Debouncer, Moved};
 use crate::hmi::rotary_encoder::{Direction, RotaryEncoder};
 use core::convert::Infallible;
 use embassy_futures::select::{Either, select};
@@ -23,6 +23,10 @@ use embedded_hal_async::digital::Wait;
 /// If the two lines are seen to move closer together than this, nothing says which one moved first. It happens when the
 /// input code could not run while they moved, as in a flash write. A hand cannot turn this fast.
 const ORDER_UNKNOWN: Duration = Duration::from_micros(500);
+
+fn is_before(first: Moved, second: Moved) -> bool {
+    first.latest + ORDER_UNKNOWN <= second.earliest
+}
 
 /// An encoder on which each step moves both lines to the other level.
 pub struct DebouncedRotaryEncoder<P> {
@@ -66,21 +70,24 @@ where
                 continue;
             }
             // In a quick turn, one line may have left the level before the other one came to it
-            if dt.left.is_some_and(|left| left <= clk.since)
-                || clk.left.is_some_and(|left| left <= dt.since)
+            if dt
+                .left
+                .is_some_and(|left| left.earliest <= clk.since.latest)
+                || clk
+                    .left
+                    .is_some_and(|left| left.earliest <= dt.since.latest)
             {
                 continue;
             }
-            let known_start = self.rest.replace(dt.level).is_some();
-            let apart = dt.since.max(clk.since) - dt.since.min(clk.since);
-            if !known_start || apart < ORDER_UNKNOWN {
+            if self.rest.replace(dt.level).is_none() {
                 continue;
             }
-            return if clk.since < dt.since {
-                Direction::Clockwise
-            } else {
-                Direction::CounterClockwise
-            };
+            if is_before(clk.since, dt.since) {
+                return Direction::Clockwise;
+            }
+            if is_before(dt.since, clk.since) {
+                return Direction::CounterClockwise;
+            }
         }
     }
 }

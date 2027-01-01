@@ -32,16 +32,32 @@ pub struct Debouncer<P> {
     current: Option<Current>,
 }
 
+/// When a pin moved to a level, before any bounces. The two times differ if it is not clear whether it only bounced.
+#[derive(Clone, Copy)]
+pub struct Moved {
+    pub earliest: Instant,
+    pub latest: Instant,
+}
+
+impl Moved {
+    fn at(time: Instant) -> Self {
+        Self {
+            earliest: time,
+            latest: time,
+        }
+    }
+}
+
 /// The level that the pin has now, settled or not.
 #[derive(Clone, Copy)]
 struct Current {
     level: PinState,
     /// When the pin last changed, bounces included
     changed: Instant,
-    /// When the pin moved to this level, before any bounces
-    since: Instant,
-    /// When the pin moved to the other level, before any bounces
-    other_since: Instant,
+    /// When the pin moved to this level
+    since: Moved,
+    /// When the pin moved to the other level
+    other_since: Moved,
     settling: bool,
 }
 
@@ -49,10 +65,10 @@ struct Current {
 #[derive(Clone, Copy)]
 pub struct Settled {
     pub level: PinState,
-    /// When the pin last moved to this level, before any bounces
-    pub since: Instant,
+    /// When the pin last moved to this level
+    pub since: Moved,
     /// When the pin moved away again, if it is now at the other level. It may be a spike.
-    pub left: Option<Instant>,
+    pub left: Option<Moved>,
 }
 
 impl<P> Debouncer<P>
@@ -100,8 +116,8 @@ where
                 self.current = Some(Current {
                     level: self.level(),
                     changed: now,
-                    since: now,
-                    other_since: now,
+                    since: Moved::at(now),
+                    other_since: Moved::at(now),
                     settling: true,
                 });
                 continue;
@@ -127,15 +143,28 @@ where
         }
     }
 
-    /// The pin has just moved to the other level. If it was at the last one for no more than half of the debounce time,
-    /// that was a bounce or a spike, and the pin belongs to the other level since before it.
+    /// The pin has just moved to the other level. How long it was at the last one shows whether it was really there:
+    ///
+    /// - up to a quarter of the debounce time: no, that was a bounce or a spike. It moved to the other level before that.
+    /// - from three quarters of it: yes, so this is a new move.
+    /// - between the two: it is not clear.
     fn changed_from(&self, last: Current) -> Current {
         let now = Instant::now();
-        let bounced = now - last.changed <= self.debounce_time / 2;
+        let stayed = now - last.changed;
+        let since = if stayed <= self.debounce_time / 4 {
+            last.other_since
+        } else if stayed >= self.debounce_time * 3 / 4 {
+            Moved::at(now)
+        } else {
+            Moved {
+                earliest: last.other_since.earliest,
+                latest: now,
+            }
+        };
         Current {
             level: !last.level,
             changed: now,
-            since: if bounced { last.other_since } else { now },
+            since,
             other_since: last.since,
             settling: true,
         }

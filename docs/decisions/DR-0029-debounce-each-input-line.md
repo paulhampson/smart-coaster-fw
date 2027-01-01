@@ -170,17 +170,32 @@ The simulated coaster's tests, including SIM-SOAK, are run too.
 
 | | |
 |---|---|
-| **Status** | Proposed. The choice to ignore the step was made by Paul Hampson, 2026-12-31 |
+| **Status** | Proposed. Paul Hampson chose to ignore the step, for flash writes on 2026-12-31 and for bounces on 2027-01-01 |
 | **Date proposed** | 2026-12-31 |
 | **Approved by** | |
 
-The direction of a step comes from the line that moved first. A flash write or erase turns interrupts off. If both lines
-move in that time, the input code sees both changes at once afterwards, and cannot tell which came first. The rest of the
-decision stays the same.
+The direction of a step comes from the line that moved first. In two cases that is not known:
+
+- **Flash work.** A flash write or erase turns interrupts off. If both lines move in that time, the input code sees both
+  changes at once afterwards.
+- **Long bounces.** A line moves, goes back, and moves again, and the other line moves in between. If it only bounced, it
+  moved first. If the first move was a spike, it moved last. When it is back for about 2 ms, both look the same. On the
+  test coaster, guessing sent 3 of 120 such inputs in the wrong direction.
+
+The rest of the decision stays the same.
 
 ### Decision
 
 - If the two lines are seen to move less than 0.5 ms apart, their order is not known. The step is ignored.
+- How long a line was back shows what it was:
+
+  | Time at the old level | Taken as |
+  |---|---|
+  | Up to 1 ms | A bounce or a spike. The line moved before it |
+  | More than 1 ms, less than 3 ms | Not clear. Both times are kept |
+  | 3 ms or more | A real return. The next move is a new one |
+
+  If both times give the same order, the step counts. If not, it is ignored.
 - The next step counts as usual, from the level where the ignored one ended.
 - 0.5 ms is far more than the few microseconds between looking at the two lines, and less than a hand can manage. At 200
   steps a second, evenly spaced lines move 2.5 ms apart.
@@ -190,11 +205,16 @@ decision stays the same.
 | Alternative | Benefits | Why it was not adopted |
 |---|---|---|
 | Count the step, with a direction that may be wrong | No step is lost | The menu can move the wrong way. That is worse than not moving |
+| One limit of 2 ms between a bounce and a real return | Fewer steps are lost | This was tried. Close to the limit, a step can go the wrong way |
 | Ignore it only if both times are exactly the same | No time limit to choose | The two lines are looked at one after the other, so the times differ slightly |
 
 ### Risks
 
-- A line that bounces at the moment when interrupts come back on can still give the wrong order. This is very unlikely.
+- Steps are lost when one line goes back for 1 to 3 ms while the other one moves. In a slow turn, the bounces end before
+  the other line moves, so nothing is lost.
+- A spike that ends less than 1 ms before the same line really moves can still give the wrong order. So can a line that
+  bounces at the moment when interrupts come back on. Both are very unlikely.
+- The bounces of a real knob have not been measured.
 
 ### Verification
 
@@ -202,6 +222,10 @@ decision stays the same.
 
 - New, and fail before the change: both lines change at once, and 0.05 ms apart. The step is ignored, and the next one
   counts in the right direction.
+- New, and fails before the change: the first line goes back for 1.5 to 2.5 ms while the second one moves. The step is
+  ignored.
 - New, and passes before and after: steps with 1 ms between the lines all count.
+- Random quick turns at 200 steps a second, with bounces of up to 1.5 ms, are never counted in the wrong direction.
+- Changed: in the test for a first line that bounces past the second one, the line goes back for 1 ms instead of 2 ms.
 
 A step during a real flash write is not tested on a coaster.
