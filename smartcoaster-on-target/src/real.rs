@@ -31,7 +31,7 @@ use probe_rs::probe::list::Lister;
 use probe_rs::probe::{DebugProbeSelector, Probe, WireProtocol};
 use probe_rs::{Core, MemoryInterface, Permissions, Session, VectorCatchCondition};
 use serialport::{SerialPortType, UsbPortInfo};
-use smartcoaster_sim::{Commands, Failure};
+use smartcoaster_sim::{Commands, Failure, SEND_AGAIN};
 use std::fmt::Display;
 use std::io::Cursor;
 use std::path::Path;
@@ -69,6 +69,8 @@ const USB_ID: (u16, u16) = (0x1209, 0x4004);
 const USB_PRODUCT: &str = "SmartCoaster Test";
 /// How long the port may take to appear, and a command to be answered
 const USB_LIMIT: Duration = Duration::from_secs(5);
+/// The same for a command that uses the history. To clear a full one takes half a minute
+const LOG_LIMIT: Duration = Duration::from_secs(60);
 
 fn text(e: impl Display) -> String {
     e.to_string()
@@ -649,7 +651,13 @@ impl Device for RealCoaster {
     }
 
     fn send(&mut self, command: &str) -> Result<Vec<String>, String> {
-        self.connect()?.send(command).map_err(describe)
+        let commands = self.connect()?;
+        (commands.time_limit, commands.send_again) = if command.starts_with("log ") {
+            (LOG_LIMIT, LOG_LIMIT)
+        } else {
+            (USB_LIMIT, SEND_AGAIN)
+        };
+        commands.send(command).map_err(describe)
     }
 
     fn screen(&mut self) -> Result<Option<Screen>, String> {

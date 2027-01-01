@@ -17,7 +17,7 @@
 mod common;
 
 use common::{BLANK, Pretend, new_folder};
-use smartcoaster_on_target::clock::with_own_clock;
+use smartcoaster_on_target::clock::{clock, with_own_clock};
 use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::device::{Kind, LogLine};
 use smartcoaster_on_target::evidence::Evidence;
@@ -380,5 +380,71 @@ fn the_clock_is_put_right_after_a_test_that_passes_fails_or_panics() {
         let last = device.sent.last().unwrap();
         let expected = ["rtc set 2027-01-02T00:00:31", "rtc set 2027-01-02T00:00:32"];
         assert!(expected.contains(&last.as_str()), "{last}");
+    }
+}
+
+#[test]
+fn the_time_is_asked_for_again_until_the_coaster_knows_it() {
+    let test = Test {
+        run: |coaster| {
+            let now = clock(coaster)?;
+            coaster.note(now.to_string());
+            Ok(())
+        },
+        ..PASSES
+    };
+    let unknown = (Duration::ZERO, "1970-01-01T00:00:00");
+    let mut device = Pretend {
+        clock: vec![unknown, (Duration::from_secs(1), "2027-01-02T03:04:05")],
+        ..Default::default()
+    };
+    let outcome = run_one("clock", test.clone(), &mut device);
+    assert_eq!(outcome.problems, [""; 0]);
+    assert_eq!(outcome.notes, ["2027-01-02 03:04:05"]);
+
+    // It may never know it
+    let mut device = Pretend {
+        clock: vec![unknown],
+        ..Default::default()
+    };
+    let outcome = run_one("no-clock", test, &mut device);
+    assert_eq!(outcome.problems, ["the coaster does not know the time"]);
+}
+
+#[test]
+fn only_the_ends_of_a_long_reply_are_kept() {
+    fn commands(folder: &str, records: usize) -> String {
+        let test = Test {
+            run: |coaster| {
+                let lines = coaster.send("log dump")?.len();
+                coaster.note(lines.to_string());
+                Ok(())
+            },
+            ..PASSES
+        };
+        let mut device = Pretend {
+            records,
+            ..Default::default()
+        };
+        let outcome = run_one(folder, test, &mut device);
+        assert_eq!(
+            outcome.notes,
+            [records.to_string()],
+            "the test gets all of it"
+        );
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
+        std::fs::read_to_string(folder.join("T-01/commands.txt")).unwrap()
+    }
+    assert_eq!(commands("whole-reply", 200).lines().count(), 201);
+    let long = commands("long-reply", 201);
+    assert_eq!(long.lines().count(), 1 + 10 + 1 + 10);
+    for kept in [
+        "record 0\n",
+        "record 9\n",
+        "181 lines left out\n",
+        "record 191\n",
+        "record 200\n",
+    ] {
+        assert!(long.contains(kept), "{kept}");
     }
 }

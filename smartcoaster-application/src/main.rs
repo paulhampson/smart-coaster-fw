@@ -362,7 +362,7 @@ fn core1_main(
         build_info,
     ));
     #[cfg(feature = "test-cli")]
-    test_cli::spawn_reset(spawner);
+    test_cli::spawn_low_priority(spawner);
 
     let ws = WeighingSystemOverChannel::new(
         WEIGHT_CHANNEL.subscriber().unwrap(),

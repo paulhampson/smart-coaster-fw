@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | MON-05 to MON-08, TGT-01, TGT-04 to TGT-06, NVM-03, NVM-04 and SET-10. No status changes |
 | **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md) and [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md). Closes [OI-0023](../OPEN_ITEMS.md). No new dependencies |
 

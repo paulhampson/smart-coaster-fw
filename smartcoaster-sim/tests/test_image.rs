@@ -39,8 +39,8 @@ use smartcoaster_core::storage::storage_manager::{
 };
 use smartcoaster_core::test_cli::{
     Channels, Closed, CommandInterface, Connection, Drive, Hardware, LastRequest, LedMirror, Line,
-    MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketReader, PacketWriter,
-    PortControl, ReadingLog, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
+    LogFiller, MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketReader,
+    PacketWriter, PortControl, ReadingLog, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
     WeightControl, parse_reply,
 };
 use smartcoaster_core::weight::messaging::{WeightChannel, WeightRequestChannel};
@@ -85,6 +85,7 @@ type Storage = StorageManagerSequentialStorage<NoFlash>;
 static STORAGE: Mutex<CriticalSectionRawMutex, Storage> = Mutex::new(Storage::new());
 static DISPLAY: DisplayMirror = DisplayMirror::new();
 static WEIGHT: WeightControl = WeightControl::new();
+static FILLER: LogFiller = LogFiller::new();
 static READINGS: ReadingLog = ReadingLog::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
@@ -194,6 +195,7 @@ impl Commands {
             display: &DISPLAY,
             weight: &WEIGHT,
             readings: &READINGS,
+            filler: &FILLER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {

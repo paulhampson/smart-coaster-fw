@@ -74,7 +74,15 @@ fn a_minute_of_readings(coaster: &mut Coaster, is_saving: bool) -> Result<Vec<Re
 }
 
 /// Stores a calibration for a scale that gives `empty` with nothing on it, and restarts the coaster so that it is used.
-fn use_calibration(coaster: &mut Coaster, empty: i32, noise_bits: u32) -> Result<(), String> {
+pub fn use_calibration(coaster: &mut Coaster, empty: i32, noise_bits: u32) -> Result<(), String> {
+    // A coaster without a calibration measures the noise after it starts. It would store that over the test's value
+    let end = coaster.time() + Duration::from_secs(10);
+    while coaster.send("setting get noise-bits")? == ["unset"] {
+        if coaster.time() > end {
+            return Err("the coaster did not measure the noise of its scale".into());
+        }
+        coaster.pause(Duration::from_millis(100))?;
+    }
     let step = f64::from(1 << noise_bits);
     for (name, value) in [
         ("tare", f64::from(empty) / step),
@@ -97,7 +105,7 @@ pub fn expect_substate(coaster: &mut Coaster, wanted: &str, when: &str) -> Resul
 }
 
 /// Like the empty scale of the test coaster.
-const EMPTY: i32 = -384_800;
+pub const EMPTY: i32 = -384_800;
 /// With 500 g on it.
 const LOADED: i32 = EMPTY - 104_900;
 /// In counts, up or down. Near to what the real scale has.

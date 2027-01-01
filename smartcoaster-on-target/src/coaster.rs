@@ -28,6 +28,11 @@ use std::time::Duration;
 /// How often the log and the screen are looked at.
 const STEP: Duration = Duration::from_millis(20);
 
+/// A reply with more lines is not kept whole. The history can have 43,500.
+const LONGEST_KEPT: usize = 200;
+/// How many lines of it are kept at each end.
+const KEPT_ENDS: usize = 10;
+
 /// What a call gives after the test has to stop. The reason is in the problems already.
 const STOPPED: &str = "the test was stopped";
 
@@ -144,8 +149,20 @@ impl<'a> Coaster<'a> {
         let time = self.time();
         match &result {
             Ok(lines) => {
-                for line in lines {
-                    self.files.command(time, '<', line)?;
+                let left_out = if lines.len() > LONGEST_KEPT {
+                    KEPT_ENDS..lines.len() - KEPT_ENDS
+                } else {
+                    0..0
+                };
+                for (number, line) in lines.iter().enumerate() {
+                    if number == left_out.start && !left_out.is_empty() {
+                        let count = left_out.len();
+                        self.files
+                            .command(time, '<', format!("{count} lines left out"))?;
+                    }
+                    if !left_out.contains(&number) {
+                        self.files.command(time, '<', line)?;
+                    }
                 }
             }
             Err(reason) => self.files.command(time, '<', reason)?,
