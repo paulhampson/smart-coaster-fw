@@ -51,8 +51,8 @@ There is no sound or touch input. Everything can be done with the encoder and bu
 | Hold for 2 s at power-on | Starts update mode (section 9) |
 
 - The encoder and button are debounced for 4 ms.
-- Each encoder step counts as one. Turning faster does not speed up changes. Above about 100 steps a second, steps are
-  missed.
+- Each whole encoder step counts as one. Part of a step and back does not count. Turning faster does not speed up
+  changes. Above about 200 steps a second, steps are missed.
 - Lists and fields wrap round: moving past the last item goes to the first, and the other way round.
 
 ### 2.2 Editing a value
