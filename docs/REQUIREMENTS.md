@@ -96,7 +96,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 
 | ID | Requirement | Status | Source / note |
 |---|---|---|---|
-| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Partial | `CORE/hmi/inputs.rs`. A press or release can be lost if the encoder moves within 4 ms of it. See [#58](https://github.com/paulhampson/smart-coaster-fw/issues/58). A spike, or part of a step, counts as a whole encoder step. See [#59](https://github.com/paulhampson/smart-coaster-fw/issues/59). |
+| SET-01 | All functions shall be usable with one rotary encoder and its push button, with both debounced. | Implemented | `CORE/hmi/inputs.rs` |
 | SET-02 | Pressing the button on the monitoring screen shall open the settings menu. | Implemented | `monitoring/mod.rs` |
 | SET-03 | The settings menu shall group options under Drink Monitoring, Device & System, and About. | Implemented | `settings_menu/mod.rs` |
 | SET-04 | Every turn of the encoder in a menu shall move the highlight to the next selectable item. | Implemented | `settings_menu/mod.rs`, menu library |
