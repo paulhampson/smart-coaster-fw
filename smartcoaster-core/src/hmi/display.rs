@@ -477,6 +477,7 @@ where
                 Timer::at(self.delayed_redraw.unwrap_or(Instant::MAX)),
             )
             .await;
+            let mut is_drawn = false;
             match wait_result {
                 Either4::First(w) => match w {
                     WaitResult::Lagged(count) => {
@@ -518,6 +519,7 @@ where
                             ApplicationMessage::ApplicationStateUpdate(new_state) => {
                                 trace!("Set display state");
                                 self.set_display_state(new_state).await;
+                                is_drawn = true;
                                 last_activity = Instant::now();
                             }
                             ApplicationMessage::ApplicationDataUpdate(data_update) => {
@@ -625,7 +627,9 @@ where
                 }
             } else {
                 screen_off = false;
-                self.update_screen().await;
+                if !is_drawn {
+                    self.update_screen().await;
+                }
             }
         }
     }

@@ -54,8 +54,8 @@ None. Every screen stays the same. The one difference is that a disturbed pictur
 
 ## What it saves
 
-Calculated from the reference images of the real screens and the measured 30 ms for a whole screen. **Not yet measured on a
-coaster.** The repair row is included. It costs nothing if that row has changed anyway.
+Calculated from the reference images of the real screens and the measured 30 ms for a whole screen. The results on a coaster
+are [below](#measured-on-a-coaster). The repair row is included. It costs nothing if that row has changed anyway.
 
 | Change on the screen | Rows changed | Time to send | Now |
 |---|---|---|---|
@@ -71,6 +71,28 @@ the time from an input to the screen shrinks by less than these numbers suggest.
 **Flicker.** Sending the same picture again should not flicker, because the display never goes blank in between. What can be
 seen is a change that runs down the screen. This change shortens that a little. Whether any flicker is left needs a person
 to look at the panel.
+
+### Measured on a coaster
+
+Added on 2027-01-01, after approval. The decision is unchanged. Measured on the test coaster on 2026-12-31, with the code of
+this change at commit `1a21ea6`. A debug probe read the recorder's frame counter about 3,000 times a second.
+
+| Change on the screen | Redraws | Time to send | Calculated | Whole screen each time, at 400 kHz | At 100 kHz |
+|---|---|---|---|---|---|
+| Nothing, monitoring screen, release build | 116 | 5.7 ms (median) | 5 ms | 29 ms | 112 ms |
+| Nothing, main menu, test image | 60 | 5.6 ms (median) | 5 ms | 29 ms | 112 ms |
+| One step in the main menu, test image | 55 | 15 to 20 ms | 12 to 19 ms | 29 ms | 112 ms |
+
+- **Accuracy:** some reads by the probe were slow. The range for a menu step comes from the 12 redraws whose start and end
+  are known to within 1.2 ms. They took 15.3 to 19.6 ms. The others gave up to 22 ms, with a larger error.
+- **The 29 ms:** 122 redraws of the build at `cb049dd`, which had only the changes of DR-0053, in both programs. They took
+  27.8 to 29.4 ms. Nothing was wrong in its log in 60 s. The bootloader's own screen and log were not checked.
+- **From the encoder command to the end of the redraw:** median 36.5 ms, over 55 steps. One value of 515 ms was a gap of
+  295 ms in the reading, in which the coaster went on drawing.
+- **Display errors in the log:** none in 30 s on the monitoring screen and 40 s in the menu.
+- **The panel:** Paul Hampson tried a later build, `d075a70`, on a coaster. The screen works, with no issues.
+- **Not run on a coaster:** the code after the last rebase onto `main`, and the later fix that draws a new screen once, not
+  twice. `ChangedRows` is the same in them.
 
 ## Why this option
 

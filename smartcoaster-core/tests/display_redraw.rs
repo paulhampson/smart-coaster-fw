@@ -51,7 +51,14 @@ fn a_change_just_after_a_redraw_is_shown_soon() {
         let application = APPLICATION.publisher().unwrap();
         select(manager.run(), async {
             let menu = ApplicationMessage::ApplicationStateUpdate(ApplicationState::Settings);
+            wait_ms(1000).await;
+            next_frame(&panel).await;
+            wait_ms(50).await;
+            let frames = panel.frames();
             application.publish(menu).await;
+            // Longer than the pause, but before the next regular redraw, which would be counted too
+            wait_ms(100).await;
+            assert_eq!(panel.frames(), frames + 1, "the new screen is drawn once");
             wait_ms(1000).await;
 
             // Three steps within the pause after a redraw
