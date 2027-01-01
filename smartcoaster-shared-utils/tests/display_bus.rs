@@ -25,7 +25,7 @@ use smartcoaster_shared_utils::bootloader_screens::{
     BootloaderStatusMessage, draw_bootloader_screen,
 };
 use smartcoaster_shared_utils::display_bus::{
-    DataLine, TimeLimited, WRITE_LIMIT, WriteError, free_data_line,
+    BUS_FREQUENCY_HZ, DataLine, TimeLimited, WRITE_LIMIT, WriteError, free_data_line,
 };
 use smartcoaster_test_macros::req;
 use std::cell::RefCell;
@@ -305,4 +305,43 @@ fn the_display_driver_carries_on_when_no_write_finishes() {
     // Each of the four stops at its first write
     let taken = start.elapsed();
     assert!(taken < WRITE_LIMIT * 5, "{taken}");
+}
+
+#[test]
+#[req("DSP-18")]
+fn one_screen_fits_into_the_time_between_redraws() {
+    let _clock = clock();
+    // The display manager leaves this much time between two redraws
+    const BETWEEN_REDRAWS: Duration = Duration::from_millis(33);
+
+    let sent = Rc::new(RefCell::new(0));
+    let bus = BitCounter(sent.clone());
+    let mut display: GraphicsMode<_> = Builder::new().connect_i2c(TimeLimited(bus)).into();
+    display.flush().unwrap();
+    let bits = *sent.borrow();
+    assert!(bits > 128 * 64, "only {bits} bits sent");
+    let time = Duration::from_micros(bits * 1_000_000 / u64::from(BUS_FREQUENCY_HZ));
+    assert!(time < BETWEEN_REDRAWS, "one screen takes {time}");
+}
+
+/// Counts the clock pulses that the writes need.
+struct BitCounter(Rc<RefCell<u64>>);
+
+impl I2cErrorType for BitCounter {
+    type Error = ErrorKind;
+}
+
+impl I2c for BitCounter {
+    async fn transaction(
+        &mut self,
+        _: u8,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), ErrorKind> {
+        let [Operation::Write(bytes)] = operations else {
+            panic!("the display is only written to");
+        };
+        // The address and each byte have 9 bits. The start and the stop take about one more each
+        *self.0.borrow_mut() += (bytes.len() as u64 + 1) * 9 + 2;
+        Ok(())
+    }
 }

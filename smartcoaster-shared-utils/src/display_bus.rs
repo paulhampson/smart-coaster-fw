@@ -26,7 +26,10 @@ use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal_02::blocking::i2c::Write;
 use embedded_hal_async::i2c::I2c;
 
-/// How long a write may take. The longest write, one row of the screen, takes about 12 ms at 100 kHz.
+/// The speed of the display's I2C bus, the most that the SH1106 allows.
+pub const BUS_FREQUENCY_HZ: u32 = 400_000;
+
+/// How long a write may take. The longest write, one row of the screen, takes about 4 ms.
 pub const WRITE_LIMIT: Duration = Duration::from_millis(50);
 
 /// Half a clock pulse at 50 kHz, which is slower than the display needs.

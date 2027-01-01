@@ -140,7 +140,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
 | UT-UTIL | Shared drawing helpers | Text fitting and alignment |
 | UT-ERR | Error log | The same error within an hour and after it; count; order; more than 100 entries; clear; times before the clock is read; unknown ends after a restart; unknown kinds of error; how often an entry is stored |
-| UT-BUS | Display bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a write that never finishes; the longest write is not given up |
+| UT-BUS | Display bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a write that never finishes; the longest write is not given up; one screen fits into the time between redraws |
 
 UT-CALC, UT-MSG, UT-HOST and UT-UTIL also use property tests (`proptest`), such as "the total never decreases within a
 day" and "decoding an encoded message gives the original". CI uses a fixed seed, so that a pull request cannot fail on a
@@ -159,6 +159,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; smooth fades at low brightness; 240 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
+| CT-DSP | Display manager and changed rows | An input just after a redraw is shown once 33 ms have passed; several share one redraw; only changed rows and one more are sent; a disturbed row and a failed write are repaired |
 
 ### 3.4 L2: golden screen images
 
@@ -315,12 +316,13 @@ with the stored calibration, and is refused if there is none.
 ## 5. Display capture
 
 A **recorder** sits between the `sh1106` driver and its I2C interface. It forwards everything and keeps a copy of what the
-display accepted.
+display accepted. Behind it, `ChangedRows` leaves out rows that the display already holds. The copy is still the whole
+picture.
 
 ```mermaid
 flowchart LR
     screens["Screens"] --> gm["sh1106 GraphicsMode"] --> rec["Recorder"]
-    rec --> i2c["I2C"] --> panel["Display"]
+    rec --> rows["ChangedRows"] --> i2c["I2C"] --> panel["Display"]
     rec --> mir["DISPLAY_MIRROR<br/>static, about 1 KB"]
     mir -- "test image: display dump" --> usb["USB serial"]
     mir -- "either image: memory read" --> swd["SWD"]
@@ -485,7 +487,7 @@ fails the test, even if its own checks pass.
 | HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
 | HT-06 | Midnight | Clock set to 23:59:50; the total resets and the screen shows it within 60 s |
 | HT-07 | Monitoring layouts | Each of the five layouts matches its reference image; the choice survives a reset |
-| HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed |
+| HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed, and each step at normal speed is on the screen within 200 ms |
 | HT-09 | Menu | Every item is reached with the encoder and matches its reference image |
 | HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset |
 | HT-11 | Date and time | Setting them through the screens changes the clock chip; time keeps running across a reset |
@@ -681,6 +683,8 @@ the pull request that builds it.
 | DSP-09 | UI-MON | HT-07 |
 | DSP-10 | CT-APP, SIM-SET | HT-14 |
 | DSP-17 | CT-MON, UI-MON, SIM-ERR | HT-16 |
+| DSP-18 | UT-BUS, CT-DSP | HT-08 |
+| DSP-19 | CT-DSP | - |
 
 **Settings and input**
 

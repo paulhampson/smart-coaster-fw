@@ -27,7 +27,7 @@ use sh1106::properties::DisplayProperties;
 pub const WIDTH: usize = 128;
 pub const HEIGHT: usize = 64;
 const PAGE_HEIGHT: usize = 8;
-const PAGES: usize = HEIGHT / PAGE_HEIGHT;
+pub(crate) const PAGES: usize = HEIGHT / PAGE_HEIGHT;
 const FRAME_BYTES: usize = WIDTH * PAGES;
 
 /// The controller has 132 columns, and the panel shows 128 of them, starting at this one.
@@ -75,6 +75,13 @@ impl DisplayMirror {
         fence(Ordering::Acquire);
         let unchanged = number == self.frame.load(Ordering::Relaxed);
         (unchanged && number.is_multiple_of(2)).then_some(Frame { number, pixels })
+    }
+
+    /// Whether the last accepted picture has exactly these pixels in one page.
+    pub(crate) fn row_is(&self, page: usize, data: &[u8]) -> bool {
+        let row = self.pixels[page * WIDTH..][..WIDTH].iter();
+        row.map(|pixels| pixels.load(Ordering::Relaxed))
+            .eq(data.iter().copied())
     }
 
     fn start_frame(&self) {
