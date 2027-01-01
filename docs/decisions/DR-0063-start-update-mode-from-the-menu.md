@@ -33,7 +33,8 @@ followed. It also protects two other things:
 library's `mark_dfu()`. The code of the bootloaders v0.3.0 and v2026.1.0 reads the stored state at power-on, and starts
 update mode if it is `DfuDetach`. Older bootloaders have no update mode, ignore the state and start the application.
 
-A check of both released bootloaders on the test coaster is under way. Its result will be added here.
+**This comes from reading the code. It has not been seen on a coaster yet,** because the test coaster could not be used when
+this was written. It will be checked there before the change is finished (see Verification).
 
 ### 3. How does the user leave update mode without installing anything?
 
@@ -158,6 +159,8 @@ pictures only.
 | A user with an old bootloader confirms without a computer at hand | Possible. The coaster cannot be used until firmware is installed | The question says so, and `[No]` is the default |
 | A development bootloader from before this change gives a version but does not clear the request | Developers only | Install firmware, or flash the bootloader |
 | The display holds its data line in spite of the rule, and an old bootloader stops | Very unlikely | Turning the power off and on then starts update mode |
+| The bootloader of v0.3.0 has no screens, so the coaster's last picture, the menu, stays while it is in update mode | Certain with that bootloader, minor | None. It is the same bootloader that shows nothing when the button is held |
+| A released bootloader does not behave as its code says | Unlikely, serious | The check on the test coaster comes before the change is finished |
 | Flash wear | None that matters | One or two erases of one sector for each use |
 
 ## Verification
@@ -173,7 +176,7 @@ Written first, and seen to fail:
 | XFR: the released download loop completes an update that starts from `DfuDetach` | BOOT-09 |
 | SIM-SET: in the simulated coaster, a setting is changed, then `Update Mode` and "No": nothing changes. Then "Yes": the coaster restarts with the request and the setting stored | BOOT-09 |
 
-**On the test coaster,** with the old and the new bootloader: choose the option through the menu, and see the bootloader on
+**On the test coaster,** with the bootloader of v2026.1.0 and the new one: choose the option through the menu, and see the bootloader on
 USB. Reset, and see whether it stays. Install firmware with the command-line tool, and see the settings kept.
 
 **Not tested on a coaster:** turning the power off and on, because it cannot be switched yet. A reset stands in for it.
