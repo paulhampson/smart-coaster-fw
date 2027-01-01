@@ -60,6 +60,7 @@ use smartcoaster_core::storage::settings::messaging::{
 };
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessor, SettingsAccessorId};
 use smartcoaster_core::storage::storage_manager::{LogRecord, StorageManager, StoredLogConfig};
+use smartcoaster_core::storage::storage_task::UPDATE_MODE_REQUEST;
 use smartcoaster_core::weight::WeighingSystem;
 use smartcoaster_test_macros::req;
 use std::cell::{Cell, RefCell};
@@ -71,7 +72,7 @@ const RELEASE: HmiMessage = HmiMessage::PushButtonPressed(false);
 const INPUTS: [HmiMessage; 4] = [TURN, TURN_BACK, PRESS, RELEASE];
 
 /// States that are left only when their screen asks for it
-const SCREENS: [State; 11] = [
+const SCREENS: [State; 12] = [
     State::NumberEntry(SettingsAccessorId::MonitoringTargetDaily),
     State::NumberEntry(SettingsAccessorId::MonitoringTargetHourly),
     State::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams),
@@ -79,6 +80,7 @@ const SCREENS: [State; 11] = [
     State::DateTimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
     State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),
     State::ConfirmationScreen(ConfirmationId::ClearErrorLog),
+    State::ConfirmationScreen(ConfirmationId::StartUpdateMode),
     State::SetSystemDateTime,
     State::HeapStatus,
     State::ErrorLog,
@@ -718,6 +720,35 @@ fn the_error_log_is_cleared_only_from_the_screen_that_asks_first() {
             [Message::ApplicationStateUpdate(State::Settings)]
         );
         assert_eq!(logged_errors(), []);
+    });
+}
+
+#[test]
+#[req("BOOT-09")]
+fn update_mode_is_started_only_from_the_screen_that_asks_first() {
+    with_application(&FakeScale::default(), async |application, _| {
+        application.request(Request::StartUpdateMode);
+        assert_eq!(application.seen().await, []);
+        let confirm = State::ConfirmationScreen(ConfirmationId::StartUpdateMode);
+        for screen in SCREENS.into_iter().filter(|screen| *screen != confirm) {
+            application.go_to(State::Settings).await;
+            application.request(Request::StartUpdateMode);
+            application.go_to(screen).await;
+            application.request(Request::StartUpdateMode);
+            assert_eq!(application.seen().await, []);
+            assert!(!UPDATE_MODE_REQUEST.signaled(), "{screen:?}");
+        }
+
+        // "No" only goes back
+        application.go_to(State::Settings).await;
+        application.go_to(confirm).await;
+        application.go_to(State::Settings).await;
+        assert!(!UPDATE_MODE_REQUEST.signaled());
+
+        application.go_to(confirm).await;
+        application.request(Request::StartUpdateMode);
+        application.go_to(State::Settings).await;
+        assert!(UPDATE_MODE_REQUEST.signaled());
     });
 }
 

@@ -19,6 +19,7 @@ use crate::storage::settings::SettingsAccessorId;
 pub enum ConfirmationId {
     ClearHistoricalConsumptionLog,
     ClearErrorLog,
+    StartUpdateMode,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

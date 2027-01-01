@@ -20,6 +20,7 @@ pub mod historical;
 pub mod layout;
 pub mod settings;
 pub mod storage_manager;
+pub mod storage_task;
 
 #[repr(u8)]
 #[derive(Debug, PartialEq, Clone, Copy)]

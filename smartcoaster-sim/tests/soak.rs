@@ -152,6 +152,7 @@ impl Soak {
             self.coaster.turn_speed = self.random.speed();
             let press = self.random.below(3) == 0;
             let calibrates = press && in_menu && self.menu.highlighted() == "Calibration";
+            let asks_to_restart = press && in_menu && self.menu.highlighted() == "Update Mode";
             let input = if press {
                 "press"
             } else {
@@ -169,6 +170,12 @@ impl Soak {
             if calibrates {
                 self.states.insert(self.coaster.state());
                 self.calibrate();
+            }
+            if asks_to_restart {
+                // Always "No", because this test is about a coaster that stays on. `update_mode.rs` tests the restart
+                self.states.insert(self.coaster.state());
+                self.coaster.click();
+                assert_eq!(self.coaster.state(), "Settings", "after {:?}", self.inputs);
             }
         }
         self.go_back();

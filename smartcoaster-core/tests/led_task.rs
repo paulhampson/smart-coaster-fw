@@ -294,6 +294,7 @@ fn other_screens_keep_the_settings_pattern() {
             State::DateTimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
             State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),
             State::ConfirmationScreen(ConfirmationId::ClearErrorLog),
+            State::ConfirmationScreen(ConfirmationId::StartUpdateMode),
             State::SetSystemDateTime,
             State::HeapStatus,
             State::ErrorLog,

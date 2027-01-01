@@ -144,6 +144,10 @@ impl HistoricalLogManager {
         Ok(())
     }
 
+    fn is_write_waiting(&self) -> bool {
+        !self.log_write_queue.is_empty()
+    }
+
     /// The place in the write queue of the first entry that no clear in the queue removes.
     fn first_after_clear(&self) -> usize {
         let entries = self.log_write_queue.iter().enumerate();
@@ -180,7 +184,12 @@ impl HistoricalLogManager {
     }
 }
 
-/// Does everything that has been asked of the log.
+/// Whether something is still to be written to the log, or a log is still to be cleared.
+pub async fn is_log_write_waiting() -> bool {
+    LOG_STORE.lock().await.is_write_waiting()
+}
+
+/// Does everything that has been asked of the log. After a failed write, the writes behind it wait for the next call.
 ///
 /// `LOG_STORE` is locked only to take a request. Using the flash can take a while, and other tasks must be able to make
 /// requests in that time.

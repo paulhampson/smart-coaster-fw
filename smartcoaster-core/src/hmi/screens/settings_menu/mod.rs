@@ -44,6 +44,7 @@ pub enum SettingMenuIdentifier {
     EnterHeapStatusScreen,
     EnterErrorLogScreen,
     ClearErrorLog,
+    StartUpdateMode,
     DoCalibration,
     SetLedBrightness,
     DisplayBrightness,
@@ -70,9 +71,11 @@ impl<'a, SA> SettingMenu<'a, SA>
 where
     SA: SettingsAccessor,
 {
-    pub async fn new(settings: &'a SA) -> Self {
+    /// `has_update_mode` is for a bootloader that lets the user leave update mode again. Those up to release v2026.1.0 do
+    /// not. They return to it at every start, with a dark screen, until firmware is installed.
+    pub async fn new(settings: &'a SA, has_update_mode: bool) -> Self {
         Self {
-            menu: Self::build_menu(settings).await,
+            menu: Self::build_menu(settings, has_update_mode).await,
             datetime: NaiveDateTime::default(),
             settings_accessor: settings,
         }
@@ -113,6 +116,7 @@ where
     async fn build_device_and_system_menu(
         menu: &mut Menu<'_, BinaryColor, SettingMenuIdentifier>,
         settings: &SA,
+        has_update_mode: bool,
     ) {
         menu.add_section("LEDs", SettingMenuIdentifier::None);
 
@@ -205,10 +209,16 @@ where
         menu.add_action("Heap Status", SettingMenuIdentifier::EnterHeapStatusScreen);
         menu.add_action("Error Log", SettingMenuIdentifier::EnterErrorLogScreen);
         menu.add_action("Clear Error Log", SettingMenuIdentifier::ClearErrorLog);
+        if has_update_mode {
+            menu.add_action("Update Mode", SettingMenuIdentifier::StartUpdateMode);
+        }
         menu.add_back("Back", SettingMenuIdentifier::None);
     }
 
-    async fn build_menu(settings: &SA) -> Menu<'static, BinaryColor, SettingMenuIdentifier> {
+    async fn build_menu(
+        settings: &SA,
+        has_update_mode: bool,
+    ) -> Menu<'static, BinaryColor, SettingMenuIdentifier> {
         let heading_style = MonoTextStyle::new(&FONT_7X13_BOLD, BinaryColor::On);
         let item_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::On);
         let highlighted_item_style = MonoTextStyle::new(&FONT_6X10, BinaryColor::Off);
@@ -229,7 +239,7 @@ where
 
         let mut device_and_system =
             Menu::new("Device & System", SettingMenuIdentifier::None, menu_style);
-        Self::build_device_and_system_menu(&mut device_and_system, settings).await;
+        Self::build_device_and_system_menu(&mut device_and_system, settings, has_update_mode).await;
 
         let mut menu = Menu::new("Settings", SettingMenuIdentifier::Root, menu_style);
         menu.add_submenu(consumption_monitoring);
@@ -288,6 +298,7 @@ where
             SettingMenuIdentifier::EnterHeapStatusScreen => {}
             SettingMenuIdentifier::EnterErrorLogScreen => {}
             SettingMenuIdentifier::ClearErrorLog => {}
+            SettingMenuIdentifier::StartUpdateMode => {}
             SettingMenuIdentifier::DoCalibration => {}
             SettingMenuIdentifier::SetDateTime => {}
             SettingMenuIdentifier::SetMonitoringTargetValue => {}
@@ -320,6 +331,11 @@ where
                 SettingMenuIdentifier::ClearErrorLog => {
                     ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
                         ApplicationState::ConfirmationScreen(ConfirmationId::ClearErrorLog),
+                    ))
+                }
+                SettingMenuIdentifier::StartUpdateMode => {
+                    ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
+                        ApplicationState::ConfirmationScreen(ConfirmationId::StartUpdateMode),
                     ))
                 }
                 SettingMenuIdentifier::DoCalibration => ui_action_publisher.publish_immediate(

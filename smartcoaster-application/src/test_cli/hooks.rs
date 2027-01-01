@@ -14,8 +14,9 @@
 
 //! Where the test image joins in: the versions of the functions in `hooks.rs` that let the commands see and change things.
 
-use super::{CLOCK_FAULT, LEDS, WEIGHT_CONTROL};
+use super::{CLOCK_FAULT, LEDS, WEIGHT_CONTROL, usb};
 use crate::LED_COUNT;
+use embassy_time::{Duration, block_for};
 use smartcoaster_core::test_cli::{RecordedLeds, TestClock, TestGauge};
 
 pub fn gauge<G>(gauge: G) -> TestGauge<G> {
@@ -37,6 +38,12 @@ pub fn leds<L>(leds: L) -> RecordedLeds<L, LED_COUNT> {
         leds,
         mirror: &LEDS,
     }
+}
+
+/// Takes the coaster off the USB bus, as the `reset` command does. The computer then sees the bootloader as another device.
+pub fn before_reset() {
+    usb::detach();
+    block_for(Duration::from_millis(50));
 }
 
 pub mod task {

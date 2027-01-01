@@ -102,6 +102,7 @@ const DEVICE_AND_SYSTEM: &[&str] = &[
     "Heap Status",
     "Error Log",
     "Clear Error Log",
+    "Update Mode",
     "Back",
 ];
 const HEADING: &str = "";

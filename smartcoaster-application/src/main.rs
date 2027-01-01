@@ -93,10 +93,14 @@ use static_cell::StaticCell;
 
 use crate::storage::log_config::Logs;
 use crate::storage::storage_manager::{BlockingFlash, NV_STORAGE};
-use core::ptr::addr_of_mut;
+use core::ptr::{addr_of, addr_of_mut};
+use cortex_m::peripheral::SCB;
 use cortex_m_rt::entry;
 use ds323x::Ds323x;
-use embassy_boot_rp::{AlignedBuffer, BlockingFirmwareUpdater, FirmwareUpdaterConfig};
+use embassy_boot_rp::{
+    AlignedBuffer, BlockingFirmwareState, BlockingFirmwareUpdater, FirmwareUpdaterConfig,
+};
+use embassy_embedded_hal::flash::partition::BlockingPartition;
 use embassy_rp::interrupt::{InterruptExt, Priority};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex};
@@ -108,15 +112,12 @@ use smartcoaster_core::drink_monitor::messaging::{
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::error_log::ERROR_LOG;
-use smartcoaster_core::storage::error_log::store::{load_error_log, store_errors};
+use smartcoaster_core::storage::error_log::store::load_error_log;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::{
-    finish_interrupted_clear, move_former_log, process_log_queues,
-};
+use smartcoaster_core::storage::historical::manager::{finish_interrupted_clear, move_former_log};
 use smartcoaster_core::storage::layout;
-use smartcoaster_core::storage::settings::accessor::{
-    FlashSettingsAccessor, initialise_settings, process_save_queue,
-};
+use smartcoaster_core::storage::settings::accessor::{FlashSettingsAccessor, initialise_settings};
+use smartcoaster_core::storage::storage_task::process_waiting;
 
 // The test image puts its own allocator in front, to measure it
 #[cfg_attr(not(feature = "test-cli"), global_allocator)]
@@ -406,6 +407,20 @@ async fn rtc_task(rtc_resources: RtcResources) {
 static FLASH_MUTEX: StaticCell<Mutex<CriticalSectionRawMutex, RefCell<BlockingFlash>>> =
     StaticCell::new();
 
+/// The place where the bootloader looks for what it must do at the next start.
+fn boot_state_partition(
+    flash: &'static Mutex<CriticalSectionRawMutex, RefCell<BlockingFlash>>,
+) -> BlockingPartition<'static, CriticalSectionRawMutex, BlockingFlash> {
+    unsafe extern "C" {
+        static __bootloader_state_start: u32;
+        static __bootloader_state_end: u32;
+    }
+    // `memory.x` gives these as addresses that count from the start of flash
+    let start = addr_of!(__bootloader_state_start) as u32;
+    let end = addr_of!(__bootloader_state_end) as u32;
+    BlockingPartition::new(flash, start, end - start)
+}
+
 #[embassy_executor::task]
 async fn storage_task(storage_resources: StorageResources) {
     let flash = embassy_rp::flash::Flash::<FLASH, flash::Blocking, FLASH_SIZE>::new_blocking(
@@ -427,7 +442,10 @@ async fn storage_task(storage_resources: StorageResources) {
     // Now re-wrap the refcell with CriticalSectionRawMutex
     let refcell_flash = flash_mutex_updater.into_inner();
     let flash_mutex = Mutex::<CriticalSectionRawMutex, _>::new(refcell_flash);
-    let flash_mutex = FLASH_MUTEX.init(flash_mutex);
+    let flash_mutex: &'static _ = FLASH_MUTEX.init(flash_mutex);
+    let mut aligned = AlignedBuffer([0; 1]);
+    let mut boot_state =
+        BlockingFirmwareState::new(boot_state_partition(flash_mutex), &mut aligned.0);
 
     storage::storage_manager::initialise_storage(flash_mutex, layout::PARTITION, layout::SETTINGS)
         .await;
@@ -446,9 +464,21 @@ async fn storage_task(storage_resources: StorageResources) {
 
     loop {
         hooks::task::storage(Timer::after(Duration::from_millis(200))).await;
-        hooks::task::storage(process_save_queue(&NV_STORAGE)).await;
-        hooks::task::storage(process_log_queues(&NV_STORAGE)).await;
-        hooks::task::storage(store_errors(&NV_STORAGE, &layout::ERROR_LOG, &ERROR_LOG)).await;
+        // This task has the priority of the display task, whose writes block. A reset from here is never in the middle of one
+        let start_update_mode = || match boot_state.mark_dfu() {
+            Ok(()) => {
+                hooks::before_reset();
+                SCB::sys_reset()
+            }
+            Err(e) => Err(e),
+        };
+        let waiting = process_waiting(
+            &NV_STORAGE,
+            &layout::ERROR_LOG,
+            &ERROR_LOG,
+            start_update_mode,
+        );
+        hooks::task::storage(waiting).await;
     }
 }
 

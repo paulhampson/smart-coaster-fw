@@ -27,6 +27,7 @@ use crate::hmi::messaging::{
 use crate::logging::{Debug2Format, debug, trace, warn};
 use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::storage::settings::SettingsAccessorId;
+use crate::storage::storage_task::UPDATE_MODE_REQUEST;
 use crate::weight::WeighingSystem;
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Timer};
@@ -414,7 +415,8 @@ where
                             );
                         }
                         UiRequestMessage::ClearHistoricalConsumptionLog()
-                        | UiRequestMessage::ClearErrorLog => {}
+                        | UiRequestMessage::ClearErrorLog
+                        | UiRequestMessage::StartUpdateMode => {}
                     }
                 }
                 Either::Second(hmi_message) => {
@@ -619,6 +621,11 @@ where
                     }
                     if ui_action_message == UiRequestMessage::ClearErrorLog {
                         ERROR_LOG.clear();
+                    }
+                    if ui_action_message == UiRequestMessage::StartUpdateMode
+                        && confirmation_id == ConfirmationId::StartUpdateMode
+                    {
+                        UPDATE_MODE_REQUEST.signal(());
                     }
                     if let UiRequestMessage::ChangeState(new_state) = ui_action_message {
                         return new_state;
