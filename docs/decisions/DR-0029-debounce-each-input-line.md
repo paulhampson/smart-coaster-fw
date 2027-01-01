@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved, with a proposed [amendment](#amendment-a-step-whose-order-is-not-known-is-ignored) |
+| **Status** | Approved, with an [amendment](#amendment-a-step-whose-order-is-not-known-is-ignored) |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-01, from Partial to Implemented |
@@ -170,9 +170,9 @@ The simulated coaster's tests, including SIM-SOAK, are run too.
 
 | | |
 |---|---|
-| **Status** | Proposed. Paul Hampson chose to ignore the step, for flash writes on 2026-12-31 and for bounces on 2027-01-01 |
+| **Status** | Approved. Paul Hampson chose to ignore the step, for flash writes on 2026-12-31 and for bounces on 2027-01-01 |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-01 |
 
 The direction of a step comes from the line that moved first. In two cases that is not known:
 
