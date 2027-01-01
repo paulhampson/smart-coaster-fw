@@ -226,6 +226,44 @@ fn weight_commands_replace_the_readings() {
 }
 
 #[test]
+#[req("SYS-09")]
+fn weight_readings_lists_what_the_driver_gave() {
+    let mut coaster = new_coaster("weight-readings");
+    coaster.advance(20.0);
+    // A replaced weight does not change them
+    coaster.send("weight raw 5");
+    coaster.advance(2.0);
+    let lines = coaster.send("weight readings 0");
+    assert_eq!(lines.len(), 32);
+    let value = |line: &str, name: &str| -> i64 {
+        let values = line.split(' ').map(|pair| pair.split_once('=').unwrap());
+        let mut values = values.filter(|(n, _)| *n == name);
+        values.next().unwrap().1.parse().unwrap()
+    };
+    for pair in lines.windows(2) {
+        let step = |name| value(&pair[1], name) - value(&pair[0], name);
+        assert_eq!(step("number"), 1);
+        assert_eq!(step("ms"), 250);
+    }
+    for line in &lines {
+        assert_near(
+            "a reading",
+            value(line, "counts") as f64,
+            EMPTY.into(),
+            40.0,
+        );
+        assert_eq!(value(line, "high-us"), 0);
+    }
+
+    let last = value(&lines[31], "number");
+    assert_eq!(coaster.send(&format!("weight readings {last}")), [""; 0]);
+    let after = format!("weight readings {}", last - 2);
+    assert_eq!(coaster.send(&after), lines[30..]);
+    refused(&mut coaster, "weight readings all", "bad-argument");
+    refused(&mut coaster, "weight readings -1", "bad-argument");
+}
+
+#[test]
 fn weight_set_refuses_what_is_not_a_number() {
     let mut coaster = calibrated_coaster("weight-nan");
     open_test_mode(&mut coaster);

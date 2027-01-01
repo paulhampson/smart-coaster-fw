@@ -48,6 +48,7 @@ pub struct Coaster<'a> {
     files: TestFiles,
     test: &'a Test,
     problems: Vec<String>,
+    notes: Vec<String>,
     is_stopped: bool,
 }
 
@@ -58,6 +59,7 @@ impl<'a> Coaster<'a> {
             files,
             test,
             problems: Vec::new(),
+            notes: Vec::new(),
             is_stopped: false,
         }
     }
@@ -65,6 +67,33 @@ impl<'a> Coaster<'a> {
     /// The coaster's time since the test started it.
     pub fn time(&self) -> Duration {
         self.device.time()
+    }
+
+    /// Adds a problem, which fails the test, and lets it go on.
+    pub fn problem(&mut self, problem: String) {
+        self.problems.push(problem);
+    }
+
+    /// Adds a line about what was measured to the results.
+    pub fn note(&mut self, note: String) {
+        self.notes.push(note);
+    }
+
+    /// Turns the coaster off and on, as far as that can be done. What was injected is gone, and what it stored is not.
+    pub fn restart(&mut self) -> Result<(), String> {
+        self.check()?;
+        let result = self.device.restart();
+        self.check()?;
+        result
+    }
+
+    /// One `name=value` pair from the reply to a command.
+    pub fn value(&mut self, command: &str, name: &str) -> Result<String, String> {
+        let reply = self.send(command)?.join(" ");
+        let mut pairs = reply.split(' ').filter_map(|pair| pair.split_once('='));
+        let pair = pairs.find(|(found, _)| *found == name);
+        pair.map(|(_, value)| value.into())
+            .ok_or(format!("no {name} in the reply to `{command}`: {reply}"))
     }
 
     pub fn pause(&mut self, time: Duration) -> Result<(), String> {
@@ -188,8 +217,8 @@ impl<'a> Coaster<'a> {
         }
     }
 
-    /// Gives all the problems, once the test has ended with this result.
-    pub(crate) fn finish(mut self, result: Result<(), String>) -> Vec<String> {
+    /// Gives all the problems and notes, once the test has ended with this result.
+    pub(crate) fn finish(mut self, result: Result<(), String>) -> (Vec<String>, Vec<String>) {
         // Time for what the firmware logs last to arrive
         const LAST_LOG: Duration = Duration::from_millis(100);
         let _ = self.check();
@@ -206,6 +235,6 @@ impl<'a> Coaster<'a> {
         {
             self.problems.insert(0, problem);
         }
-        self.problems
+        (self.problems, self.notes)
     }
 }

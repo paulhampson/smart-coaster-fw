@@ -41,6 +41,8 @@ pub struct Outcome {
     pub time: Duration,
     /// Why it failed. Empty if it passed
     pub problems: Vec<String>,
+    /// What it measured
+    pub notes: Vec<String>,
 }
 
 impl Outcome {
@@ -58,12 +60,14 @@ pub fn run(
 ) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
     for test in tests {
-        let problems = run_one(test, device, evidence).unwrap_or_else(|problem| vec![problem]);
+        let result = run_one(test, device, evidence);
+        let (problems, notes) = result.unwrap_or_else(|problem| (vec![problem], Vec::new()));
         let outcome = Outcome {
             id: test.id,
             name: test.name,
             time: device.time(),
             problems,
+            notes,
         };
         let result = if outcome.passed() { "passed" } else { "FAILED" };
         let time = outcome.time.as_secs_f64();
@@ -71,19 +75,20 @@ pub fn run(
             "{} {}: {result} in {time:.1} s",
             test.id, test.name
         ));
-        for problem in &outcome.problems {
-            report(&format!("  {problem}"));
+        for line in outcome.problems.iter().chain(&outcome.notes) {
+            report(&format!("  {line}"));
         }
         outcomes.push(outcome);
     }
     outcomes
 }
 
+/// Gives the problems, and what was measured.
 fn run_one(
     test: &Test,
     device: &mut dyn Device,
     evidence: &Evidence,
-) -> Result<Vec<String>, String> {
+) -> Result<(Vec<String>, Vec<String>), String> {
     let files = evidence.test(test.id)?;
     let started = device.start();
     started.map_err(|reason| format!("the coaster did not start: {reason}"))?;

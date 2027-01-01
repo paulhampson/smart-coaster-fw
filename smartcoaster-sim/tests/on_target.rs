@@ -14,12 +14,14 @@
 
 //! SIM-OT: the on-target tests run on the simulated coaster, and notice when its firmware fails.
 
+use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::evidence::Evidence;
 use smartcoaster_on_target::runner::{Outcome, Test, run};
 use smartcoaster_on_target::simulated::Simulated;
 use smartcoaster_on_target::suite;
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 fn run_on_simulated_coaster(name: &str, tests: &[Test]) -> Vec<Outcome> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR"))
@@ -42,6 +44,41 @@ fn every_on_target_test_passes() {
 }
 
 #[test]
+fn a_restart_keeps_the_settings_and_the_next_test_starts_without_them() {
+    fn stored(coaster: &mut Coaster) -> Result<String, String> {
+        Ok(coaster.send("setting get target-daily")?.join(" "))
+    }
+    let test = Test {
+        id: "T-01",
+        name: "Restarts",
+        requirements: &[],
+        limit: Duration::from_secs(15),
+        expected_errors: &[],
+        run: |coaster| {
+            let before = stored(coaster)?;
+            coaster.pause(Duration::from_secs(4))?;
+            coaster.send("setting set target-daily 1234")?;
+            coaster.restart()?;
+            coaster.pause(Duration::from_secs(1))?;
+            let after = stored(coaster)?;
+            if coaster.time() < Duration::from_secs(5) {
+                return Err("its time started again, so the time limit would too".into());
+            }
+            coaster.note(format!("{before} {after}"));
+            Ok(())
+        },
+    };
+    let outcomes = run_on_simulated_coaster("restart", &[test.clone(), test]);
+    for outcome in outcomes {
+        assert_eq!(outcome.problems, [""; 0]);
+        assert_eq!(outcome.notes.len(), 1);
+        let (before, after) = outcome.notes[0].split_once(' ').unwrap();
+        assert_ne!(before, "1234", "the last test changed it");
+        assert_eq!(after, "1234");
+    }
+}
+
+#[test]
 fn an_error_message_and_a_panic_each_fail_a_test() {
     let outcomes = run_on_simulated_coaster("self-check", &suite::SELF_CHECK);
     let results = suite::self_check_results(&outcomes);
@@ -54,6 +91,7 @@ fn the_self_check_does_not_accept_a_failure_for_another_reason() {
         id,
         name: "",
         time: Default::default(),
+        notes: Vec::new(),
         problems: vec!["the coaster did not start".into()],
     };
     let results = suite::self_check_results(&suite::SELF_CHECK.map(|test| failed(test.id)));

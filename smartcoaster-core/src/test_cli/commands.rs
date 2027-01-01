@@ -16,6 +16,7 @@
 
 use super::inject::WeightControl;
 use super::protocol::{Connection, MAX_REPLY, MAX_REQUEST, parse_request, reply_line};
+use super::readings::{KEPT_READINGS, ReadingLog};
 use super::status::Observer;
 use crate::application::application_state::ApplicationState;
 use crate::application::messaging::ApplicationChannel;
@@ -165,6 +166,7 @@ pub struct CommandInterface<H, S: 'static> {
     pub log: StoredLogConfig,
     pub display: &'static DisplayMirror,
     pub weight: &'static WeightControl,
+    pub readings: &'static ReadingLog,
     pub clock_fault: &'static AtomicBool,
     pub observer: &'static Observer,
     pub channels: Channels,
@@ -281,6 +283,13 @@ where
             },
             ["log", "dump", count] => match count.parse() {
                 Ok(count) => self.dump_log(count, replies).await,
+                Err(_) => Err(BAD_ARGUMENT),
+            },
+            ["weight", "readings", after] => match after.parse() {
+                Ok(after) => {
+                    self.list_readings(after, replies).await;
+                    Ok(())
+                }
                 Err(_) => Err(BAD_ARGUMENT),
             },
             ["errors"] => {
@@ -627,6 +636,25 @@ where
         let read = storage.read_log(&self.log, send).await;
         read.map_err(|_| STORAGE)?;
         outcome
+    }
+
+    /// Each is found by its number, because the scale goes on while a line is sent.
+    async fn list_readings(&self, mut after: u32, replies: &mut Replies<'_, impl Connection>) {
+        // New ones during the reply are for the next command
+        for _ in 0..KEPT_READINGS {
+            let Some(reading) = self.readings.next_after(after) else {
+                return;
+            };
+            after = reading.number;
+            let (ms, high) = (reading.ms, reading.high_us);
+            let mut counts = String::<11>::new();
+            let _ = match reading.counts {
+                Some(value) => write!(counts, "{value}"),
+                None => counts.write_str("error"),
+            };
+            let line = format_args!("number={after} ms={ms} counts={counts} high-us={high}");
+            replies.data(line).await;
+        }
     }
 
     /// The newest first. Each is found again by its number, because the log cannot stay locked while a line is sent.

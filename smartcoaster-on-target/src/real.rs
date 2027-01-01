@@ -42,6 +42,8 @@ const CHIP: &str = "RP2040";
 const SPEED_KHZ: u32 = 10_000;
 /// Flash that is erased before a run: the state of the bootloader, and the settings, the history and the error log
 pub const ERASED: [(u64, usize); 2] = [(0x1001_0000, 0x1000), (0x10DF_2000, 0x20_E000)];
+/// The settings, which are erased before each test
+pub const SETTINGS: (u64, usize) = (0x10FF_E000, 0x2000);
 const SECTOR: usize = 0x1000;
 const FLASH_ERASED: u32 = 0xFFFF_FFFF;
 
@@ -209,6 +211,18 @@ impl Swd {
         Ok(())
     }
 
+    /// Erases the settings. The processor stays halted.
+    fn erase_settings(&mut self) -> Result<(), String> {
+        self.reader.stop();
+        let mut core = self.session.core(0).map_err(text)?;
+        // Not in the middle of a write to flash
+        core.reset_and_halt(HALT_LIMIT).map_err(text)?;
+        drop(core);
+        let (start, length) = SETTINGS;
+        let (end, progress) = (start + length as u64, &mut FlashProgress::empty());
+        erase(&mut self.session, progress, start, end, false).map_err(text)
+    }
+
     fn start(&mut self) -> Result<(), String> {
         for (_, log) in &mut self.logs {
             log.forget();
@@ -286,6 +300,8 @@ pub struct RealCoaster {
     log_thread: Option<JoinHandle<()>>,
     commands: Option<Commands>,
     started: Instant,
+    /// What was logged before a restart, and not given yet
+    earlier_log: Vec<LogLine>,
 }
 
 impl RealCoaster {
@@ -342,7 +358,16 @@ impl RealCoaster {
             log_thread: Some(log_thread),
             commands: None,
             started: Instant::now(),
+            earlier_log: Vec::new(),
         })
+    }
+
+    fn start_firmware(&mut self) -> Result<(), String> {
+        self.commands = None;
+        for decoder in &mut self.decoders {
+            decoder.restart();
+        }
+        lock(&self.swd).start()
     }
 
     /// The connection for test commands. The port goes away and comes back when the coaster starts.
@@ -420,14 +445,21 @@ fn is_test_image(usb: &UsbPortInfo) -> bool {
 
 impl Device for RealCoaster {
     fn start(&mut self) -> Result<(), String> {
-        self.commands = None;
         for decoder in &mut self.decoders {
-            decoder.restart();
             decoder.has_logged = false;
         }
-        let result = lock(&self.swd).start();
+        self.earlier_log.clear();
+        let erased = lock(&self.swd).erase_settings();
+        erased.map_err(|e| format!("cannot erase the settings: {e}"))?;
+        let result = self.start_firmware();
         self.started = Instant::now();
         result
+    }
+
+    fn restart(&mut self) -> Result<(), String> {
+        lock(&self.swd).poll_log();
+        self.earlier_log = self.log();
+        self.start_firmware()
     }
 
     fn time(&self) -> Duration {
@@ -449,7 +481,7 @@ impl Device for RealCoaster {
 
     fn log(&mut self) -> Vec<LogLine> {
         let found = lock(&self.swd).reader.take();
-        let mut lines = Vec::new();
+        let mut lines = std::mem::take(&mut self.earlier_log);
         for found in found {
             match found {
                 Found::Log(image, event) => self.decoders[image].read(event, &mut lines),

@@ -30,6 +30,7 @@ pub const BLANK: [u8; 128 * 64] = [0; 128 * 64];
 pub struct Pretend {
     pub time: Duration,
     pub starts: usize,
+    pub restarts: usize,
     pub sent: Vec<String>,
     /// What it logs, and at what time
     pub log: Vec<(Duration, LogLine)>,
@@ -49,6 +50,11 @@ impl Device for Pretend {
         if self.cannot_start {
             return Err("there is no probe".into());
         }
+        Ok(())
+    }
+
+    fn restart(&mut self) -> Result<(), String> {
+        self.restarts += 1;
         Ok(())
     }
 

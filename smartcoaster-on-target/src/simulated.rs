@@ -55,6 +55,12 @@ impl Device for Simulated {
         Ok(())
     }
 
+    fn restart(&mut self) -> Result<(), String> {
+        let coaster = self.coaster.as_mut().ok_or("it was not started")?;
+        coaster.restart();
+        Ok(())
+    }
+
     fn time(&self) -> Duration {
         self.time
     }

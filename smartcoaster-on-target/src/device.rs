@@ -61,10 +61,14 @@ pub struct Screen {
 }
 
 pub trait Device {
-    /// Restarts the coaster, with nothing injected and no fault. Its time and its log start again.
+    /// Restarts the coaster, with default settings, nothing injected and no fault. Its time and its log start again.
     fn start(&mut self) -> Result<(), String>;
 
-    /// The coaster's time since it was started.
+    /// Restarts the coaster during a test, as if it was turned off and on. It keeps what it has stored. Its time and its
+    /// log go on.
+    fn restart(&mut self) -> Result<(), String>;
+
+    /// The coaster's time since [`Device::start`].
     fn time(&self) -> Duration;
 
     /// Lets time pass on the coaster.

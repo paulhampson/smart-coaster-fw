@@ -18,6 +18,10 @@ pub fn gauge<G>(gauge: G) -> G {
     gauge
 }
 
+pub fn gauge_clock<P>(pin: P) -> P {
+    pin
+}
+
 pub fn clock<C>(clock: C) -> C {
     clock
 }

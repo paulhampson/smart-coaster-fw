@@ -52,7 +52,7 @@ use smartcoaster_core::storage::storage_manager::{
 use smartcoaster_core::storage::storage_task::process_waiting;
 use smartcoaster_core::test_cli::{
     Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, Memory, Observer,
-    TestClock, TestGauge, WeightControl,
+    ReadingLog, TestClock, TestGauge, WeightControl,
 };
 use smartcoaster_core::weight::messaging::{
     WeighingSystemOverChannel, WeightChannel, WeightRequestChannel,
@@ -76,6 +76,7 @@ static APP_CHANNEL: ApplicationChannel = PubSubChannel::new();
 static DRINK_MONITOR_CHANNEL: DrinkMonitorChannel = PubSubChannel::new();
 
 static WEIGHT_CONTROL: WeightControl = WeightControl::new();
+static READINGS: ReadingLog = ReadingLog::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 
@@ -218,6 +219,7 @@ impl Coaster {
             log: log_config(),
             display: &DISPLAY_MIRROR,
             weight: &WEIGHT_CONTROL,
+            readings: &READINGS,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {
@@ -296,6 +298,7 @@ fn spawn_tasks(
         let gauge = TestGauge {
             gauge: LoadCell::new(),
             control: &WEIGHT_CONTROL,
+            log: &READINGS,
         };
         let settings = FlashSettingsAccessor;
         let scale = WeightScale::new(gauge, settings).await.unwrap();

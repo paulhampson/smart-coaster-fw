@@ -590,7 +590,11 @@ async fn weighing_task(
 ) {
     let clk_pin_out = Output::new(strain_gauge_resources.clk_pin, Level::Low);
     let data_pin = Input::new(strain_gauge_resources.data_pin, Pull::Up);
-    let strain_gauge = Hx711Async::new(clk_pin_out, data_pin, Hx711Gain::Gain128);
+    let strain_gauge = Hx711Async::new(
+        hooks::gauge_clock(clk_pin_out),
+        data_pin,
+        Hx711Gain::Gain128,
+    );
     let settings = FlashSettingsAccessor;
     let weight_scale = WeightScale::new(hooks::gauge(strain_gauge), settings)
         .await

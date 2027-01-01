@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | WGH-01 to WGH-04, MON-01 to MON-04, SYS-01 and SYS-09. No status changes |
-| **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md). Closes [OI-0012](../OPEN_ITEMS.md), adds OI-0023, touches OI-0018 and OI-0019. No new dependencies |
+| **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md). Closes [OI-0012](../OPEN_ITEMS.md), adds OI-0023, touches OI-0018 and OI-0019. The false readings are [#126](https://github.com/paulhampson/smart-coaster-fw/issues/126). No new dependencies |
 
 ## Context
 
@@ -62,8 +62,8 @@ It passes if, in each half:
 | Clock line | Never high for more than 60 µs |
 | Vessels | The coaster stays in its wait state. This needs a calibration, so the test first stores one that it works out from the scale's own readings |
 
-The number of false readings is always shown. The fault itself is not fixed here. I will ask for approval to create an
-issue for it. Once it is fixed, the limit becomes 0.
+The number of false readings is always shown. The fault itself is not fixed here. It is
+[#126](https://github.com/paulhampson/smart-coaster-fw/issues/126). Once it is fixed, the limit becomes 0.
 
 **2. HT-03, calibration.** It follows the menu to `Calibration` with the encoder and button, and compares each screen with
 its reference image. It injects readings like those of the test coaster, with noise. Then it weighs 500 g in test mode,

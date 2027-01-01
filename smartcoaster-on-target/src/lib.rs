@@ -25,8 +25,10 @@ pub mod mirror;
 pub mod options;
 pub mod real;
 pub mod runner;
+pub mod scale;
 pub mod simulated;
 pub mod suite;
+mod weighing;
 
 #[path = "../../smartcoaster-core/tests/common/png.rs"]
 mod png;
