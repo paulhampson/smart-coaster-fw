@@ -134,13 +134,12 @@ fn error_log_screens_match_their_references() {
 
             ERROR_LOG.clear();
             screens.state(ApplicationState::ErrorLog).await;
-            golden.add("empty", &screens.frame().await);
+            let empty = screens.frame().await;
+            golden.add("empty", &empty);
             screens.input("+-").await;
             ERROR_LOG.with(|log| log.happen(ErrorKind::ClockNotSet, Instant::now()));
-            let is_shown = pixels(&screens.frame().await)
-                .iter()
-                .any(|pixel| *pixel == 1);
-            assert!(is_shown, "nothing is shown after the first error");
+            let is_shown = pixels(&screens.frame().await) != pixels(&empty);
+            assert!(is_shown, "the first error is not shown");
         });
         golden.check();
     });

@@ -19,6 +19,7 @@
 
 pub mod display;
 pub mod drink_monitor;
+pub mod errors;
 pub mod golden;
 pub mod hx711;
 pub mod leds;
