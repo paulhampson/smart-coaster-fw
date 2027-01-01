@@ -120,7 +120,7 @@ flowchart TD
         appcore["smartcoaster-core<br/>application logic with no hardware types"]
         blcore["smartcoaster-bootloader-core<br/>button check, firmware download loop"]
         msgs["smartcoaster-messages<br/>update protocol"]
-        utils["smartcoaster-shared-utils<br/>message and bootloader screens,<br/>display bus protection"]
+        utils["smartcoaster-shared-utils<br/>message and bootloader screens,<br/>I2C bus protection"]
     end
     subgraph hostside["Runs on a computer"]
         core["smartcoaster-host-core<br/>update session logic"]
@@ -349,7 +349,10 @@ Things to know:
   with each redraw, in turn, so that a disturbed picture is repaired after 8 redraws. The bootloader sends whole frames.
 - **A display that does not answer cannot stop the coaster.** A reset can leave the display holding the I2C data line low.
   Before the bootloader and the application set up I2C, they free the line with clock pulses. A write that has not finished
-  after 50 ms is given up and logged. The code is `display_bus` in `smartcoaster-shared-utils`.
+  after 50 ms is given up and logged. The code is `i2c_bus` in `smartcoaster-shared-utils`.
+- **Nor can a clock chip that does not answer.** The application protects the clock's bus in the same way. The limit is
+  3 ms, because a clock transfer blocks the high-priority tasks. If the line gets stuck later, the time stops until the
+  clock chip lets go or the coaster restarts.
 - **Flash work blocks both levels.** Flash is protected by a critical section, and erasing or programming turns
   interrupts off until it finishes.
 - **Core 1 is unused.** The code can be split across cores with the `multicore` feature, but a `compile_error!`

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | BOOT-11, changed to cover the clock chip |
 | **Related** | Issue [#119](https://github.com/paulhampson/smart-coaster-fw/issues/119). Follows [DR-0030](DR-0030-start-without-the-display.md), which does the same for the display. Architecture, sections 3.1, 4 and 10. Verification plan, sections 3.2, 3.3, 7.2 and 9 |
 

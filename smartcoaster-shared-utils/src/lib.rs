@@ -14,5 +14,5 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 pub mod bootloader_screens;
-pub mod display_bus;
+pub mod i2c_bus;
 pub mod screen_text;

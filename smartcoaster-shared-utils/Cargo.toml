@@ -16,6 +16,7 @@ embedded-hal-02 = { package = "embedded-hal", version = "0.2.7" }
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }
+ds323x = "0.6.0"
 embassy-time = { version = "0.5.0", features = ["mock-driver", "generic-queue-32"] }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 sh1106 = "0.5.0"

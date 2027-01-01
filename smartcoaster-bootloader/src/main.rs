@@ -44,8 +44,8 @@ use embassy_rp::{bind_interrupts, peripherals};
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::{Builder, prelude::*};
 use smartcoaster_bootloader_core::start_mode::starts_update_mode;
-use smartcoaster_shared_utils::display_bus::{
-    BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
+use smartcoaster_shared_utils::i2c_bus::{
+    DISPLAY_FREQUENCY_HZ, DISPLAY_WRITE_LIMIT, DataLine, TimeLimited, free_data_line,
 };
 
 static STATUS_CHANNEL: BootloaderStatusChannel = PubSubChannel::new();
@@ -163,7 +163,7 @@ async fn display_task(
         DataLine::Held => error!("The display's I2C lines are held low"),
     }
     let mut i2c_config = Config::default();
-    i2c_config.frequency = BUS_FREQUENCY_HZ;
+    i2c_config.frequency = DISPLAY_FREQUENCY_HZ;
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
@@ -174,7 +174,11 @@ async fn display_task(
 
     info!("Display task started");
 
-    let display: GraphicsMode<_> = Builder::new().connect_i2c(TimeLimited(i2c)).into();
+    let limited = TimeLimited {
+        bus: i2c,
+        limit: DISPLAY_WRITE_LIMIT,
+    };
+    let display: GraphicsMode<_> = Builder::new().connect_i2c(limited).into();
     let mut display_manager = DisplayManager::new(display, status_subscriber);
     display_manager.run().await;
 }
