@@ -44,6 +44,7 @@ use {defmt_rtt as _, panic_probe as _};
 
 use assign_resources::assign_resources;
 use defmt::{Debug2Format, error, info};
+use smartcoaster_core::hmi::changed_rows::ChangedRows;
 use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
 use smartcoaster_core::hmi::debouncer::Debouncer;
 use smartcoaster_core::hmi::display::DisplayManager;
@@ -85,7 +86,9 @@ use smartcoaster_core::weight::messaging::{
     WeightRequestSubscriber,
 };
 use smartcoaster_core::weight::weight::WeightScale;
-use smartcoaster_shared_utils::display_bus::{DataLine, TimeLimited, free_data_line};
+use smartcoaster_shared_utils::display_bus::{
+    BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
+};
 use static_cell::StaticCell;
 
 use crate::storage::log_config::Logs;
@@ -494,17 +497,20 @@ async fn display_task(
         DataLine::Freed => info!("The display held its data line, and has let go"),
         DataLine::Held => error!("The display's I2C lines are held low"),
     }
+    let mut i2c_config = Config::default();
+    i2c_config.frequency = BUS_FREQUENCY_HZ;
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
         display_i2c_pins.sda_pin,
         I2cIrqs,
-        Config::default(),
+        i2c_config,
     );
 
     let settings = FlashSettingsAccessor;
     let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
-    let display = Recorder::graphics_mode(display_interface, &DISPLAY_MIRROR);
+    let changed_rows = ChangedRows::new(display_interface, &DISPLAY_MIRROR);
+    let display = Recorder::graphics_mode(changed_rows, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
         display,
         app_subscriber,

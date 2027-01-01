@@ -60,10 +60,12 @@ Newest last. IDs always increase and are never reused.
 | [DR-0050](DR-0050-show-scale-errors-on-the-leds.md) | Pulse the LEDs red while the monitoring screen shows a scale error | Approved |
 | [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) | Report a scale that stops answering, and ignore errors from before a request | Approved |
 | [DR-0052](DR-0052-show-progress-when-monitoring-opens.md) | Show progress on the LEDs as soon as the monitoring screen opens | Approved |
+| [DR-0053](DR-0053-faster-screen-redraw.md) | Run the display bus at 400 kHz, and do not drop redraws | Approved |
 | [DR-0054](DR-0054-on-target-test-program.md) | Build the on-target test program, with the start-up test | Accepted |
 | [DR-0056](DR-0056-remove-the-wasm-watch-command.md) | Remove the wasm-watch command | Approved |
 | [DR-0057](DR-0057-protocol-schema-number.md) | Exchange a schema number for the update protocol | Approved |
 | [DR-0058](DR-0058-release-tag-of-the-built-commit.md) | Show a tag on the About screen only if it is the release tag of the built commit | Approved |
+| [DR-0059](DR-0059-send-only-changed-rows.md) | Send only the changed rows of the screen | Approved |
 | [DR-0060](DR-0060-default-for-an-option-index-out-of-range.md) | Return the default for a display timeout option index that is out of range | Approved |
 | [DR-0061](DR-0061-survive-damaged-stored-values.md) | Use the default for an unknown target type, and leave out damaged log entries | Approved |
 | [DR-0062](DR-0062-keep-an-error-log.md) | Keep an error log that the user can read on the coaster | Approved |

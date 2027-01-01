@@ -29,6 +29,7 @@ use smartcoaster_core::application::messaging::ApplicationChannel;
 use smartcoaster_core::application::weighing_manager::WeighingManager;
 use smartcoaster_core::drink_monitor::drink_monitoring::DrinkMonitoring;
 use smartcoaster_core::drink_monitor::messaging::DrinkMonitorChannel;
+use smartcoaster_core::hmi::changed_rows::ChangedRows;
 use smartcoaster_core::hmi::debounced_rotary_encoder::DebouncedRotaryEncoder;
 use smartcoaster_core::hmi::debouncer::Debouncer;
 use smartcoaster_core::hmi::display::DisplayManager;
@@ -330,7 +331,8 @@ fn spawn_tasks(
     let requests = UI_ACTION_CHANNEL.publisher().unwrap();
     scheduler.spawn("display", async move {
         let settings = FlashSettingsAccessor;
-        let display = Recorder::graphics_mode(Panel, &DISPLAY_MIRROR);
+        let display =
+            Recorder::graphics_mode(ChangedRows::new(Panel, &DISPLAY_MIRROR), &DISPLAY_MIRROR);
         let mut manager =
             DisplayManager::new(display, application, requests, &settings, &BUILD_INFO).await;
         manager.run().await;
