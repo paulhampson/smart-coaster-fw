@@ -18,11 +18,13 @@
 
 mod common;
 
-use common::leds::{Frame, LED_COUNT, Ring};
+use common::leds::{
+    DITHER_FRAMES, FRAMES_PER_SECOND, Frame, LED_COUNT, Ring, Shown, exact, is_exact, seen,
+};
 use common::{MemorySettings, leak, run_slowly, wait_ms};
 use embassy_futures::select::select;
 use embassy_sync::pubsub::PubSubChannel;
-use smart_leds::{RGB8, gamma};
+use smart_leds::RGB8;
 use smartcoaster_core::application::application_state::{
     ApplicationState as State, CalibrationStateSubstates as Step, ConfirmationId,
 };
@@ -50,7 +52,7 @@ const MONITORING_RED: RGB8 = RGB8::new(227, 54, 54);
 
 const SCALE_ERROR: Substate = Substate::Error("Scale reading failed. Restart device");
 
-/// What the user sees, with the time for one turn or pulse
+/// What the user sees, with the time for one cycle
 #[derive(Debug, PartialEq)]
 enum Pattern {
     Steady(RGB8),
@@ -67,25 +69,32 @@ enum Pattern {
     Chase,
 }
 
-/// What is sent to the LEDs for a colour, at full brightness
-fn shown(colour: RGB8) -> RGB8 {
-    gamma([colour].into_iter()).next().unwrap()
+/// What was seen on the ring. Its colours are what is shown, not what is asked for
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Steady(Shown),
+    Pulse { colour: Shown, ms: usize },
+    Turning { colour: Shown, ms: usize },
+    Rainbow,
+    Chase,
 }
 
-/// The time between frames
-const FRAME_MS: usize = 33;
+const FULL_BRIGHTNESS: u8 = 255;
 
-/// The usual time between the frames in which this is true, after ones in which it is not
-fn period(frames: &[Frame], is_true: impl Fn(&Frame) -> bool) -> usize {
-    let starts: Vec<usize> = (1..frames.len())
-        .filter(|i| is_true(&frames[*i]) && !is_true(&frames[i - 1]))
+type Leds12 = [Shown; LED_COUNT];
+
+/// The usual time between the moments at which this becomes true
+fn period(seen: &[Leds12], is_true: impl Fn(&Leds12) -> bool) -> usize {
+    let starts: Vec<usize> = (1..seen.len())
+        .filter(|i| is_true(&seen[*i]) && !is_true(&seen[i - 1]))
         .collect();
     assert!(starts.len() > 1, "it does not repeat");
-    (starts[starts.len() - 1] - starts[0]) * FRAME_MS / (starts.len() - 1)
+    let frames = (starts[starts.len() - 1] - starts[0]) * DITHER_FRAMES;
+    frames * 1000 / FRAMES_PER_SECOND / (starts.len() - 1)
 }
 
-fn sum(led: &RGB8) -> u32 {
-    u32::from(led.r) + u32::from(led.g) + u32::from(led.b)
+fn sum(led: &Shown) -> u16 {
+    led.iter().sum()
 }
 
 struct Leds<'a> {
@@ -122,40 +131,46 @@ impl Leds<'_> {
     }
 
     async fn frames(&self, ms: u64) -> Vec<Frame> {
-        wait_ms(2 * FRAME_MS as u64).await;
+        wait_ms(50).await;
         self.ring.0.take();
         wait_ms(ms).await;
         self.ring.0.take()
     }
 
     /// Watches the ring for long enough to see each pattern repeat
-    async fn pattern(&self) -> Pattern {
+    async fn pattern(&self) -> Seen {
         let frames = self.frames(25_000).await;
-        let leds = || frames.iter().flatten();
-        let brightest = *leds().max_by_key(|led| sum(led)).unwrap();
-        if frames.iter().all(|frame| *frame == [frame[0]; LED_COUNT]) {
-            if frames.iter().all(|frame| *frame == frames[0]) {
-                return Pattern::Steady(brightest);
-            }
-            assert!(leds().any(|led| *led == BLACK), "not dark between pulses");
-            let ms = period(&frames, |frame| sum(&frame[0]) > sum(&brightest) / 2);
-            return Pattern::Pulse {
+        let lit = |frame: &Frame| frame.iter().filter(|led| **led != BLACK).count();
+        if frames.iter().all(|frame| lit(frame) == 1) {
+            return Seen::Chase;
+        }
+        let seen = seen(&frames);
+        let brightest = *seen.iter().flatten().max_by_key(|led| sum(led)).unwrap();
+        if seen.iter().all(|leds| *leds == [brightest; LED_COUNT]) {
+            return Seen::Steady(brightest);
+        }
+        let differ = |leds: &Leds12| {
+            let parts = |led: &Shown| (0..3).any(|part| led[part].abs_diff(leds[0][part]) > 4);
+            leds.iter().any(parts)
+        };
+        if !seen.iter().any(differ) {
+            assert!(
+                seen.iter().any(|leds| leds.iter().all(|led| sum(led) < 4)),
+                "not dark between pulses"
+            );
+            let ms = period(&seen, |leds| sum(&leds[0]) > sum(&brightest) / 2);
+            return Seen::Pulse {
                 colour: brightest,
                 ms,
             };
         }
-        let lit = |frame: &Frame| frame.iter().filter(|led| **led != BLACK).count();
-        if frames.iter().all(|frame| lit(frame) == 1) {
-            return Pattern::Chase;
+        let has = |part: usize| seen[0].iter().any(|led| led[part] > 800);
+        if has(0) && has(1) && has(2) {
+            return Seen::Rainbow;
         }
-        let has = |test: fn(&RGB8) -> bool| frames[0].iter().any(test);
-        if has(|led| led.r > 200) && has(|led| led.g > 200) && has(|led| led.b > 200) {
-            return Pattern::Rainbow;
-        }
-        // LED 0 is at its brightest at the start of each turn
-        Pattern::Turning {
+        Seen::Turning {
             colour: brightest,
-            ms: period(&frames, |frame| frame[0] == brightest),
+            ms: period(&seen, |leds| sum(&leds[0]) > sum(&brightest) / 2),
         }
     }
 
@@ -172,22 +187,26 @@ impl Leds<'_> {
     }
 }
 
-/// Speeds may differ by 5%. A pulse may not reach its full colour, because it is shown only at each frame.
-fn matches(seen: &Pattern, expected: &Pattern) -> bool {
-    let near = |a: usize, b: usize| a.abs_diff(b) * 20 <= b;
-    let nearly = |a: RGB8, b: RGB8| {
-        let pairs = a.iter().zip(b.iter()).collect::<Vec<_>>();
-        pairs.iter().all(|(a, b)| a.abs_diff(*b) <= 10)
+/// Speeds may differ by 1%. A pulse is at its full colour only for a moment, so what is seen may be a little darker.
+fn matches(seen: &Seen, expected: &Pattern) -> bool {
+    let near = |a: usize, b: usize| a.abs_diff(b) * 100 <= b;
+    let full = |shown: Shown, colour: RGB8| is_exact(shown, colour, FULL_BRIGHTNESS);
+    let nearly = |shown: Shown, colour: RGB8| {
+        let pairs = shown.into_iter().zip(exact(colour, FULL_BRIGHTNESS));
+        pairs
+            .into_iter()
+            .all(|(shown, exact)| (exact * 0.85 - 1.0..=exact + 1.0).contains(&f64::from(shown)))
     };
     match (seen, expected) {
-        (Pattern::Steady(a), Pattern::Steady(b)) => *a == shown(*b),
-        (Pattern::Pulse { colour: a, ms: x }, Pattern::Pulse { colour: b, ms: y }) => {
-            nearly(*a, shown(*b)) && near(*x, *y)
+        (Seen::Steady(a), Pattern::Steady(b)) => full(*a, *b),
+        (Seen::Pulse { colour: a, ms: x }, Pattern::Pulse { colour: b, ms: y }) => {
+            nearly(*a, *b) && near(*x, *y)
         }
-        (Pattern::Turning { colour: a, ms: x }, Pattern::Turning { colour: b, ms: y }) => {
-            *a == shown(*b) && near(*x, *y)
+        (Seen::Turning { colour: a, ms: x }, Pattern::Turning { colour: b, ms: y }) => {
+            full(*a, *b) && near(*x, *y)
         }
-        (seen, expected) => seen == expected,
+        (Seen::Rainbow, Pattern::Rainbow) | (Seen::Chase, Pattern::Chase) => true,
+        _ => false,
     }
 }
 
@@ -196,13 +215,13 @@ fn turning(colour: RGB8, ms: usize) -> Pattern {
 }
 
 fn pulse(colour: RGB8) -> Pattern {
-    Pattern::Pulse { colour, ms: 396 }
+    Pattern::Pulse { colour, ms: 400 }
 }
 
 fn full_brightness() -> MemorySettings {
     MemorySettings::with(&[(
         SettingsAccessorId::SystemLedBrightness,
-        SettingValue::SmallUInt(255),
+        SettingValue::SmallUInt(FULL_BRIGHTNESS),
     )])
 }
 
@@ -256,7 +275,7 @@ fn each_calibration_step_has_its_pattern() {
             (Step::Wait, Pattern::Steady(RED)),
             (Step::Calibration(500), pulse(VIOLET)),
             (Step::Wait, pulse(VIOLET)),
-            (Step::CalibrationDone, turning(RGB8::new(0, 255, 0), 1055)),
+            (Step::CalibrationDone, turning(RGB8::new(0, 255, 0), 1000)),
         ] {
             leds.set(Data::CalibrationSubstate(step)).await;
             leds.expect(pattern).await;
@@ -293,16 +312,16 @@ fn colour_shows_how_far_the_rate_is_behind_the_target() {
     with_leds(&full_brightness(), async |leds| {
         leds.enter(State::Monitoring).await;
         for (last_hour, target, colour, ms) in [
-            (500.0, 100.0, MONITORING_GREEN, 4060),
-            (100.0, 100.0, MONITORING_GREEN, 4060),
+            (500.0, 100.0, MONITORING_GREEN, 4000),
+            (100.0, 100.0, MONITORING_GREEN, 4000),
             // Each limit follows another colour, to show that it changes
-            (100.0, 1000.0, MONITORING_RED, 1390),
-            (100.0, 150.0, MONITORING_GREEN, 4060),
-            (100.0, 150.5, MONITORING_AMBER, 4060),
-            (100.0, 300.0, MONITORING_AMBER, 4060),
-            (100.0, 300.5, MONITORING_RED, 1390),
-            (0.0, 2000.0, MONITORING_RED, 1390),
-            (100.0, 120.0, MONITORING_GREEN, 4060),
+            (100.0, 1000.0, MONITORING_RED, 1333),
+            (100.0, 150.0, MONITORING_GREEN, 4000),
+            (100.0, 150.5, MONITORING_AMBER, 4000),
+            (100.0, 300.0, MONITORING_AMBER, 4000),
+            (100.0, 300.5, MONITORING_RED, 1333),
+            (0.0, 2000.0, MONITORING_RED, 1333),
+            (100.0, 120.0, MONITORING_GREEN, 4000),
         ] {
             leds.rates(last_hour, target).await;
             leds.expect(turning(colour, ms)).await;
@@ -317,18 +336,18 @@ fn colour_shows_the_amount_left_in_the_final_hour() {
         leds.enter(State::Monitoring).await;
         leds.monitor.publish(Update::LastHour(true)).await;
         for (left, colour, ms) in [
-            (1000.0, MONITORING_RED, 1390),
-            (50.0, MONITORING_GREEN, 4060),
-            (50.5, MONITORING_AMBER, 4060),
-            (200.0, MONITORING_AMBER, 4060),
-            (200.5, MONITORING_RED, 1390),
+            (1000.0, MONITORING_RED, 1333),
+            (50.0, MONITORING_GREEN, 4000),
+            (50.5, MONITORING_AMBER, 4000),
+            (200.0, MONITORING_AMBER, 4000),
+            (200.5, MONITORING_RED, 1333),
         ] {
             // Far more than the target was drunk in the last hour
             leds.rates(1000.0, left).await;
             leds.expect(turning(colour, ms)).await;
         }
         leds.monitor.publish(Update::LastHour(false)).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
     });
 }
 
@@ -356,11 +375,11 @@ fn new_brightness_is_used_at_once_and_saved() {
 
 #[test]
 #[req("LED-03")]
-fn there_are_30_frames_a_second() {
+fn there_are_240_frames_a_second() {
     with_leds(&full_brightness(), async |leds| {
         leds.enter(State::Monitoring).await;
         let frames = leds.frames(10_000).await.len();
-        assert!((300..=304).contains(&frames), "{frames} in 10 s");
+        assert!((2399..=2401).contains(&frames), "{frames} in 10 s");
 
         // Messages that arrive faster than the frames do not delay them
         leds.ring.0.take();
@@ -371,7 +390,36 @@ fn there_are_30_frames_a_second() {
             wait_ms(1).await;
         }
         let frames = leds.ring.0.take().len();
-        assert!((30..=31).contains(&frames), "{frames} in 1 s");
+        assert!((239..=241).contains(&frames), "{frames} in 1 s");
+    });
+}
+
+#[test]
+#[req("LED-01")]
+fn half_of_the_ring_is_always_fully_lit_while_monitoring() {
+    with_leds(&full_brightness(), async |leds| {
+        leds.enter(State::Monitoring).await;
+        for (target, colour) in [
+            (100.0, MONITORING_GREEN),
+            (250.0, MONITORING_AMBER),
+            (1000.0, MONITORING_RED),
+        ] {
+            leds.rates(100.0, target).await;
+            let seen = seen(&leds.frames(4_500).await);
+            // To within 3%, because an LED may start to fade within the four frames
+            let enough = exact(colour, FULL_BRIGHTNESS).iter().sum::<f64>() * 0.97;
+            for ring in &seen {
+                for group in ring.chunks(4) {
+                    let full = group.iter().filter(|led| f64::from(sum(led)) >= enough);
+                    let full = full.count();
+                    assert!((2..=3).contains(&full), "{full} at full in {group:?}");
+                }
+            }
+            for led in 0..LED_COUNT {
+                let darkest = seen.iter().map(|ring| sum(&ring[led])).min().unwrap();
+                assert!(darkest < 4, "LED {led} never gets dark");
+            }
+        }
     });
 }
 
@@ -381,7 +429,7 @@ fn scale_error_while_monitoring_is_shown() {
     with_leds(&full_brightness(), async |leds| {
         leds.enter(State::Monitoring).await;
         leds.rates(100.0, 100.0).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
 
         leds.substate(SCALE_ERROR).await;
         leds.expect(pulse(RED)).await;
@@ -394,7 +442,7 @@ fn scale_error_while_monitoring_is_shown() {
             leds.substate(SCALE_ERROR).await;
             leds.expect(pulse(RED)).await;
             leds.substate(substate).await;
-            leds.expect(turning(MONITORING_RED, 1390)).await;
+            leds.expect(turning(MONITORING_RED, 1333)).await;
         }
     });
 }
@@ -417,7 +465,7 @@ fn scale_error_is_shown_only_while_monitoring() {
         leds.expect(Pattern::Steady(PURPLE)).await;
         leds.enter(State::Monitoring).await;
         leds.rates(100.0, 100.0).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
     });
 }
 
@@ -427,20 +475,20 @@ fn progress_is_shown_as_soon_as_settings_are_left() {
     with_leds(&full_brightness(), async |leds| {
         leds.enter(State::Monitoring).await;
         leds.rates(100.0, 100.0).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
         leds.enter(State::Settings).await;
         leds.expect(Pattern::Steady(PURPLE)).await;
 
         // Without waiting for the drink monitor
         leds.enter(State::Monitoring).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
 
         // Figures that arrive while the settings are open are used
         leds.enter(State::Settings).await;
         leds.rates(100.0, 1000.0).await;
         leds.expect(Pattern::Steady(PURPLE)).await;
         leds.enter(State::Monitoring).await;
-        leds.expect(turning(MONITORING_RED, 1390)).await;
+        leds.expect(turning(MONITORING_RED, 1333)).await;
     });
 }
 
@@ -457,6 +505,6 @@ fn no_progress_is_shown_before_there_are_figures() {
         leds.expect(Pattern::Steady(BLACK)).await;
 
         leds.rates(100.0, 100.0).await;
-        leds.expect(turning(MONITORING_GREEN, 4060)).await;
+        leds.expect(turning(MONITORING_GREEN, 4000)).await;
     });
 }

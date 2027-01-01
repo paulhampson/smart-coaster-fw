@@ -27,7 +27,7 @@ use embassy_sync::pubsub::WaitResult;
 use embassy_time::{Duration, Ticker};
 use smart_leds::RGB8;
 
-const UPDATES_PER_SECOND: u64 = 30;
+const UPDATES_PER_SECOND: u64 = 240;
 
 pub struct LedManager<LC> {
     led_control: LC,
@@ -68,7 +68,7 @@ where
     }
 
     pub async fn run(&mut self) {
-        let mut ticker = Ticker::every(Duration::from_millis(1000 / UPDATES_PER_SECOND));
+        let mut ticker = Ticker::every(Duration::from_hz(UPDATES_PER_SECOND));
         loop {
             let timer_or_state_change = select3(
                 ticker.next(),
@@ -131,7 +131,7 @@ where
                                 CalibrationStateSubstates::Calibration(_) => {
                                     self.led_control.set_mode(LedArrayMode::Pulse {
                                         colour: RGB8::new(177, 3, 252),
-                                        speed: 3.0,
+                                        speed: 2.5,
                                     })
                                 }
                                 CalibrationStateSubstates::CalibrationDone => {
@@ -202,7 +202,7 @@ where
     fn show_error(&mut self) {
         self.led_control.set_mode(LedArrayMode::Pulse {
             colour: RGB8::new(255, 0, 0),
-            speed: 3.0,
+            speed: 2.5,
         });
     }
 

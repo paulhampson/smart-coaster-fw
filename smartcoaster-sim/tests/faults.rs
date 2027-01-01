@@ -195,7 +195,7 @@ fn check_error_screen(coaster: &mut Coaster, message: &str) {
     check_drink(coaster, 100.0);
 }
 
-/// Every LED shows the same pure red. A progress pattern has other colours in it, and differs round the ring.
+/// Every LED shows the same pure red, to within one step. A progress pattern has other colours in it, and differs round the ring.
 #[track_caller]
 fn check_leds_are_red(coaster: &mut Coaster) {
     // A pulse is dark for a moment, so look at the brightest of a few frames
@@ -204,9 +204,16 @@ fn check_leds_are_red(coaster: &mut Coaster) {
         coaster.get("led get")
     });
     let colours = frames.max().unwrap();
-    let first = colours.split(' ').next().unwrap();
+    let leds = colours
+        .split(' ')
+        .map(|led| u32::from_str_radix(led, 16).unwrap());
+    let leds: Vec<u32> = leds.collect();
+    // Parts of a step are shown by changing between two steps, at different times on different LEDs
+    let (darkest, brightest) = (*leds.iter().min().unwrap(), *leds.iter().max().unwrap());
     assert!(
-        first.ends_with("0000") && first != "000000" && colours.split(' ').all(|c| c == first),
+        leds.iter().all(|led| led & 0xFFFF == 0)
+            && brightest > 0
+            && brightest - darkest <= 0x01_0000,
         "the LEDs are not red: {colours}"
     );
 }

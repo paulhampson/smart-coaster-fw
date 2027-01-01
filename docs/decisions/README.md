@@ -62,6 +62,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0052](DR-0052-show-progress-when-monitoring-opens.md) | Show progress on the LEDs as soon as the monitoring screen opens | Approved |
 | [DR-0053](DR-0053-faster-screen-redraw.md) | Run the display bus at 400 kHz, and do not drop redraws | Approved |
 | [DR-0054](DR-0054-on-target-test-program.md) | Build the on-target test program, with the start-up test | Accepted |
+| [DR-0055](DR-0055-smoother-leds-at-low-brightness.md) | Give the LEDs finer light steps, and light more of them in rotating patterns | Approved |
 | [DR-0056](DR-0056-remove-the-wasm-watch-command.md) | Remove the wasm-watch command | Approved |
 | [DR-0057](DR-0057-protocol-schema-number.md) | Exchange a schema number for the update protocol | Approved |
 | [DR-0058](DR-0058-release-tag-of-the-built-commit.md) | Show a tag on the About screen only if it is the release tag of the built commit | Approved |

@@ -54,6 +54,36 @@ fn led_peak(coaster: &mut Coaster) -> u32 {
     peak
 }
 
+/// The red, green and blue light of each LED, added up over the four frames in which parts of a light step are shown.
+///
+/// For a steady colour, this does not depend on the frame that it starts with. Then either every frame differs from the
+/// one before, because the LEDs take turns, or all are the same.
+fn led_light(coaster: &mut Coaster) -> Vec<[u32; 3]> {
+    const FRAMES: usize = 4;
+    // A frame lasts 4 or 5 of the steps of the simulated clock, which are 1 ms
+    const LONGEST_FRAME_MS: usize = 5;
+    let mut frames = vec![coaster.get("led get")];
+    for _ in 0..FRAMES * LONGEST_FRAME_MS {
+        coaster.advance(0.001);
+        frames.push(coaster.get("led get"));
+    }
+    frames.dedup();
+    if frames.len() == 1 {
+        frames = vec![frames[0].clone(); FRAMES];
+    }
+    assert!(frames.len() >= FRAMES, "too few frames: {frames:?}");
+    let mut light = vec![[0; 3]; 12];
+    for frame in &frames[..FRAMES] {
+        for (light, colour) in light.iter_mut().zip(frame.split(' ')) {
+            let [_, colour @ ..] = u32::from_str_radix(colour, 16).unwrap().to_be_bytes();
+            for (light, part) in light.iter_mut().zip(colour) {
+                *light += u32::from(part);
+            }
+        }
+    }
+    light
+}
+
 #[test]
 #[req("TGT-01", "TGT-03", "NVM-01")]
 fn daily_target() {
@@ -389,17 +419,17 @@ fn leds_show_progress_after_the_settings_with_an_unsteady_weight() {
     let mut coaster = calibrated_coaster("set-leds-unsteady");
     load(&mut coaster, 400.0);
     coaster.click();
-    let settings = coaster.get("led get");
+    let settings = led_light(&mut coaster);
+    assert_eq!(settings, vec![settings[0]; 12], "not a steady colour");
     // About 320 g either way
     coaster.send("weight noise 8000");
     coaster.advance(5.0);
-    assert_eq!(coaster.get("led get"), settings);
+    assert_eq!(led_light(&mut coaster), settings);
     Menu::new().leave(&mut coaster);
-    let colours = coaster.get("led get");
-    let first = colours.split(' ').next().unwrap();
+    let light = led_light(&mut coaster);
     assert!(
-        colours.split(' ').any(|colour| colour != first),
-        "the LEDs do not show progress: {colours}"
+        light.iter().any(|led| *led != light[0]),
+        "the LEDs do not show progress: {light:?}"
     );
 }
 

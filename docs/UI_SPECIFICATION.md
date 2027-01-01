@@ -382,21 +382,23 @@ Shows one error at a time, the newest first. The log keeps the newest 100 (NVM-0
 | When | Colour (RGB) | Pattern |
 |---|---|---|
 | Starting | Off | |
-| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, 0.25 turns/s |
-| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, 0.25 turns/s |
-| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, 0.75 turns/s |
+| Monitoring, no more than 50 ml/hour behind target | Green (50, 168, 82) | Rotating, repeats every 4 s |
+| Monitoring, more than 50 and up to 200 behind | Amber (245, 203, 66) | Rotating, repeats every 4 s |
+| Monitoring, more than 200 behind | Red (227, 54, 54) | Rotating, repeats every 1.3 s |
 | Settings menu | Purple (191, 64, 191) | Steady |
 | Calibration: empty the coaster | Red (255, 0, 0) | Steady |
 | Calibration: add the mass | Violet (177, 3, 252) | Pulsing, 2.5 times/s |
-| Calibration: complete | Green (0, 255, 0) | Rotating, 1 turn/s |
+| Calibration: complete | Green (0, 255, 0) | Rotating, repeats every 1 s |
 | About | Rainbow | Rotating, 0.5 turns/s |
 | Test mode | Red, then green, then blue | One LED at a time round the ring, 10 s for all three |
 | Error screen, and scale error while monitoring | Red (255, 0, 0) | Pulsing, 2.5 times/s |
 
 - **"Behind target"** is the target rate minus the amount drunk in the last hour. In daily mode, in the final hour before
   the target time and after it, the amount still to drink is used instead.
-- **Rotating** patterns fade from bright to dark round the ring: three times while monitoring, and twice for
-  calibration.
+- **Rotating** patterns have waves of light round the ring: three while monitoring, and two for calibration. Half of each
+  wave is at full brightness, and the other half fades to dark and back.
+- **Smooth fades:** the LEDs are updated 240 times a second. At low brightness, an LED switches quickly between two
+  neighbouring steps, to show light between them.
 - **When the monitoring screen opens,** the LEDs show progress at once, from the latest figures. After a start they stay
   off until there are some.
 - **A scale error while monitoring** pulses for as long as the message is on the monitoring screen (5.1). In the settings
