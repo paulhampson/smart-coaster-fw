@@ -124,6 +124,8 @@ fn step(coaster: &mut Coaster, command: &str, screen: &Reference) -> Result<(), 
 
 /// Opens the menu that has the calibration and test mode.
 fn open_system_menu(coaster: &mut Coaster) -> Result<(), String> {
+    // After a start, a press only counts once the coaster has seen that the button is not held
+    coaster.pause(Duration::from_millis(100))?;
     step(
         coaster,
         "btn click",
