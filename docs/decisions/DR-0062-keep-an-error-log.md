@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2026-12-31 |
-| **Approved by** | *Name and date, once approved* |
+| **Approved by** | Paul Hampson, 2026-12-31: all of the proposed options (A) |
 | **Requirements** | NVM-08. Also touches NVM-02 and SET-03 |
 | **Related** | Issue [#100](https://github.com/paulhampson/smart-coaster-fw/issues/100). Builds on [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md), [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) and [DR-0046](DR-0046-restore-the-whole-days-total.md) |
 
@@ -22,10 +22,10 @@ Issue #100 lists six points to decide. What limits the choice:
 
 ## Decision
 
-**To be chosen by the developer.** Each point has options. The first is the one proposed, and the rest of this record
-describes the design with all of the proposed options.
+The developer chose the proposed option for each of the six points: **1A, 2A, 3A, 4A, 5A and 6A**. The rest of this
+record describes the design with these options.
 
-| Point | Proposed | Other options |
+| Point | Chosen | Other options |
 |---|---|---|
 | 1. Which errors, and their ends | **1A.** Scale, calibration, clock, display and storage errors, with the time that each ended | **1B.** The same, without the end. **1C.** Scale errors only |
 | 2. How to read it | **2A.** On the coaster's screen, one error at a time | **2B.** On the screen, as a list with one short row for each error. **2C.** By USB, on the web page or with the command-line tool |
@@ -54,7 +54,7 @@ consumption log, which are left out each time that it is read.
 
 - An error of the same kind that comes back within one hour of the last one belongs to the same entry. The entry keeps
   the first and last time, and counts how often the error happened. After an hour without it, or a restart, a new entry
-begins.
+  begins.
 - The hour is measured by the processor's own timer, so a change of the clock does not matter.
 - **Time not known yet:** an error just after the start is stored as soon as the clock has been read, with the right
   time. If the clock does not answer within 5 s of the start, the time is stored as not known. If the clock fails later,
@@ -73,7 +73,7 @@ flowchart LR
 ```
 
 - The entries are kept in RAM, about 2 KB, so the screen does not wait for flash and still works if the flash has
-failed.
+  failed.
 - In flash they are key/value pairs in an area of their own, with `sequential_storage::map`, as the settings are. There
   are 100 places. A new entry takes the place of the oldest one. Changing an entry never pushes out another.
 - **Wear:** the start of an error and its first end are stored at once. After that, an entry is stored at most every 10
