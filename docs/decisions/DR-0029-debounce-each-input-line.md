@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved, with a proposed [amendment](#amendment-a-step-whose-order-is-not-known-is-ignored) |
 | **Date proposed** | 2026-12-30 |
 | **Approved by** | Paul Hampson, 2026-12-30 |
 | **Requirements** | SET-01, from Partial to Implemented |
@@ -165,3 +165,43 @@ The simulated coaster's tests, including SIM-SOAK, are run too.
 +- Each whole encoder step counts as one. Part of a step and back does not count. Turning faster does not speed up
 +  changes. Above about 200 steps a second, steps are missed.
 ```
+
+## Amendment: a step whose order is not known is ignored
+
+| | |
+|---|---|
+| **Status** | Proposed. The choice to ignore the step was made by Paul Hampson, 2026-12-31 |
+| **Date proposed** | 2026-12-31 |
+| **Approved by** | |
+
+The direction of a step comes from the line that moved first. A flash write or erase turns interrupts off. If both lines
+move in that time, the input code sees both changes at once afterwards, and cannot tell which came first. The rest of the
+decision stays the same.
+
+### Decision
+
+- If the two lines are seen to move less than 0.5 ms apart, their order is not known. The step is ignored.
+- The next step counts as usual, from the level where the ignored one ended.
+- 0.5 ms is far more than the few microseconds between looking at the two lines, and less than a hand can manage. At 200
+  steps a second, evenly spaced lines move 2.5 ms apart.
+
+### Alternatives considered
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Count the step, with a direction that may be wrong | No step is lost | The menu can move the wrong way. That is worse than not moving |
+| Ignore it only if both times are exactly the same | No time limit to choose | The two lines are looked at one after the other, so the times differ slightly |
+
+### Risks
+
+- A line that bounces at the moment when interrupts come back on can still give the wrong order. This is very unlikely.
+
+### Verification
+
+**CT-HMI**, `input.rs` in `smartcoaster-core` (SET-01):
+
+- New, and fail before the change: both lines change at once, and 0.05 ms apart. The step is ignored, and the next one
+  counts in the right direction.
+- New, and passes before and after: steps with 1 ms between the lines all count.
+
+A step during a real flash write is not tested on a coaster.

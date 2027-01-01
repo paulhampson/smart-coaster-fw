@@ -583,3 +583,42 @@ fn button_held_at_start_up_is_not_pressed_by_a_spike() {
     });
     assert_eq!(sent, []);
 }
+
+/// Both lines change while the input code cannot run, as in a flash write. It then sees both changes at once.
+#[test]
+#[req("SET-01")]
+fn step_whose_order_was_not_seen_is_ignored() {
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = messages(async |controls| {
+            controls.dt.set(false);
+            controls.clk.set(false);
+            wait_ms(SETTLED_MS).await;
+            // The next step counts as usual
+            let (first, second) = lines_in_order(controls, direction);
+            turn(first, second, true).await;
+        });
+        assert_eq!(sent, [HmiMessage::EncoderUpdate(direction)]);
+    }
+}
+
+/// On a coaster, the two lines are looked at a few microseconds apart, so the times are not quite the same.
+#[test]
+#[req("SET-01")]
+fn step_with_almost_no_time_between_its_lines_is_ignored() {
+    const POLL: Duration = Duration::from_micros(50);
+    for direction in [Direction::Clockwise, Direction::CounterClockwise] {
+        let sent = messages_polled_every(POLL, Controls::new(), async |controls| {
+            let (first, second) = lines_in_order(controls, direction);
+            first.set(false);
+            Timer::after(POLL).await;
+            second.set(false);
+        });
+        assert_eq!(sent, []);
+    }
+}
+
+#[test]
+#[req("SET-01")]
+fn step_with_1_ms_between_its_lines_counts() {
+    check_every_step_counts(10, 1);
+}

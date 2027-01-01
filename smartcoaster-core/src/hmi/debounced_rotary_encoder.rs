@@ -20,6 +20,10 @@ use embassy_time::Duration;
 use embedded_hal::digital::{InputPin, PinState};
 use embedded_hal_async::digital::Wait;
 
+/// If the two lines are seen to move closer together than this, nothing says which one moved first. It happens when the
+/// input code could not run while they moved, as in a flash write. A hand cannot turn this fast.
+const ORDER_UNKNOWN: Duration = Duration::from_micros(500);
+
 /// An encoder on which each step moves both lines to the other level.
 pub struct DebouncedRotaryEncoder<P> {
     debounced_dt: Debouncer<P>,
@@ -45,7 +49,7 @@ impl<P> RotaryEncoder for DebouncedRotaryEncoder<P>
 where
     P: InputPin<Error = Infallible> + Wait,
 {
-    /// Waits for a whole step. Its direction comes from the line that moved first.
+    /// Waits for a whole step. Its direction comes from the line that moved first. A step is ignored if that is not known.
     async fn state_change(&mut self) -> Direction {
         loop {
             select(
@@ -67,13 +71,16 @@ where
             {
                 continue;
             }
-            if self.rest.replace(dt.level).is_some() {
-                return if clk.since < dt.since {
-                    Direction::Clockwise
-                } else {
-                    Direction::CounterClockwise
-                };
+            let known_start = self.rest.replace(dt.level).is_some();
+            let apart = dt.since.max(clk.since) - dt.since.min(clk.since);
+            if !known_start || apart < ORDER_UNKNOWN {
+                continue;
             }
+            return if clk.since < dt.since {
+                Direction::Clockwise
+            } else {
+                Direction::CounterClockwise
+            };
         }
     }
 }
