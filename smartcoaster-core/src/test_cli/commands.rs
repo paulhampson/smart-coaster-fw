@@ -652,7 +652,10 @@ where
                 Some(value) => write!(counts, "{value}"),
                 None => counts.write_str("error"),
             };
-            let line = format_args!("number={after} ms={ms} counts={counts} high-us={high}");
+            let [mode, offset, width, period, took, level] = reading.trial;
+            let line = format_args!(
+                "number={after} ms={ms} counts={counts} high-us={high} m={mode} o={offset} w={width} p={period} d={took} l={level}"
+            );
             replies.data(line).await;
         }
     }

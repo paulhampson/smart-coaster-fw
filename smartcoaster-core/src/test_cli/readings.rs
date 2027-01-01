@@ -34,6 +34,7 @@ pub struct ScaleReading {
     pub counts: Option<i32>,
     /// The longest time that the clock line was high, in microseconds. More than 60 resets the HX711
     pub high_us: u32,
+    pub trial: [i32; 6],
 }
 
 /// The last readings. Only the weighing task adds to it.
@@ -67,6 +68,9 @@ impl ReadingLog {
                 ms,
                 counts,
                 high_us,
+                trial: core::array::from_fn(|i| {
+                    crate::weight::interface::hx711async::TRIAL[i].load(Ordering::Relaxed)
+                }),
             });
         });
     }

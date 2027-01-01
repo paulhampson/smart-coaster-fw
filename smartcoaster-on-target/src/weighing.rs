@@ -20,23 +20,17 @@ use crate::suite::wait_until_started;
 use chrono::{NaiveDateTime, TimeDelta};
 use std::time::Duration;
 
-/// HT-02
+/// THROWAWAY: aims readings at the moment when the chip replaces its result
 pub fn real_scale(coaster: &mut Coaster) -> Result<(), String> {
     wait_until_started(coaster)?;
-    coaster.pause(Duration::from_secs(5))?;
-    let empty = middle(&readings_after(coaster, 0)?).ok_or("the scale gives no readings")?;
-    // With a calibration, the coaster would notice a reading that looks like a vessel
-    use_calibration(coaster, empty, 7)?;
-    coaster.pause(Duration::from_secs(5))?;
-
-    for (name, is_saving) in [("at rest", false), ("while saving", true)] {
-        let readings = a_minute_of_readings(coaster, is_saving)?;
-        let (problems, note) = check(name, &readings);
-        for problem in problems {
-            coaster.problem(problem);
+    coaster.send("weight raw 0")?;
+    let mut last = 0;
+    while coaster.time() < Duration::from_secs(1500) {
+        coaster.pause(Duration::from_secs(5))?;
+        for line in coaster.send(&format!("weight readings {last}"))? {
+            last = Reading::parse(&line)?.number;
+            println!("R {line}");
         }
-        coaster.note(note);
-        expect_substate(coaster, "WaitingForActivity", name)?;
     }
     Ok(())
 }

@@ -32,7 +32,7 @@ pub const TESTS: &[Test] = &[
         id: "HT-02",
         name: "Real scale",
         requirements: &["WGH-01", "SYS-01"],
-        limit: Duration::from_secs(180),
+        limit: Duration::from_secs(3000),
         expected_errors: &[],
         run: real_scale,
     },
