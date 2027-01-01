@@ -252,3 +252,48 @@ fn start_up_needs_the_display_to_be_on() {
     let outcome = run_one("display-on-later", start_up(), &mut device);
     assert_eq!(outcome.problems, [""; 0]);
 }
+
+#[test]
+fn what_a_test_measured_is_reported_after_its_problems() {
+    let test = Test {
+        run: |coaster| {
+            coaster.note("4.00 readings per second".into());
+            coaster.problem("too much noise".into());
+            coaster.note("3.1 g".into());
+            Err("no vessel".into())
+        },
+        ..PASSES
+    };
+    let evidence = Evidence::create(&new_folder("notes")).unwrap();
+    let mut lines = Vec::new();
+    let mut device = Pretend::default();
+    let report = &mut |line: &str| lines.push(line.to_string());
+    let outcomes = run(&[test], &mut device, &evidence, report);
+    assert_eq!(outcomes[0].problems, ["no vessel", "too much noise"]);
+    assert_eq!(
+        lines[1..],
+        [
+            "  no vessel",
+            "  too much noise",
+            "  4.00 readings per second",
+            "  3.1 g"
+        ]
+    );
+}
+
+#[test]
+fn a_restart_during_a_test_does_not_extend_its_time_limit() {
+    let test = Test {
+        run: |coaster| {
+            loop {
+                coaster.restart()?;
+                coaster.pause(Duration::from_secs(1))?;
+            }
+        },
+        ..PASSES
+    };
+    let mut device = Pretend::default();
+    let outcome = run_one("restarts", test, &mut device);
+    assert_eq!(outcome.problems, ["the test took longer than 5 s"]);
+    assert_eq!((device.starts, device.restarts), (1, 6));
+}

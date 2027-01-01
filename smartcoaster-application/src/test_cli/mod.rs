@@ -43,10 +43,11 @@ use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use smartcoaster_core::test_cli::{
     Channels, CommandInterface, Drive, Hardware, LastRequest, LedMirror, Line, Memory, Observer,
-    StackUse, WeightControl,
+    ReadingLog, StackUse, WeightControl,
 };
 
 static WEIGHT_CONTROL: WeightControl = WeightControl::new();
+static READINGS: ReadingLog = ReadingLog::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static LEDS: LedMirror<LED_COUNT> = LedMirror::new();
 static OBSERVER: Observer = Observer::new();
@@ -195,6 +196,7 @@ async fn command_task(usb: Peri<'static, USB>, build_info: &'static BuildInfo) {
             log: Logs::ConsumptionLog.get_config(),
             display: &DISPLAY_MIRROR,
             weight: &WEIGHT_CONTROL,
+            readings: &READINGS,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {

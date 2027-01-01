@@ -16,16 +16,44 @@
 
 use crate::coaster::{Coaster, Reference};
 use crate::runner::{Outcome, Test};
+use crate::weighing::{calibration, drink_cycle, real_scale};
 use std::time::Duration;
 
-pub const TESTS: &[Test] = &[Test {
-    id: "HT-01",
-    name: "Start-up",
-    requirements: &["SYS-01"],
-    limit: Duration::from_secs(15),
-    expected_errors: &[],
-    run: start_up,
-}];
+pub const TESTS: &[Test] = &[
+    Test {
+        id: "HT-01",
+        name: "Start-up",
+        requirements: &["SYS-01"],
+        limit: Duration::from_secs(15),
+        expected_errors: &[],
+        run: start_up,
+    },
+    Test {
+        id: "HT-02",
+        name: "Real scale",
+        requirements: &["WGH-01", "SYS-01"],
+        limit: Duration::from_secs(180),
+        expected_errors: &[],
+        run: real_scale,
+    },
+    Test {
+        id: "HT-03",
+        name: "Calibration",
+        requirements: &["WGH-02", "WGH-03", "WGH-04"],
+        limit: Duration::from_secs(90),
+        expected_errors: &[],
+        run: calibration,
+    },
+    Test {
+        id: "HT-04",
+        name: "Drink cycle",
+        requirements: &["MON-01", "MON-02", "MON-03", "MON-04", "SYS-09"],
+        // Three minutes of it are for midnight
+        limit: Duration::from_secs(260),
+        expected_errors: &[],
+        run: drink_cycle,
+    },
+];
 
 /// The height of the bar with the date and time
 const STATUS_BAR: usize = 10;
@@ -35,6 +63,11 @@ pub const WAITING: Reference = Reference {
     png: include_bytes!("../../smartcoaster-core/tests/golden/monitoring/waiting.png"),
     rows_left_out: STATUS_BAR,
 };
+
+/// Waits for the wait screen after a start or a restart.
+pub(crate) fn wait_until_started(coaster: &mut Coaster) -> Result<(), String> {
+    coaster.wait_for_screen(&WAITING, coaster.time() + Duration::from_secs(5))
+}
 
 fn start_up(coaster: &mut Coaster) -> Result<(), String> {
     const LIMIT: Duration = Duration::from_secs(5);

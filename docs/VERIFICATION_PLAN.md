@@ -3,7 +3,7 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the first on-target test, HT-01. The other on-target tests, the report and the release gate are not built yet.
+  with the on-target tests HT-01 to HT-04. The other on-target tests, the report and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -201,7 +201,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built. The faults are read from the error log after a restart, then cleared through the menu |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
-| SIM-OT | The on-target test program (section 6.1) with a simulated coaster: HT-01 passes, and an error message or a panic fails a test |
+| SIM-OT | The on-target test program (section 6.1) with a simulated coaster: every on-target test passes, and an error message or a panic fails a test |
 
 **Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
 and start-up swap, with its flash in memory. After each transfer, the tests check which firmware it would start.
@@ -284,6 +284,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `btn press\|release\|click\|hold <ms>` | Drive the button input. A click lasts 50 ms |
 | `enc <n> [speed]` | Turn the encoder `n` steps; negative is anticlockwise. The speed is 1 to 50 steps per second, or 10 if left out |
 | `weight real\|set <grams>\|raw <counts>\|noise <counts>` | Use the real scale, or replace its raw readings |
+| `weight readings <n>` | The last readings that the scale's driver gave, at most 32, with a number above `n`. For each: its number, the time since start-up, the raw reading or `error`, and how long the clock line was high at most. A replaced weight does not change them |
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
 | `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
@@ -421,8 +422,10 @@ flowchart LR
   `Coaster` object with methods such as `click()`, `turn(n)`, `set_weight(g)`, `wait_for_screen(image)` and
   `power_cycle()`.
 - **Clean-up is automatic.** Before each test the program restores a known state: default settings, no faults, inputs let
-  go, the real scale. It resets the coaster with the probe, which does all of this except the settings. Restoring those is
-  added with the first test that changes them. A panic in a test is caught, recorded as a failure, and the run continues.
+  go, the real scale. It resets the coaster with the probe, which does all of this except the settings. For those, it
+  erases the settings area (8 KB at `0x10FFE000`) while the processor is halted. The history stays, so a test compares
+  totals with the one at its start. A panic in a test is caught, recorded as a failure, and the run continues.
+- **Measured values:** a test can add lines with what it measured to the output and to the JUnit file.
 - **No old screens.** Before each reset the program overwrites `DISPLAY_MIRROR` and the marks of both logs in RAM. RAM
   keeps its contents through a reset, so a test could otherwise accept a screen from before it.
 - **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
@@ -481,9 +484,9 @@ fails the test, even if its own checks pass.
 | ID | Test | Pass when |
 |---|---|---|
 | HT-01 | Start-up | The monitoring wait screen appears within 5 s, with the display on; no errors in the log |
-| HT-02 | Real scale | Readings arrive at least 4 times per second; noise with no load is within the agreed limit; driver errors are zero over 60 s |
+| HT-02 | Real scale | For 60 s at rest, then 60 s in which settings are saved all the time: readings arrive at least 4 times per second; with no load they stay within 2.5 g of the middle one, except for at most 1% false readings, more than 10 g away; no driver errors; the scale's clock line is never high for more than 60 µs |
 | HT-03 | Calibration | Following the screens with injected loads gives a 500 g reading within 1 g, and it survives a reset |
-| HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change is ignored |
+| HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change while the vessel stands on the coaster is ignored |
 | HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
 | HT-06 | Midnight | Clock set to 23:59:50; the total resets and the screen shows it within 60 s |
 | HT-07 | Monitoring layouts | Each of the five layouts matches its reference image; the choice survives a reset |

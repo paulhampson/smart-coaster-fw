@@ -14,6 +14,7 @@
 
 //! Puts chosen readings and faults in place of those of the scale and the clock.
 
+use super::readings::ReadingLog;
 use crate::weight::interface::AsyncStrainGaugeInterface;
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -54,7 +55,7 @@ impl WeightControl {
     }
 
     /// `None` uses the real readings.
-    pub(super) fn set_counts(&self, counts: Option<i32>) {
+    pub fn set_counts(&self, counts: Option<i32>) {
         self.change(|r| r.counts = counts);
     }
 
@@ -96,6 +97,7 @@ impl Default for WeightControl {
 pub struct TestGauge<G> {
     pub gauge: G,
     pub control: &'static WeightControl,
+    pub log: &'static ReadingLog,
 }
 
 #[derive(Debug)]
@@ -112,7 +114,9 @@ impl<G: AsyncStrainGaugeInterface> AsyncStrainGaugeInterface for TestGauge<G> {
     }
 
     async fn get_next_reading(&mut self) -> Result<i32, Self::Error> {
+        self.log.begin();
         let real = self.gauge.get_next_reading().await;
+        self.log.add(real.as_ref().ok().copied());
         let real = real.map_err(GaugeError::Real)?;
         self.control.reading(real).ok_or(GaugeError::Injected)
     }

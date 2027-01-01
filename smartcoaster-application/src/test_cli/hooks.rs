@@ -14,16 +14,21 @@
 
 //! Where the test image joins in: the versions of the functions in `hooks.rs` that let the commands see and change things.
 
-use super::{CLOCK_FAULT, LEDS, WEIGHT_CONTROL, usb};
+use super::{CLOCK_FAULT, LEDS, READINGS, WEIGHT_CONTROL, usb};
 use crate::LED_COUNT;
 use embassy_time::{Duration, block_for};
-use smartcoaster_core::test_cli::{RecordedLeds, TestClock, TestGauge};
+use smartcoaster_core::test_cli::{RecordedLeds, TestClock, TestGauge, TimedClock};
 
 pub fn gauge<G>(gauge: G) -> TestGauge<G> {
     TestGauge {
         gauge,
         control: &WEIGHT_CONTROL,
+        log: &READINGS,
     }
+}
+
+pub fn gauge_clock<P>(pin: P) -> TimedClock<P> {
+    TimedClock::new(pin, &READINGS)
 }
 
 pub fn clock<C>(clock: C) -> TestClock<C> {

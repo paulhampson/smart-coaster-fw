@@ -35,6 +35,7 @@ fn log_commands_screens_and_results_are_kept() {
         expected_errors: &[],
         run: |coaster| {
             coaster.send("status")?;
+            coaster.note("noise < 1 g".into());
             coaster.save_screen("blank")?;
             coaster.send("dance").map(|_| ())
         },
@@ -69,6 +70,7 @@ fn log_commands_screens_and_results_are_kept() {
         "<property name=\"power\" value=\"reset by the probe\"/>",
         "name=\"T-01 Sends &lt;things&gt;\"",
         "`dance`: refused: unknown-command",
+        "<system-out>noise &lt; 1 g</system-out>",
         "error in the log: Failed &amp; &quot;stopped&quot;",
     ] {
         assert!(results.contains(part), "no {part} in\n{results}");

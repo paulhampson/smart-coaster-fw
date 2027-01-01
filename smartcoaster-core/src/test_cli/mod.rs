@@ -20,6 +20,7 @@ mod inject;
 mod observe;
 mod packets;
 mod protocol;
+mod readings;
 mod status;
 
 pub use commands::{
@@ -31,4 +32,5 @@ pub use packets::{Closed, PACKET_SIZE, PacketConnection, PacketReader, PacketWri
 pub use protocol::{
     Connection, MAX_REPLY, MAX_REQUEST, Reply, RequestReader, format_request, parse_reply,
 };
+pub use readings::{KEPT_READINGS, ReadingLog, ScaleReading, TimedClock};
 pub use status::{Observer, Status};

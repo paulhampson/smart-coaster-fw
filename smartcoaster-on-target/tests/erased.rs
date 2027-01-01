@@ -15,7 +15,7 @@
 //! A run erases everything that the application stores, wherever the linker script puts it.
 
 use smartcoaster_core::storage;
-use smartcoaster_on_target::real::ERASED;
+use smartcoaster_on_target::real::{ERASED, SETTINGS};
 use std::collections::HashMap;
 
 const LAYOUT: &str = include_str!("../../memory_common.x");
@@ -88,4 +88,12 @@ fn the_bootloader_state_and_all_stored_data_are_erased() {
         area("_app_nvm_start", "_app_nvm_total_size"),
     ];
     assert_eq!(ERASED, expected, "in hexadecimal: {expected:#x?}");
+}
+
+#[test]
+fn only_the_settings_are_erased_before_each_test() {
+    let layout = layout();
+    let size = layout["_settings_storage_size"];
+    let end = layout["_app_nvm_start"] + layout["_app_nvm_total_size"];
+    assert_eq!(SETTINGS, (end - size, size as usize));
 }

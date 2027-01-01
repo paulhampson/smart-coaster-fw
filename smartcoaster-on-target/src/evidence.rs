@@ -93,12 +93,20 @@ impl Evidence {
                 xml,
                 "  <testcase classname=\"on-target\" name=\"{name}\" time=\"{time:.3}\""
             );
-            if outcome.passed() {
+            if outcome.passed() && outcome.notes.is_empty() {
                 xml.push_str("/>\n");
-            } else {
-                let problems = escape(&outcome.problems.join("\n"));
-                let _ = writeln!(xml, ">\n    <failure>{problems}</failure>\n  </testcase>");
+                continue;
             }
+            xml.push_str(">\n");
+            if !outcome.passed() {
+                let problems = escape(&outcome.problems.join("\n"));
+                let _ = writeln!(xml, "    <failure>{problems}</failure>");
+            }
+            if !outcome.notes.is_empty() {
+                let notes = escape(&outcome.notes.join("\n"));
+                let _ = writeln!(xml, "    <system-out>{notes}</system-out>");
+            }
+            xml.push_str("  </testcase>\n");
         }
         xml.push_str("</testsuite>\n");
         let path = self.folder.join("junit.xml");

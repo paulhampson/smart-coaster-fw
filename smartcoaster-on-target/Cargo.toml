@@ -15,5 +15,8 @@ serialport = { version = "4.10.1", default-features = false }
 smartcoaster-core = { path = "../smartcoaster-core", features = ["test-cli"] }
 smartcoaster-sim = { path = "../smartcoaster-sim" }
 
+[dev-dependencies]
+smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
+
 [lints.clippy]
 should_panic_without_expect = "warn"

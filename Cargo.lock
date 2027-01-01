@@ -3434,6 +3434,7 @@ dependencies = [
  "serialport",
  "smartcoaster-core",
  "smartcoaster-sim",
+ "smartcoaster-test-macros",
 ]
 
 [[package]]
