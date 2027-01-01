@@ -44,7 +44,7 @@ a reading from 900 µs before to 300 µs after it. It used the present driver an
 |---|---|---|
 | Readings | 1,428 | 1,428 |
 | **False readings** | **52** | **0** |
-| When the false ones began | All from 90 to 230 µs before the update | - |
+| When the false ones began | All from 70 to 230 µs before the update | - |
 | Driver errors | 0 | 0 |
 | Longest time for a reading | 1.3 ms | 90 ms |
 
