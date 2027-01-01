@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | DSP-01 to DSP-09, SET-02 to SET-09, SET-12, SET-15, TGT-02, TGT-03, TIM-01, TIM-02, NVM-01, SYS-01 to SYS-03. No status changes |
 | **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md) and [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md). Uses the images of [DR-0010](DR-0010-display-recorder-and-golden-images.md). No new open items |
 
