@@ -75,6 +75,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md) | Test the scale, calibration and a drink cycle on a real coaster | Approved |
 | [DR-0066](DR-0066-first-input-only-wakes-the-display.md) | Let the first input only wake the display | Approved |
 | [DR-0068](DR-0068-feature-roadmap.md) | Plan features as six themed releases, starting with totals you can trust | Approved |
+| [DR-0067](DR-0067-start-without-the-clock-chip.md) | Free the clock chip's data line at start-up, and limit how long a clock transfer can take | Proposed |
 
 ## Status
 
