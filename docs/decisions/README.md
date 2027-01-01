@@ -70,7 +70,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0060](DR-0060-default-for-an-option-index-out-of-range.md) | Return the default for a display timeout option index that is out of range | Approved |
 | [DR-0061](DR-0061-survive-damaged-stored-values.md) | Use the default for an unknown target type, and leave out damaged log entries | Approved |
 | [DR-0062](DR-0062-keep-an-error-log.md) | Keep an error log that the user can read on the coaster | Approved |
-| [DR-0063](DR-0063-start-update-mode-from-the-menu.md) | Start update mode from the settings menu | Proposed |
+| [DR-0063](DR-0063-start-update-mode-from-the-menu.md) | Start update mode from the settings menu | Approved |
 
 ## Status
 
