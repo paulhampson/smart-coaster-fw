@@ -297,6 +297,96 @@ fn every_input_is_passed_to_the_screen() {
     });
 }
 
+/// The display says when it is off. The input that turns it on again does nothing else, in any state.
+#[test]
+#[req("DSP-10")]
+fn input_while_the_display_is_off_only_wakes_it() {
+    with_application(&FakeScale::default(), async |application, _| {
+        let states = [State::Monitoring, State::Settings];
+        for state in states.into_iter().chain(SCREENS) {
+            application.go_to(state).await;
+            for first in INPUTS {
+                application.request(Request::DisplayIsOn(false));
+                application.input(first);
+                assert_eq!(
+                    application.seen().await,
+                    [Message::WakeDisplay],
+                    "{first:?} in {state:?}"
+                );
+                // The release belongs to the press that woke the display
+                if first == PRESS {
+                    application.input(RELEASE);
+                    assert_eq!(application.seen().await, [], "in {state:?}");
+                }
+                for next in [TURN, PRESS, RELEASE] {
+                    application.input(next);
+                    assert_eq!(application.seen().await, [Message::HmiInput(next)]);
+                }
+            }
+
+            // Only the first of several quick steps, also while the button that woke the display is held
+            application.request(Request::DisplayIsOn(false));
+            for input in [PRESS, TURN, TURN, RELEASE] {
+                application.input(input);
+            }
+            let turn = Message::HmiInput(TURN);
+            assert_eq!(
+                application.seen().await,
+                [Message::WakeDisplay, turn.clone(), turn]
+            );
+
+            // A vessel can turn the display on too
+            application.request(Request::DisplayIsOn(false));
+            application.request(Request::DisplayIsOn(true));
+            application.input(PRESS);
+            assert_eq!(application.seen().await, [Message::HmiInput(PRESS)]);
+        }
+    });
+}
+
+/// The application manager uses the button itself here.
+#[test]
+#[req("DSP-10", "WGH-02", "SYS-02")]
+fn a_press_that_wakes_the_display_does_not_calibrate_or_leave_test_mode() {
+    let scale = FakeScale {
+        fails_at: Some("calibrate 500"),
+        ..Default::default()
+    };
+    with_application(&scale, async |application, _| {
+        application.go_to(State::TestScreen).await;
+        for (held, leaves) in [(PRESS, false), (PRESS, true)] {
+            application.request(Request::DisplayIsOn(leaves));
+            application.input(held);
+            wait_ms(2100).await;
+            application.input(RELEASE);
+            let left = Message::ApplicationStateUpdate(State::Settings);
+            assert_eq!(application.seen().await.contains(&left), leaves);
+        }
+
+        application.go_to(State::Calibration).await;
+        let calls = || scale.calls.borrow().len();
+        for (calls_before, calls_after) in [(0, 2), (2, 3)] {
+            application.request(Request::DisplayIsOn(false));
+            application.input(PRESS);
+            application.input(RELEASE);
+            assert_eq!(application.seen().await, [Message::WakeDisplay]);
+            wait_ms(2 * SCALE_STEP_MS).await;
+            assert_eq!(calls(), calls_before, "it has gone on");
+            application.input(PRESS);
+            wait_ms(2 * SCALE_STEP_MS + 100).await;
+            assert_eq!(calls(), calls_after, "it has not gone on");
+            application.seen().await;
+        }
+
+        // Now on the error screen
+        for input in INPUTS {
+            application.request(Request::DisplayIsOn(false));
+            application.input(input);
+            assert_eq!(application.seen().await, [Message::WakeDisplay]);
+        }
+    });
+}
+
 #[test]
 #[req("DSP-10", "SET-10")]
 fn settings_are_passed_on() {

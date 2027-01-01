@@ -1,6 +1,6 @@
 # Smart Coaster Roadmap
 
-**Status: Approved** by Paul Hampson on 2027-01-01, in [DR-0066](decisions/DR-0066-feature-roadmap.md).
+**Status: Approved** by Paul Hampson on 2027-01-01, in [DR-0068](decisions/DR-0068-feature-roadmap.md).
 Based on `main` at `ea8d594`, and on an interview with Paul Hampson on the same day.
 
 This says what is built in which order, and why. It does not design the features. Each one still gets its own decision
@@ -69,7 +69,7 @@ changes several parts or stored data.
 |---|---|---|
 | **Fix first** | | |
 | Input fix ([#80](https://github.com/paulhampson/smart-coaster-fw/pull/80)). Holding the button depends on it. **Merged on 2027-01-01** | SET-01 | S |
-| First input only wakes the display ([#18](https://github.com/paulhampson/smart-coaster-fw/issues/18)), and input wakes it on every screen | DSP-10 | S |
+| First input only wakes the display ([#18](https://github.com/paulhampson/smart-coaster-fw/issues/18)), and input wakes it on every screen. **Merged on 2027-01-01** | DSP-10 | S |
 | False scale readings ([#126](https://github.com/paulhampson/smart-coaster-fw/issues/126)) and missed vessels ([OI-0019](OPEN_ITEMS.md)) | | M |
 | Start with a blocked clock chip ([#119](https://github.com/paulhampson/smart-coaster-fw/issues/119)) | | S |
 | Recover from a scale error everywhere | WGH-06 | M |
@@ -94,7 +94,7 @@ changes several parts or stored data.
   based on the hours left.
 - **Pausing** the drink count is built once, for calibration. Scale mode uses it in release 3.
 - **Subtracting** works with the way the day's total is restored from the log. The last-hour figure could go below 0,
-  and needs a rule ([OI-0024](OPEN_ITEMS.md)).
+  and needs a rule ([OI-0028](OPEN_ITEMS.md)).
 
 ### Release 2: Better nudging
 
@@ -233,7 +233,7 @@ The decision record of each feature settles them.
 
 | Question | Settle in | Item |
 |---|---|---|
-| How does a subtraction change the last-hour figure? | Release 1 | [OI-0024](OPEN_ITEMS.md) |
+| How does a subtraction change the last-hour figure? | Release 1 | [OI-0028](OPEN_ITEMS.md) |
 | What happens to an unanswered large drink at midnight, at a power cut, or when the next vessel comes? | Release 1 | [OI-0025](OPEN_ITEMS.md) |
 | Is "new vessel after a long absence" on or off at first? On changes what existing users see | Release 1 | |
 | Does lifting a vessel light the display in quiet time? | Release 2 | |

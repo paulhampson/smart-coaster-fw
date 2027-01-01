@@ -1,4 +1,4 @@
-# DR-0066: Plan features as six themed releases, starting with totals you can trust
+# DR-0068: Plan features as six themed releases, starting with totals you can trust
 
 | | |
 |---|---|
@@ -6,7 +6,7 @@
 | **Date proposed** | 2027-01-01 |
 | **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | New: WGH-09 to WGH-11, MON-16, TGT-10, SET-16, LED-13, TIM-08, TIM-09, NVM-12, NVM-13, HOST-09 to HOST-11. Changed: see below |
-| **Related** | [Roadmap](../ROADMAP.md). Opens OI-0024 to OI-0027 in [OPEN_ITEMS.md](../OPEN_ITEMS.md). Gives the answer for OI-0020 |
+| **Related** | [Roadmap](../ROADMAP.md). Opens OI-0025 to OI-0028 in [OPEN_ITEMS.md](../OPEN_ITEMS.md). Gives the answer for OI-0020 |
 
 ## Context
 

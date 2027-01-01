@@ -32,6 +32,8 @@ pub enum UiRequestMessage {
     ClearHistoricalConsumptionLog(),
     ClearErrorLog,
     StartUpdateMode,
+    /// Not a request. Sent when the display turns off or on
+    DisplayIsOn(bool),
 }
 
 const CHANNEL_DEPTH: usize = 20;

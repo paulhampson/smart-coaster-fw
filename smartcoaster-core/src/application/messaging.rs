@@ -24,6 +24,8 @@ pub enum ApplicationMessage {
     ApplicationDataUpdate(ApplicationData),
     HmiInput(HmiMessage),
     ClearHistoricalConsumptionLog,
+    /// Input that only turns the display on
+    WakeDisplay,
 }
 
 #[derive(Clone, PartialEq, Debug)]

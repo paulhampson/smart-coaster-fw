@@ -16,7 +16,7 @@
 
 mod common;
 
-use common::{Menu, assert_near, calibrated_coaster, load, number, restart};
+use common::{Menu, assert_near, calibrated_coaster, is_lit, load, number, restart};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 
@@ -204,13 +204,8 @@ fn display_brightness() {
     }
 }
 
-/// Whether anything is on the screen. A display that has timed out shows nothing.
-fn is_lit(coaster: &mut Coaster) -> bool {
-    coaster.screen().contains(&1)
-}
-
-/// Checks when the display turns off after the last input, and that turning the encoder turns it on again. Turns back
-/// afterwards, so that the highlight stays where it was.
+/// Checks when the display turns off after the last input, and that turning the encoder turns it on again. The
+/// highlight stays where it was.
 #[track_caller]
 fn check_timeout(coaster: &mut Coaster, minutes: &str) {
     coaster.advance(number(minutes) * 60.0 - 5.0);
@@ -220,8 +215,6 @@ fn check_timeout(coaster: &mut Coaster, minutes: &str) {
     coaster.turn(1);
     coaster.advance(0.5);
     assert!(is_lit(coaster), "not turned on again by the encoder");
-    coaster.turn(-1);
-    coaster.advance(0.5);
 }
 
 #[test]
@@ -302,6 +295,125 @@ fn display_timeout_while_monitoring() {
     coaster.turn(1);
     coaster.advance(0.5);
     check_timeout(&mut coaster, "5");
+}
+
+/// Leaves the coaster alone for longer than its timeout of 5 minutes.
+#[track_caller]
+fn let_it_time_out(coaster: &mut Coaster) {
+    coaster.advance(5.0 * 60.0 + 10.0);
+    assert!(!is_lit(coaster), "still on");
+}
+
+/// A coaster with a timeout of 5 minutes.
+fn coaster_with_short_timeout(name: &str) -> Coaster {
+    let mut coaster = calibrated_coaster(name);
+    coaster.send("setting set display-timeout 5");
+    restart(&mut coaster);
+    coaster
+}
+
+#[test]
+#[req("DSP-10")]
+fn the_first_input_only_wakes_the_monitoring_screen() {
+    let mut coaster = coaster_with_short_timeout("set-wake-monitoring");
+    load(&mut coaster, 300.0);
+    let layout = coaster.value("status", "layout");
+
+    let_it_time_out(&mut coaster);
+    coaster.turn(1);
+    coaster.advance(1.0);
+    assert!(is_lit(&mut coaster), "not turned on by a turn");
+    assert_eq!(coaster.value("status", "layout"), layout);
+    coaster.turn(1);
+    coaster.advance(1.0);
+    assert_ne!(coaster.value("status", "layout"), layout);
+
+    let_it_time_out(&mut coaster);
+    coaster.click();
+    assert!(is_lit(&mut coaster), "not turned on by a press");
+    assert_eq!(coaster.state(), "Monitoring");
+    coaster.click();
+    assert_eq!(coaster.state(), "Settings");
+}
+
+#[test]
+#[req("DSP-10")]
+fn the_first_input_only_wakes_the_settings() {
+    let mut coaster = coaster_with_short_timeout("set-wake-settings");
+    let mut menu = Menu::new();
+    menu.open(&mut coaster, "Drink Monitoring", "Target type");
+    let target_type = coaster.get("setting get target-type");
+    let highlighted = coaster.screen();
+
+    let_it_time_out(&mut coaster);
+    coaster.click();
+    assert_eq!(coaster.get("setting get target-type"), target_type);
+    assert!(coaster.screen() == highlighted, "the screen has changed");
+    let_it_time_out(&mut coaster);
+    coaster.turn(1);
+    coaster.advance(0.5);
+    assert!(coaster.screen() == highlighted, "the highlight has moved");
+
+    menu.click(&mut coaster);
+    assert_ne!(coaster.get("setting get target-type"), target_type);
+}
+
+/// The application manager times the hold in test mode, not the screen.
+#[test]
+#[req("DSP-10", "SYS-02")]
+fn a_hold_that_wakes_the_display_does_not_leave_test_mode() {
+    let mut coaster = coaster_with_short_timeout("set-wake-test-mode");
+    Menu::new().open(&mut coaster, "Device & System", "Test Mode");
+    let_it_time_out(&mut coaster);
+    for state in ["TestScreen", "Settings"] {
+        coaster.send("btn hold 2100");
+        coaster.advance(0.5);
+        assert!(is_lit(&mut coaster));
+        assert_eq!(coaster.state(), state);
+    }
+}
+
+/// The application manager waits for the presses in calibration, not the screen.
+#[test]
+#[req("DSP-10", "WGH-02")]
+fn the_first_input_only_wakes_calibration_and_its_error() {
+    let mut coaster = coaster_with_short_timeout("set-wake-calibration");
+    Menu::new().open(&mut coaster, "Device & System", "Calibration");
+    let empty_step = coaster.screen();
+
+    let_it_time_out(&mut coaster);
+    coaster.click();
+    coaster.advance(5.0);
+    assert!(coaster.screen() == empty_step, "it has gone on");
+    coaster.advance(4.0 * 60.0);
+    coaster.click();
+    coaster.advance(5.0);
+    let mass_step = coaster.screen();
+    assert!(mass_step != empty_step, "it has not gone on");
+    // The step is activity, so the time starts again
+    coaster.advance(4.0 * 60.0);
+    assert!(is_lit(&mut coaster), "off 4 minutes after a step");
+
+    let_it_time_out(&mut coaster);
+    coaster.click();
+    coaster.advance(5.0);
+    assert!(coaster.screen() == mass_step, "it has gone on");
+
+    // There is no mass, so this is an error
+    coaster.click();
+    coaster.advance(5.0);
+    assert_eq!(coaster.state(), "ErrorScreenWithMessage");
+    let error = coaster.screen();
+    for turns in [true, false] {
+        let_it_time_out(&mut coaster);
+        if turns {
+            coaster.turn(1);
+            coaster.advance(0.5);
+        } else {
+            coaster.click();
+        }
+        assert!(coaster.screen() == error, "the error is not shown again");
+    }
 }
 
 #[test]

@@ -28,9 +28,9 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | WGH-06 | The device shall recover from a scale error without a restart. | Planned | While monitoring, drinks are counted again once the scale works, but the message still asks for a restart and stays until a vessel is moved. After an error in calibration or test mode, the user must restart the device. |
 | WGH-07 | Calibration shall not change the consumption total. | Planned | Review. Today, swapping a heavier vessel for the 500 g mass can be counted as a drink. |
 | WGH-08 | The user shall be able to cancel calibration. | Planned | Review. Once started, it can only be completed or powered off. |
-| WGH-09 | The device shall offer a scale mode that shows the live weight. Drinks shall not be counted in it, and the next vessel after it shall count as a new one. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| WGH-10 | In scale mode, the user shall be able to set the reading to zero, and to choose grams, ounces or millilitres. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| WGH-11 | In scale mode, the user shall be able to start, stop and reset a timer that is shown beside the weight. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| WGH-09 | The device shall offer a scale mode that shows the live weight. Drinks shall not be counted in it, and the next vessel after it shall count as a new one. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| WGH-10 | In scale mode, the user shall be able to set the reading to zero, and to choose grams, ounces or millilitres. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| WGH-11 | In scale mode, the user shall be able to start, stop and reset a timer that is shown beside the weight. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 2. Drink monitoring (MON)
 
@@ -45,13 +45,13 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | MON-07 | The device shall calculate consumption over the last hour, updating it on each drink and recalculating it every 60 s. | Implemented | TN still lists this as open, but the code does it. |
 | MON-08 | Today's total and the last-hour figure shall be restored after a power cycle. | Implemented | `drink_monitoring.rs`. Each log record holds the day's total, so drinks that are no longer in the log still count. |
 | MON-09 | Monitoring shall continue while the user is in the settings menu. | Implemented | `CORE/application/application_manager.rs` |
-| MON-10 | The user shall be able to add to or subtract from today's total, starting from the monitoring screen. The total shall not go below 0. | Planned | TN: Monitoring functionality. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| MON-11 | When a drink is larger than the large-drink threshold, the device shall ask whether the vessel was changed before it counts the drink. If the user says yes, it shall not be counted. If the user says no, or does not answer within a time limit, it shall be counted. | Planned | TN: Application logic. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| MON-12 | The user shall be able to set the large-drink threshold, or turn the question off. | Planned | TN: Settings menu. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| MON-13 | After the vessel has been absent for a set time, the device shall treat the next one as a new vessel, and not count the difference in weight as a drink. | Planned | TN: Application logic. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| MON-14 | The user shall be able to set the time in MON-13, or turn it off. | Planned | TN: "Settable timeout?". [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| MON-15 | The user shall be able to reset current consumption so that they are back on target. | Deferred | TN: Settings menu. Replaced by TGT-10 ([DR-0066](decisions/DR-0066-feature-roadmap.md)). |
-| MON-16 | The device shall be able to learn the large-drink threshold from the user's history. | Proposed | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| MON-10 | The user shall be able to add to or subtract from today's total, starting from the monitoring screen. The total shall not go below 0. | Planned | TN: Monitoring functionality. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| MON-11 | When a drink is larger than the large-drink threshold, the device shall ask whether the vessel was changed before it counts the drink. If the user says yes, it shall not be counted. If the user says no, or does not answer within a time limit, it shall be counted. | Planned | TN: Application logic. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| MON-12 | The user shall be able to set the large-drink threshold, or turn the question off. | Planned | TN: Settings menu. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| MON-13 | After the vessel has been absent for a set time, the device shall treat the next one as a new vessel, and not count the difference in weight as a drink. | Planned | TN: Application logic. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| MON-14 | The user shall be able to set the time in MON-13, or turn it off. | Planned | TN: "Settable timeout?". [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| MON-15 | The user shall be able to reset current consumption so that they are back on target. | Deferred | TN: Settings menu. Replaced by TGT-10 ([DR-0068](decisions/DR-0068-feature-roadmap.md)). |
+| MON-16 | The device shall be able to learn the large-drink threshold from the user's history. | Proposed | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 3. Targets (TGT)
 
@@ -64,9 +64,9 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | TGT-05 | Changing the target type, value or time shall take effect without a restart. | Implemented | `drink_monitoring.rs` |
 | TGT-06 | In hourly mode, the target shall apply to consumption over the last hour only, not to an average across the day. | Implemented | `drink_monitoring.rs`, `led_manager.rs`. Meaning confirmed in review. |
 | TGT-07 | The user shall be able to set whether the target is a minimum or a maximum. | Planned | TN: Settings menu |
-| TGT-08 | The user shall be able to choose when the day starts: at midnight, at a set time for rates only, or at a set time for rates and the daily reset. | Planned | TN: "Day start? / end". [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| TGT-09 | The device shall show how many days in a row the daily target was met, or hours in a row in hourly mode. | Planned | Review: possible future feature. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| TGT-10 | The user shall be able to change the daily target for the current day only. The device shall suggest a target based on the hours left. The usual target shall return the next day. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| TGT-08 | The user shall be able to choose when the day starts: at midnight, at a set time for rates only, or at a set time for rates and the daily reset. | Planned | TN: "Day start? / end". [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| TGT-09 | The device shall show how many days in a row the daily target was met, or hours in a row in hourly mode. | Planned | Review: possible future feature. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| TGT-10 | The user shall be able to change the daily target for the current day only. The device shall suggest a target based on the hours left. The usual target shall return the next day. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 4. Display (DSP)
 
@@ -81,13 +81,13 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-07 | One screen shall show how much to drink to stay on track, with a progress bar towards the daily target. | Implemented | `monitoring_screen_5.rs`. The bar has no defined meaning in hourly mode. |
 | DSP-08 | The selected monitoring screen shall be restored after a power cycle. | Implemented | `monitoring/mod.rs` |
 | DSP-09 | Screens 1-4 shall show whether a vessel is on the coaster. | Implemented | `monitoring_screen_1.rs` to `_4.rs` |
-| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Partial | Input does not turn it on again during calibration or on a full-screen error. |
-| DSP-11 | When the daily target is reached, the device shall celebrate once a day. The user shall be able to choose the screen and LEDs for a short time, the screen only, an LED pattern until midnight, or nothing. | Planned | TN: Monitoring functionality. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| DSP-10 | The display shall turn off after a settable period of inactivity and turn on again on user input. | Implemented | `hmi/display.rs`, `application_manager.rs`. The input that turns it on does nothing else |
+| DSP-11 | When the daily target is reached, the device shall celebrate once a day. The user shall be able to choose the screen and LEDs for a short time, the screen only, an LED pattern until midnight, or nothing. | Planned | TN: Monitoring functionality. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | DSP-12 | A screen shall show progress against the target "flight path". | Planned | TN: Display ideas |
 | DSP-13 | A screen shall show consumption rate over the last N hours as a bar graph. | Planned | TN: Display ideas |
 | DSP-14 | The top status bar shall include a cup status icon. | Planned | TN: Display ideas |
-| DSP-15 | The device shall show the total of each of the last 7 or 28 days as a bar graph, with the target. | Planned | TN: Historical log. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| DSP-16 | The user shall be able to build custom screens from standard widgets on the web page, and send them to the device. | Planned | TN: Monitoring functionality. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| DSP-15 | The device shall show the total of each of the last 7 or 28 days as a bar graph, with the target. | Planned | TN: Historical log. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| DSP-16 | The user shall be able to build custom screens from standard widgets on the web page, and send them to the device. | Planned | TN: Monitoring functionality. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | DSP-17 | The top status bar shall show a warning icon from when the scale fails until a vessel is next placed with the scale working. | Implemented | `monitoring/top_status_bar.rs`, `drink_monitoring.rs` |
 | DSP-18 | The screen shall show the effect of an input within 200 ms, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/display.rs`, `display_bus.rs` in `smartcoaster-shared-utils` |
 | DSP-19 | While the screen is on, a disturbed picture shall be corrected within 2 s, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/changed_rows.rs` |
@@ -111,7 +111,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | SET-13 | The device shall leave the settings menu after a period of inactivity. | Planned | TN: Settings menu |
 | SET-14 | The user shall be able to restore factory settings. | Planned | TN: Sys config, NVM |
 | SET-15 | The user shall be able to set the most weight that counts as an empty coaster after a scale error, from 10 to 999 g. | Implemented | `CORE/storage/settings/mod.rs`, `settings_screens/set_number.rs` |
-| SET-16 | Holding the button on the monitoring screen shall open the settings menu. The screen shall show progress while the button is held. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| SET-16 | Holding the button on the monitoring screen shall open the settings menu. The screen shall show progress while the button is held. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 6. LEDs (LED)
 
@@ -120,16 +120,16 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | LED-01 | While monitoring, the LED ring shall show how the last-hour rate compares with the target rate: green down to 50 ml/hour below, amber from 50 to 200 below, and red, moving faster, beyond 200 below. | Implemented | `CORE/application/led_manager.rs`. In the final hour before the target time, the remaining amount is used instead. While a scale error is shown, the error pattern of LED-02 is used. |
 | LED-02 | The LEDs shall have distinct patterns for settings, calibration steps, test mode, About and errors. | Implemented | `led_manager.rs` |
 | LED-03 | LED animations shall update 240 times per second. | Implemented | `led_manager.rs` |
-| LED-04 | The LEDs shall remind the user when a set time has passed since the last drink. The user shall be able to choose: never, always, or only when behind target; whether a drink, a drink or a press, or time ends it; and the snooze and alert times. | Planned | TN: Feature list. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| LED-05 | When the vessel is missing, the LEDs shall become more vigorous in steps, at times that the user can set. | Planned | TN: Behaviours when vessel is missing. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| LED-06 | The user shall be able to set an LED inactivity timeout. | Deferred | TN: Settings menu. Replaced by TIM-08 ([DR-0066](decisions/DR-0066-feature-roadmap.md)). |
+| LED-04 | The LEDs shall remind the user when a set time has passed since the last drink. The user shall be able to choose: never, always, or only when behind target; whether a drink, a drink or a press, or time ends it; and the snooze and alert times. | Planned | TN: Feature list. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| LED-05 | When the vessel is missing, the LEDs shall become more vigorous in steps, at times that the user can set. | Planned | TN: Behaviours when vessel is missing. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| LED-06 | The user shall be able to set an LED inactivity timeout. | Deferred | TN: Settings menu. Replaced by TIM-08 ([DR-0068](decisions/DR-0068-feature-roadmap.md)). |
 | LED-07 | The user shall be able to turn the missing-vessel indication on or off. | Planned | TN: Settings menu |
 | LED-08 | The user shall be able to turn the outside-target indication on or off. | Planned | TN: Settings menu |
 | LED-09 | The user shall be able to choose LED patterns without motion. | Planned | TN: Settings menu |
 | LED-10 | The user shall be able to set the thresholds in LED-01. | Planned | TN: Settings menu |
-| LED-11 | The user shall be able to choose the colours in LED-01. | Planned | TN: "colour selection?". [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| LED-11 | The user shall be able to choose the colours in LED-01. | Planned | TN: "colour selection?". [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | LED-12 | The LEDs shall change smoothly between states. | Planned | TN: low priority |
-| LED-13 | When several LED signals are due at once, the device shall show the one that comes first in a fixed order of priority. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| LED-13 | When several LED signals are due at once, the device shall show the one that comes first in a fixed order of priority. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 7. Time (TIM)
 
@@ -137,13 +137,13 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 |---|---|---|---|
 | TIM-01 | The device shall keep the date and time in a DS3231 real-time clock. | Implemented | `CORE/rtc` |
 | TIM-02 | The user shall be able to set the date and time. | Implemented | `settings_screens/set_date_time.rs` |
-| TIM-03 | The user shall be able to set the time zone as an offset from UTC. | Planned | TN: Timezones, Sys config. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| TIM-04 | The device shall adjust for daylight saving time by a rule that the user chooses: none, EU or US. | Planned | TN: Timezones. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| TIM-03 | The user shall be able to set the time zone as an offset from UTC. | Planned | TN: Timezones, Sys config. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| TIM-04 | The device shall adjust for daylight saving time by a rule that the user chooses: none, EU or US. | Planned | TN: Timezones. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | TIM-05 | The user shall be able to choose the time display format. | Planned | TN: Timezones |
 | TIM-06 | The device shall offer a visual alarm. | Proposed | TN: Feature list |
-| TIM-07 | The device shall offer a Pomodoro mode with work and break times that the user can set. The LEDs shall show the time left, and each break shall prompt a drink. Drinks shall still be counted. | Planned | TN: Feature list. [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| TIM-08 | The user shall be able to set a daily quiet time, or none. During it, the progress LEDs, reminders and display shall be off. Input shall turn on the display. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| TIM-09 | The device shall accept a full time zone specification string over USB, and use it in place of TIM-03 and TIM-04. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| TIM-07 | The device shall offer a Pomodoro mode with work and break times that the user can set. The LEDs shall show the time left, and each break shall prompt a drink. Drinks shall still be counted. | Planned | TN: Feature list. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| TIM-08 | The user shall be able to set a daily quiet time, or none. During it, the progress LEDs, reminders and display shall be off. Input shall turn on the display. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| TIM-09 | The device shall accept a full time zone specification string over USB, and use it in place of TIM-03 and TIM-04. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 8. Storage and data (NVM)
 
@@ -160,8 +160,8 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | NVM-09 | The device shall show storage status in the system settings. | Planned | TN: Sys config |
 | NVM-10 | The user shall be able to transfer the consumption history over USB. | Planned | TN: Historical log. Confirmed as planned in review. |
 | NVM-11 | The device shall stream live consumption data over USB to a local web page. | Planned | TN: Feature list. Confirmed as planned in review. |
-| NVM-12 | The device shall store a summary of each day, with the total and the target, for longer than the log in NVM-04. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| NVM-13 | The device shall let a computer read and change the settings, and set the clock, over USB. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| NVM-12 | The device shall store a summary of each day, with the total and the target, for longer than the log in NVM-04. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| NVM-13 | The device shall let a computer read and change the settings, and set the clock, over USB. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 9. Bootloader and firmware update (BOOT)
 
@@ -193,9 +193,9 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | HOST-06 | The host tools shall refuse a firmware file that is too large for the device, before sending anything. | Implemented | `smartcoaster-host-core/src` |
 | HOST-07 | The host tools shall stop with a message that says what to do when the device does not answer. | Implemented | `smartcoaster-host-core/src`, `firmware-loader-cli/src`, `web-interface/index.html` |
 | HOST-08 | If the device uses a newer update protocol and sends a message that the host tool does not know, the tool shall say that a newer tool is needed. | Implemented | `smartcoaster-host-core/src`, `firmware-loader-cli/src` |
-| HOST-09 | The web page shall let the user read and change the settings, and set the clock from the computer. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| HOST-10 | The web page shall show live consumption and the stored history as charts, and let the user save the history as a file. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
-| HOST-11 | A program for Linux, Windows and macOS shall publish the live data to an MQTT broker, so that Home Assistant finds the coaster by itself. | Planned | [DR-0066](decisions/DR-0066-feature-roadmap.md) |
+| HOST-09 | The web page shall let the user read and change the settings, and set the clock from the computer. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| HOST-10 | The web page shall show live consumption and the stored history as charts, and let the user save the history as a file. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
+| HOST-11 | A program for Linux, Windows and macOS shall publish the live data to an MQTT broker, so that Home Assistant finds the coaster by itself. | Planned | [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 
 ## 11. System, diagnostics and build (SYS)
 
