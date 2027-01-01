@@ -130,6 +130,7 @@ const ERASED: u8 = 0xFF;
 pub struct RamFlash {
     memory: Arc<Mutex<Vec<u8>>>,
     writes_fail: Arc<AtomicBool>,
+    next_write_fails: Arc<AtomicBool>,
     erases_fail: Arc<AtomicBool>,
     /// How much more can be written before the power is lost
     steps_left: Arc<AtomicUsize>,
@@ -168,6 +169,7 @@ impl RamFlash {
         Self {
             memory: Arc::new(Mutex::new(vec![ERASED; bytes as usize])),
             writes_fail: Arc::default(),
+            next_write_fails: Arc::default(),
             erases_fail: Arc::default(),
             steps_left: Arc::new(AtomicUsize::new(usize::MAX)),
             erases: Arc::default(),
@@ -239,6 +241,16 @@ impl RamFlash {
         self.writes_fail.store(fail, Ordering::Relaxed);
     }
 
+    /// Makes only the next write or erase fail and change nothing.
+    pub fn fail_next_write(&self) {
+        self.next_write_fails.store(true, Ordering::Relaxed);
+    }
+
+    /// Gives whether the write that `fail_next_write` asked for has failed.
+    pub fn has_failed_write(&self) -> bool {
+        !self.next_write_fails.load(Ordering::Relaxed)
+    }
+
     /// Like `set_writes_fail`, for erases only.
     pub fn set_erases_fail(&self, fail: bool) {
         self.erases_fail.store(fail, Ordering::Relaxed);
@@ -246,7 +258,8 @@ impl RamFlash {
 
     fn check_writable(&self) -> Result<(), RamFlashError> {
         self.check_power()?;
-        if self.writes_fail.load(Ordering::Relaxed) {
+        let fails_once = self.next_write_fails.swap(false, Ordering::Relaxed);
+        if fails_once || self.writes_fail.load(Ordering::Relaxed) {
             return Err(RamFlashError::Failed);
         }
         Ok(())

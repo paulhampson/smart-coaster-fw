@@ -17,8 +17,8 @@
 use crate::logging::error;
 use crate::storage::error_log::store::store_errors;
 use crate::storage::error_log::{ErrorKind, SharedErrorLog};
-use crate::storage::historical::manager::process_log_queues;
-use crate::storage::settings::accessor::process_save_queue;
+use crate::storage::historical::manager::{is_log_write_waiting, process_log_queues};
+use crate::storage::settings::accessor::{is_save_waiting, process_save_queue};
 use crate::storage::storage_manager::StorageManager;
 use core::ops::Range;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -38,8 +38,16 @@ pub async fn process_waiting<E>(
 ) {
     // Looked at first, so that everything from before the request is written
     let is_update_mode_wanted = UPDATE_MODE_REQUEST.try_take().is_some();
-    process_save_queue(nv_storage).await;
-    process_log_queues(nv_storage).await;
+    loop {
+        process_save_queue(nv_storage).await;
+        process_log_queues(nv_storage).await;
+        // A failed write leaves the ones behind it for the next pass. There is none after a restart. This ends, because
+        // the one that failed is not tried again
+        let is_done = !is_save_waiting().await && !is_log_write_waiting().await;
+        if is_done || !is_update_mode_wanted {
+            break;
+        }
+    }
     store_errors(nv_storage, error_log_area, error_log).await;
     if is_update_mode_wanted && start_update_mode().is_err() {
         error!("Unable to start update mode");

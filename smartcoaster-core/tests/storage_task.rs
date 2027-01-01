@@ -36,8 +36,9 @@ use smartcoaster_core::storage::storage_manager::{StorageManager, StoredLogConfi
 use smartcoaster_core::storage::storage_task::{UPDATE_MODE_REQUEST, process_waiting};
 use smartcoaster_test_macros::req;
 
-/// Where the LED brightness is among the settings
+/// Where the brightness of the LEDs and of the display is among the settings
 const BRIGHTNESS_KEY: u16 = 2;
+const DISPLAY_BRIGHTNESS_KEY: u16 = 3;
 const SETTINGS: Range<u32> = 0..2 * SECTOR_SIZE as u32;
 const ERRORS: Range<u32> = SETTINGS.end..SETTINGS.end + 4 * SECTOR_SIZE as u32;
 const LOG: Range<u32> = ERRORS.end..ERRORS.end + 4 * SECTOR_SIZE as u32;
@@ -53,9 +54,9 @@ fn log_config() -> StoredLogConfig {
 async fn after_a_restart(flash: &RamFlash) -> (usize, Option<SettingValue>) {
     let mut storage = Storage::new();
     storage.initialise(flash.copy(), SETTINGS).await;
-    let mut drinks = [[0; DATA_BUFFER_SIZE]; 5];
+    let mut drinks = [[0; DATA_BUFFER_SIZE]; 10];
     let config = log_config();
-    let count = storage.get_log_items(&config, 0, 5, &mut drinks);
+    let count = storage.get_log_items(&config, 0, 10, &mut drinks);
     let count = count.await.unwrap();
     (
         count,
@@ -130,5 +131,37 @@ fn what_is_waiting_is_written_before_update_mode_starts() {
         assert_eq!(logged(), after);
         run(Ok(())).await;
         assert_eq!(starts.get(), 2);
+
+        // Only the write that fails is lost, not what waits behind it
+        let save = async |id, value| {
+            let value = SettingValue::SmallUInt(value);
+            FlashSettingsAccessor.save_setting(id, value).await.unwrap();
+        };
+        save(SettingsAccessorId::SystemLedBrightness, 3).await;
+        save(SettingsAccessorId::SystemDisplayBrightness, 9).await;
+        for _ in 0..2 {
+            log.log_simple_data(StoredDataValue::UInt(250)).await;
+        }
+        flash.fail_next_write();
+        UPDATE_MODE_REQUEST.signal(());
+        run(Ok(())).await;
+        assert!(flash.has_failed_write());
+        assert_eq!(starts.get(), 3);
+        let expected = (4, Some(SettingValue::SmallUInt(2)));
+        assert_eq!(after_a_restart(&flash).await, expected);
+        let mut storage = storage.lock().await;
+        let display = storage.read_key_value_pair(DISPLAY_BRIGHTNESS_KEY).await;
+        assert_eq!(display.unwrap(), Some(SettingValue::SmallUInt(9)));
+        drop(storage);
+
+        for _ in 0..3 {
+            log.log_simple_data(StoredDataValue::UInt(250)).await;
+        }
+        flash.fail_next_write();
+        UPDATE_MODE_REQUEST.signal(());
+        run(Ok(())).await;
+        assert!(flash.has_failed_write());
+        assert_eq!(starts.get(), 4);
+        assert_eq!(after_a_restart(&flash).await.0, 4 + 2);
     });
 }
