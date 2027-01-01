@@ -632,8 +632,12 @@ where
     /// The newest first. Each is found again by its number, because the log cannot stay locked while a line is sent.
     async fn list_errors(&self, replies: &mut Replies<'_, impl Connection>) {
         let mut before = u32::MAX;
-        let next =
-            |before| ERROR_LOG.with(|log| log.newest_first().find(|error| error.number < before));
+        let next = |before| {
+            ERROR_LOG.with(|log| {
+                let number = log.numbers_newest_first().find(|number| *number < before)?;
+                log.get(number)
+            })
+        };
         while let Some(error) = next(before) {
             before = error.number;
             let (count, name) = (error.count, error.name());
