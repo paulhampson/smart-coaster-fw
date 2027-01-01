@@ -25,6 +25,7 @@ use crate::hmi::messaging::{
     HmiChannelSubscriber, HmiMessage, UiActionChannelSubscriber, UiRequestMessage,
 };
 use crate::logging::{Debug2Format, debug, trace, warn};
+use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::storage::settings::SettingsAccessorId;
 use crate::weight::WeighingSystem;
 use embassy_futures::select::{Either, select};
@@ -231,6 +232,7 @@ where
                             self.clear_out_hmi_rx(&mut hmi_subscriber).await;
                         }
                         Err(_) => {
+                            ERROR_LOG.happen(ErrorKind::CalibrationFailed);
                             self.manage_error("Scale calibration failed").await;
                         }
                     }
@@ -243,6 +245,11 @@ where
                             &mut hmi_subscriber,
                             next_state,
                         )
+                        .await;
+                }
+                ApplicationState::ErrorLog => {
+                    next_state = self
+                        .error_log_screen(&mut ui_action_receiver, &mut hmi_subscriber)
                         .await;
                 }
                 ApplicationState::AboutScreen => {
@@ -406,7 +413,8 @@ where
                                 ),
                             );
                         }
-                        UiRequestMessage::ClearHistoricalConsumptionLog() => {}
+                        UiRequestMessage::ClearHistoricalConsumptionLog()
+                        | UiRequestMessage::ClearErrorLog => {}
                     }
                 }
                 Either::Second(hmi_message) => {
@@ -505,6 +513,33 @@ where
         }
     }
 
+    async fn error_log_screen(
+        &mut self,
+        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
+        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+    ) -> ApplicationState {
+        self.update_application_state(ApplicationState::ErrorLog)
+            .await;
+        loop {
+            let ui_or_hmi = select(
+                ui_action_subscriber.next_message_pure(),
+                hmi_subscriber.next_message_pure(),
+            )
+            .await;
+
+            match ui_or_hmi {
+                Either::First(ui_action_message) => {
+                    if let UiRequestMessage::ChangeState(new_state) = ui_action_message {
+                        return new_state;
+                    }
+                }
+                Either::Second(hmi_message) => {
+                    self.publish_application_hmi_message(hmi_message).await;
+                }
+            }
+        }
+    }
+
     async fn time_entry_screen(
         &mut self,
         ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
@@ -581,6 +616,9 @@ where
                     if let UiRequestMessage::ClearHistoricalConsumptionLog() = ui_action_message {
                         self.app_publisher
                             .publish_immediate(ApplicationMessage::ClearHistoricalConsumptionLog);
+                    }
+                    if ui_action_message == UiRequestMessage::ClearErrorLog {
+                        ERROR_LOG.clear();
                     }
                     if let UiRequestMessage::ChangeState(new_state) = ui_action_message {
                         return new_state;

@@ -40,8 +40,8 @@ use std::time::{Duration, Instant};
 
 const CHIP: &str = "RP2040";
 const SPEED_KHZ: u32 = 10_000;
-/// Flash that is erased before a run: the state of the bootloader, and the settings and history
-pub const ERASED: [(u64, usize); 2] = [(0x1001_0000, 0x1000), (0x10DF_6000, 0x20_A000)];
+/// Flash that is erased before a run: the state of the bootloader, and the settings, the history and the error log
+pub const ERASED: [(u64, usize); 2] = [(0x1001_0000, 0x1000), (0x10DF_2000, 0x20_E000)];
 const SECTOR: usize = 0x1000;
 const FLASH_ERASED: u32 = 0xFFFF_FFFF;
 

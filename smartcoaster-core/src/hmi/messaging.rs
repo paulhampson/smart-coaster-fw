@@ -30,6 +30,7 @@ pub enum UiRequestMessage {
     ChangeDisplayBrightness(u8),
     ChangeDisplayTimeout(u8),
     ClearHistoricalConsumptionLog(),
+    ClearErrorLog,
 }
 
 const CHANNEL_DEPTH: usize = 20;

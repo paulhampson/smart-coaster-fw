@@ -27,6 +27,7 @@ use crate::hmi::screens::monitoring::MAX_SCREENS;
 use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
 use crate::hmi::screens::settings_screens::about::BuildInfo;
 use crate::rtc::accessor::{RtcAccessor, set_date_time};
+use crate::storage::error_log::{ERROR_LOG, ErrorEnd};
 use crate::storage::historical::manager::{LOG_STORE, process_log_queues};
 use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
 use crate::storage::settings::accessor::{FlashSettingsAccessor, is_save_waiting};
@@ -282,6 +283,10 @@ where
                 Ok(count) => self.dump_log(count, replies).await,
                 Err(_) => Err(BAD_ARGUMENT),
             },
+            ["errors"] => {
+                self.list_errors(replies).await;
+                Ok(())
+            }
             ["display", "info"] => {
                 let number = self.display.read().map(|frame| frame.number);
                 let (on, contrast) = (self.display.is_on(), self.display.contrast());
@@ -622,6 +627,29 @@ where
         let read = storage.read_log(&self.log, send).await;
         read.map_err(|_| STORAGE)?;
         outcome
+    }
+
+    /// The newest first. Each is found again by its number, because the log cannot stay locked while a line is sent.
+    async fn list_errors(&self, replies: &mut Replies<'_, impl Connection>) {
+        let mut before = u32::MAX;
+        let next =
+            |before| ERROR_LOG.with(|log| log.newest_first().find(|error| error.number < before));
+        while let Some(error) = next(before) {
+            before = error.number;
+            let (count, name) = (error.count, error.name());
+            let mut times = String::<48>::new();
+            let _ = match error.first {
+                Some(first) => write!(times, "from={first:?}"),
+                None => write!(times, "from=unknown"),
+            };
+            let _ = match error.end {
+                ErrorEnd::Now => write!(times, " to=now"),
+                ErrorEnd::At(end) => write!(times, " to={end:?}"),
+                ErrorEnd::NotKnown => write!(times, " to=unknown"),
+            };
+            let line = format_args!("number={before} {times} count={count} error={name}");
+            replies.data(line).await;
+        }
     }
 
     /// Adds records of no consumption, one minute apart, the last of them now.

@@ -25,6 +25,7 @@ use hardware::Flash;
 use smartcoaster_core::drink_monitor::log_data::DrinkMonitorLogData;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions::Daily;
 use smartcoaster_core::storage::historical::LogEncodeDecode;
+use smartcoaster_core::storage::layout;
 use smartcoaster_core::storage::storage_manager::{
     StorageManager, StorageManagerSequentialStorage, StoredLogConfig,
 };
@@ -34,18 +35,16 @@ use smartcoaster_test_macros::req;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-const LOG_SIZE: u32 = 0x20_0000;
-
 /// Flash with an entry for each of these drinks in the log. The time is 07:00 on 14 March 2026.
 fn flash_with(drinks: &[f32]) -> Vec<u8> {
-    let flash = Flash::new(Vec::new(), LOG_SIZE as usize);
+    let flash = Flash::new(Vec::new(), layout::PARTITION.len());
     let log = StoredLogConfig {
-        storage_range: 0..LOG_SIZE,
+        storage_range: layout::CONSUMPTION_LOG,
         allow_overwrite_old: true,
     };
     let write = async {
         let mut storage = StorageManagerSequentialStorage::new();
-        storage.initialise(flash.clone(), 0..LOG_SIZE).await;
+        storage.initialise(flash.clone(), layout::SETTINGS).await;
         for drink in drinks {
             let mut entry = [0; 64];
             entry[..5].copy_from_slice(&[0xEA, 0x07, 3, 14, 7]);

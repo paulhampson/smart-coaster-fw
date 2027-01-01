@@ -100,6 +100,8 @@ const DEVICE_AND_SYSTEM: &[&str] = &[
     "Empty up to",
     "Test Mode",
     "Heap Status",
+    "Error Log",
+    "Clear Error Log",
     "Back",
 ];
 const HEADING: &str = "";

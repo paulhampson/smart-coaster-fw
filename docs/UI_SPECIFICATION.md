@@ -105,7 +105,7 @@ stateDiagram-v2
     }
     Settings --> Screen: select an action
     Screen --> Settings: done
-    state "Target, Target time, Confirmation,<br/>Date and time, Calibration, Empty limit,<br/>Test mode, Heap status, About" as Screen
+    state "Target, Target time, Confirmation,<br/>Date and time, Calibration, Empty limit,<br/>Test mode, Heap status, Error log, About" as Screen
     Screen --> Error: scale failure in<br/>calibration or test mode
     Error --> [*]: restart needed
 ```
@@ -220,6 +220,8 @@ below it.
 | | Empty up to | Action | Empty limit screen (7.1) | 30 g |
 | | Test Mode | Action | Test screen (7.5) | |
 | | Heap Status | Action | Heap screen (7.5) | |
+| | Error Log | Action | Error log screen (7.8) | |
+| | Clear Error Log | Action | Confirmation screen (7.3) | |
 | | Back | Back | Settings | |
 
 ### 6.2 Behaviour
@@ -276,9 +278,11 @@ below it.
 
 ![Confirmation](images/ui/confirm.png)
 
-Shown before clearing the logged data. `[No]` is highlighted first (SET-10). Turning either way swaps between
-`[Yes]` and `[No]`. Both return to the settings menu. `[Yes]` also clears the log and sets the day's total and
-last-hour figure to 0.
+Shown before clearing the logged data, and before clearing the error log. `[No]` is highlighted first (SET-10). Turning
+either way swaps between `[Yes]` and `[No]`. Both return to the settings menu. For the logged data, `[Yes]` also clears
+the log and sets the day's total and last-hour figure to 0. For the error log, `[Yes]` only clears that log.
+
+![Confirmation for the error log](images/ui/confirm-error-log.png)
 
 ### 7.4 Calibration
 
@@ -340,6 +344,38 @@ lines below, and up beside the first row if there are lines above. Press to leav
 | `Scale reading failed` | The scale failed in test mode |
 
 Both error screens ignore all input. The coaster must be restarted.
+
+### 7.8 Error log
+
+| An error that has ended | One that has not | Power lost during it |
+|---|---|---|
+| ![Ended](images/ui/error-log-ended.png) | ![Not ended](images/ui/error-log-now.png) | ![Power lost](images/ui/error-log-power-lost.png) |
+
+| One with no length | No errors |
+|---|---|
+| ![One moment](images/ui/error-log-moment.png) | ![No errors](images/ui/error-log-none.png) |
+
+Shows one error at a time, the newest first. The log keeps the newest 100 (NVM-08).
+
+| Shown as | Logged when | Ends when |
+|---|---|---|
+| `Scale not answering` | A regular reading fails | A regular reading works |
+| `Calibration failed` | The scale fails during calibration, or the mass is not detected | At once |
+| `Clock not answering` | The clock cannot be read | It can be read |
+| `Clock was not set` | A new date and time cannot be stored in the clock | At once |
+| `Display not answering` | A picture cannot be sent to the display | One can be sent |
+| `Setting not saved` | A setting cannot be written to flash | At once |
+| `Drink log not written` | An entry of the consumption log is lost | At once |
+| `Drink log not read` | The consumption log cannot be read | At once |
+| `Unknown error` | Newer firmware logged an error that this firmware does not know | |
+
+- Turn clockwise for an older error, and back for a newer one. It stops at each end. A new error does not change which
+  one is shown.
+- Press to leave.
+- The same error again within an hour adds to its entry, which has the first and last time and counts how often it
+  happened.
+- An error with no length shows `At` in place of `From` and `To`, if it happened once.
+- A time that is not known is shown as `not known`.
 
 ## 8. LED ring
 

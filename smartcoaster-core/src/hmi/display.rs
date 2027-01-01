@@ -26,6 +26,7 @@ use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeri
 use crate::hmi::screens::settings_screens::about::{AboutScreen, BuildInfo};
 use crate::hmi::screens::settings_screens::calibration::CalibrationScreens;
 use crate::hmi::screens::settings_screens::confirmation::ConfirmationScreen;
+use crate::hmi::screens::settings_screens::error_log::ErrorLogScreen;
 use crate::hmi::screens::settings_screens::heap_status::HeapStatusScreen;
 use crate::hmi::screens::settings_screens::set_date_time::SetDateTimeScreen;
 use crate::hmi::screens::settings_screens::set_number::SetNumberScreen;
@@ -34,6 +35,7 @@ use crate::hmi::screens::settings_screens::test_mode::TestModeScreen;
 use crate::hmi::screens::{UiDrawer, UiInput, UiInputHandler};
 use crate::logging::{Debug2Format, debug, error, trace, warn};
 use crate::rtc::accessor::RtcAccessor;
+use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::storage::settings::{
     DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
     SettingsAccessorId,
@@ -69,6 +71,7 @@ where
     test_mode_screen: TestModeScreen,
     monitoring_screen: MonitoringScreen<'a, SA>,
     heap_status_screen: HeapStatusScreen,
+    error_log_screen: ErrorLogScreen,
     calibration_screens: CalibrationScreens,
     set_date_time_screen: SetDateTimeScreen<'a, SA>,
     number_setting_screen: SetNumberScreen<'a, SA>,
@@ -96,9 +99,9 @@ where
     ) -> Self {
         let _ = display.init().map_err(|_| error!("Failed to init display"));
         display.clear();
-        let _ = display
-            .flush()
-            .map_err(|_| error!("Failed to flush display"));
+        let flushed = display.flush();
+        ERROR_LOG.report(ErrorKind::DisplayNotAnswering, &flushed);
+        let _ = flushed.map_err(|_| error!("Failed to flush display"));
 
         let rtc_accessor =
             RtcAccessor::new().unwrap_or_else(|_| panic!("Failed to get RTC accessor"));
@@ -116,6 +119,7 @@ where
             test_mode_screen: TestModeScreen::new(),
             monitoring_screen: MonitoringScreen::new(settings).await,
             heap_status_screen: HeapStatusScreen::new(),
+            error_log_screen: ErrorLogScreen::new(),
             calibration_screens: CalibrationScreens::new(),
             set_date_time_screen: SetDateTimeScreen::new(
                 "Default",
@@ -304,6 +308,17 @@ where
             self.setup_consumption_log_reset_confirmation().await;
         }
 
+        if display_state == ApplicationState::ConfirmationScreen(ConfirmationId::ClearErrorLog) {
+            self.confirmation_screen = ConfirmationScreen::new(
+                "",
+                "Are you sure you wish to clear the error log?",
+                UiRequestMessage::ClearErrorLog,
+            );
+        }
+        if display_state == ApplicationState::ErrorLog {
+            self.error_log_screen = ErrorLogScreen::new();
+        }
+
         if let ApplicationState::SetSystemDateTime = display_state {
             self.setup_system_date_time_setting().await;
         }
@@ -346,6 +361,7 @@ where
             ApplicationState::HeapStatus => {
                 self.heap_status_screen.draw(&mut self.display).unwrap()
             }
+            ApplicationState::ErrorLog => self.error_log_screen.draw(&mut self.display).unwrap(),
             ApplicationState::Calibration => {
                 self.calibration_screens.draw(&mut self.display).unwrap()
             }
@@ -367,9 +383,9 @@ where
             }
         }
 
-        self.display
-            .flush()
-            .unwrap_or_else(|_| error!("Display flush failed"));
+        let flushed = self.display.flush();
+        ERROR_LOG.report(ErrorKind::DisplayNotAnswering, &flushed);
+        flushed.unwrap_or_else(|_| error!("Display flush failed"));
         self.last_display_update = Instant::now();
     }
 
@@ -396,6 +412,11 @@ where
             }
             ApplicationState::HeapStatus => {
                 self.heap_status_screen
+                    .ui_input_handler(input, &self.ui_action_publisher)
+                    .await
+            }
+            ApplicationState::ErrorLog => {
+                self.error_log_screen
                     .ui_input_handler(input, &self.ui_action_publisher)
                     .await
             }

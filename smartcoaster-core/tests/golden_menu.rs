@@ -39,7 +39,7 @@ async fn add_page(golden: &mut Golden, screens: &Screens, page: &str, items: &[(
 }
 
 #[test]
-#[req("SET-03", "SET-04", "SET-05", "SET-15")]
+#[req("SET-03", "SET-04", "SET-05", "SET-15", "NVM-08")]
 fn menu_screens_match_their_references() {
     let mut golden = Golden::new("menu");
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
@@ -66,7 +66,7 @@ fn menu_screens_match_their_references() {
         // Back, then to the second item, and in
         screens.input(".+.").await;
         // The options start from the ones used when nothing is stored
-        let device_and_system: [(&str, &[&str]); 9] = [
+        let device_and_system: [(&str, &[&str]); 11] = [
             ("led-brightness", &["medium", "high", "max", "off", "low"]),
             ("brightness", &["medium", "high", "low"]),
             ("display-timeout", &["30", "60", "5", "10", "15"]),
@@ -75,6 +75,8 @@ fn menu_screens_match_their_references() {
             ("empty-limit", &[]),
             ("test-mode", &[]),
             ("heap-status", &[]),
+            ("error-log", &[]),
+            ("clear-error-log", &[]),
             ("back", &[]),
         ];
         add_page(&mut golden, &screens, "device", &device_and_system).await;
@@ -114,7 +116,7 @@ fn the_highlight_stays_where_it_was_after_another_screen() {
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
         open(&screens).await;
         // Heap Status
-        screens.input("+.--").await;
+        screens.input("+.----").await;
         let before = pixels(&screens.frame().await);
         screens.input(".").await;
         screens.state(ApplicationState::HeapStatus).await;
@@ -137,7 +139,7 @@ fn back_highlights_the_page_that_was_open() {
 }
 
 /// The items of Device & System. The three headings are not among them.
-const DEVICE_AND_SYSTEM_ITEMS: usize = 9;
+const DEVICE_AND_SYSTEM_ITEMS: usize = 11;
 
 #[test]
 #[req("SET-04")]

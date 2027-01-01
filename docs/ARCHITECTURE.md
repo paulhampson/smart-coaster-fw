@@ -186,7 +186,7 @@ The modules are in `smartcoaster-core`. The last column shows what the applicati
 | `led` | Draws LED animations and sends them to the LED ring. | `Ws2812Output`, which sends colours to the LED ring |
 | `weight` | HX711 driver, noise reduction, tare and calibration. | - |
 | `rtc` | Reads and sets the clock and shares the time. | - |
-| `storage` | Flash access, settings and the consumption log. | The flash device `NV_STORAGE`, and where the log is in flash |
+| `storage` | Flash access, settings, the consumption log and the error log. | The flash device `NV_STORAGE`, and where the log is in flash |
 | `test_cli` | The commands that system tests use. Compiled only with the `test-cli` feature, which no released image has. | In the test image only: the USB serial port, the overrides of the input pins, and the heap and stack measurements. `hooks.rs` is where the test image joins in. In a release it does nothing |
 
 The arrows show which modules use code from which others.
@@ -202,6 +202,7 @@ flowchart TD
     hmi --> drink_monitor
     hmi --> rtc
     hmi --> storage
+    rtc --> storage
     drink_monitor --> application
     drink_monitor --> hmi
     drink_monitor --> weight
@@ -455,6 +456,7 @@ numbers are usable queue slots; `heapless` queues hold one less than their decla
 
 `memory_common.x` defines the layout and both `memory.x` files include it, so the bootloader and application
 agree. `FLASH_SIZE` and the storage sizes are repeated as constants in the Rust code and must be changed together.
+The storage sizes are in `CORE/storage/layout.rs`.
 
 | Start | End | Size | Region |
 |---|---|---|---|
@@ -463,13 +465,14 @@ agree. `FLASH_SIZE` and the storage sizes are repeated as constants in the Rust 
 | `0x10010000` | `0x10011000` | 4 KB | Bootloader state |
 | `0x10011000` | `0x10211000` | 2 MB | Active partition: the running application |
 | `0x10211000` | `0x10412000` | 2 MB + 4 KB | DFU partition: new or previous firmware |
-| `0x10412000` | `0x10DF6000` | About 9.9 MB | Unused |
+| `0x10412000` | `0x10DF2000` | About 9.9 MB | Unused |
+| `0x10DF2000` | `0x10DF6000` | 16 KB | Error log |
 | `0x10DF6000` | `0x10FF6000` | 2 MB | Consumption log |
 | `0x10FF6000` | `0x10FFE000` | 32 KB | Former consumption log. Its records are moved at the first start after an update |
 | `0x10FFE000` | `0x11000000` | 8 KB | Settings |
 
 The DFU partition is one 4 KB page larger than the active one because the swap method needs a spare page.
-Settings and the log are outside both firmware partitions, so an update does not change them.
+Settings and the logs are outside both firmware partitions, so an update does not change them.
 
 RAM is 264 KB. The application has a 16 KB heap, set up at the start of `main`.
 
@@ -538,6 +541,19 @@ before old entries are moved. Reads are answered in the same way in that time, u
 Firmware up to v2026.1.0 had a 32 KB log at `0x10FF6000`. At start-up, before any request for the log, the storage task
 copies the entries it finds there to the end of the log, then erases them. If the power fails, the next start carries on.
 
+### 6.4 Error log
+
+Any task reports the start and end of an error to `ERROR_LOG`, which does not wait. It holds the newest 100 entries in RAM,
+and the storage task writes the changed ones to flash after each pass over the other queues. The screen reads the RAM.
+
+An entry has the kind of error, the first and last time, and how often it happened. The same error again within an hour
+adds to its entry. The hour is measured with the processor's timer. The start and first end are stored at once, and later
+changes at most every 10 minutes.
+
+In flash, entries are key/value pairs in `sequential_storage::map`. The key is the entry's number modulo 100, so a new entry
+replaces the oldest. Key 100 holds the number of the newest entry that the user has cleared. The numbers of the kinds of
+error are part of the stored format: add new ones at the end.
+
 ## 7. Application behaviour
 
 ### 7.1 Start-up
@@ -562,6 +578,7 @@ sequenceDiagram
     ST->>ST: mark_booted() confirms the firmware
     ST->>ST: Open the storage partition
     ST->>SS: Load all settings into the cache
+    ST->>ST: Load the error log
     Note over HP,DM: Tasks waiting for settings check every 200 ms
     SS-->>HP: Brightness, calibration
     SS-->>DI: Brightness, timeout, menu values
@@ -590,9 +607,10 @@ stateDiagram-v2
 
     Settings --> NumberEntry: Target
     Settings --> TimeEntry: Daily Target Time
-    Settings --> ConfirmationScreen: Clear logged data
+    Settings --> ConfirmationScreen: Clear logged data<br/>or Clear Error Log
     Settings --> SetSystemDateTime: Set Date/Time
     Settings --> HeapStatus: Heap Status
+    Settings --> ErrorLog: Error Log
     Settings --> AboutScreen: About
     Settings --> TestScreen: Test Mode
     Settings --> Calibration: Calibration
@@ -602,6 +620,7 @@ stateDiagram-v2
     ConfirmationScreen --> Settings: Yes or No
     SetSystemDateTime --> Settings: Save or Cancel
     HeapStatus --> Settings: button
+    ErrorLog --> Settings: button
     AboutScreen --> Settings: button
     TestScreen --> Settings: release after 2 s hold
     Calibration --> Settings: complete
@@ -1161,6 +1180,7 @@ release tag of that package version.
   - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
     and monitoring carries on once the scale works.
   - Display, clock and storage errors are logged, and the device carries on.
+  - Errors that the user may want to know about also go to the error log (section 6.4).
   - A panic in the application is reported over the debug probe and stops the device. No watchdog is started.
 - **Logging** uses `defmt` over RTT. The level is set by `DEFMT_LOG` in `.cargo/config.toml` and can be set for each
   module. A value in the shell comes first, except in the firmware that `cargo xtask` builds to test a coaster, which

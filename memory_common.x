@@ -24,9 +24,10 @@ _bootloader_update_partition_start = _bootloader_active_partition_end;
 _bootloader_update_partition_size = 2M + _page_size;
 _bootloader_update_partition_end = _bootloader_update_partition_start + _bootloader_update_partition_size;
 
-/* Application storage values - located at the end of flash */
+/* Application storage values - located at the end of flash. smartcoaster-core/src/storage/layout.rs has them too */
+_error_log_size = 16k;
 _historical_log_size = 2M;
 _former_log_size = 32k; /* The log of firmware up to v2026.1.0. The application moves its entries */
 _settings_storage_size = 8k;
-_app_nvm_total_size = _historical_log_size + _former_log_size + _settings_storage_size;
+_app_nvm_total_size = _error_log_size + _historical_log_size + _former_log_size + _settings_storage_size;
 _app_nvm_start = _end_of_flash_memory - _app_nvm_total_size;

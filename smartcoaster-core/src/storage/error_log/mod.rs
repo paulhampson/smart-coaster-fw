@@ -260,7 +260,7 @@ impl ErrorLog {
     pub fn start(&mut self, kind: ErrorKind, now: Instant) {
         let (time, uptime) = self.time(now);
         let recent = self.recent[kind as usize];
-        let same = recent.filter(|recent| now.duration_since(recent.at) <= SAME_ERROR);
+        let same = recent.filter(|recent| now.saturating_duration_since(recent.at) <= SAME_ERROR);
         // One that still lasts is the same error, however long ago it began
         let lasting = recent.filter(|recent| {
             self.entry(recent.number)
@@ -351,6 +351,17 @@ impl ErrorLog {
         self.entries_newest_first().map(|entry| entry.logged())
     }
 
+    /// Quicker than `newest_first`, because it works out no dates.
+    pub fn numbers_newest_first(&self) -> impl Iterator<Item = u32> {
+        self.entries_newest_first().map(|entry| entry.number)
+    }
+
+    pub fn get(&self, number: u32) -> Option<LoggedError> {
+        let mut entries = self.entries_newest_first();
+        let entry = entries.find(|entry| entry.number == number)?;
+        Some(entry.logged())
+    }
+
     fn entries_newest_first(&self) -> impl Iterator<Item = &Entry> {
         let oldest = self.newest.saturating_sub(CAPACITY as u32) + 1;
         let numbers = (oldest..=self.newest).rev();
@@ -368,7 +379,7 @@ impl ErrorLog {
     /// The time now, and whether it is the time since the start of the processor.
     fn time(&self, now: Instant) -> (Time, bool) {
         if let Some((time, read_at)) = self.clock {
-            let since = now.duration_since(read_at).as_secs();
+            let since = now.saturating_duration_since(read_at).as_secs();
             (Time::new(time + TimeDelta::seconds(since as i64)), false)
         } else if now.as_secs() < CLOCK_LIMIT_SECONDS {
             (Time(now.as_secs() as u32), true)
@@ -442,7 +453,8 @@ impl ErrorLog {
             let mut recent = self.recent.iter().flatten();
             let recent = recent.find(|recent| recent.number == entry.number);
             let stored_at = recent.and_then(|recent| recent.stored_at);
-            let may_change_soon = stored_at.is_some_and(|at| now.duration_since(at) < STORE_AGAIN);
+            let may_change_soon =
+                stored_at.is_some_and(|at| now.saturating_duration_since(at) < STORE_AGAIN);
             if entry.has(FIRST_IS_UPTIME | LAST_IS_UPTIME)
                 || may_change_soon && !entry.has(IS_URGENT)
             {

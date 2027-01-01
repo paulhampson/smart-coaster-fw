@@ -15,6 +15,7 @@
 pub mod about;
 pub mod calibration;
 pub mod confirmation;
+pub mod error_log;
 pub mod heap_status;
 pub mod set_date_time;
 pub mod set_number;
