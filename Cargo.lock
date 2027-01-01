@@ -3442,6 +3442,7 @@ name = "smartcoaster-shared-utils"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "ds323x",
  "embassy-time",
  "embedded-graphics",
  "embedded-hal 0.2.7",

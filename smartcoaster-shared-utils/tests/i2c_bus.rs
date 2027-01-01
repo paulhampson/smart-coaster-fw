@@ -11,21 +11,26 @@
 //
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
-//! UT-BUS: protection against a display that does not answer.
+//! UT-BUS: protection against a display or clock chip that does not answer.
 
 use core::convert::Infallible;
+use ds323x::interface::I2cInterface;
+use ds323x::{DateTimeAccess, Ds323x, Error, NaiveDate, NaiveDateTime, ic};
 use embassy_time::{Duration, Instant, MockDriver};
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
-use embedded_hal::i2c::{ErrorKind, ErrorType as I2cErrorType, NoAcknowledgeSource, Operation};
+use embedded_hal::i2c::{
+    Error as _, ErrorKind, ErrorType as I2cErrorType, NoAcknowledgeSource, Operation,
+};
 use embedded_hal_02::blocking::i2c::Write;
 use embedded_hal_async::i2c::I2c;
 use sh1106::{Builder, prelude::*};
 use smartcoaster_shared_utils::bootloader_screens::{
     BootloaderStatusMessage, draw_bootloader_screen,
 };
-use smartcoaster_shared_utils::display_bus::{
-    BUS_FREQUENCY_HZ, DataLine, TimeLimited, WRITE_LIMIT, WriteError, free_data_line,
+use smartcoaster_shared_utils::i2c_bus::{
+    CLOCK_TRANSFER_LIMIT, DISPLAY_FREQUENCY_HZ, DISPLAY_WRITE_LIMIT, DataLine, TimeLimited,
+    TransferError, free_data_line,
 };
 use smartcoaster_test_macros::req;
 use std::cell::RefCell;
@@ -196,21 +201,32 @@ fn clock() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// As the application and the bootloader set it up
+fn on_display_bus<B>(bus: B) -> TimeLimited<B> {
+    TimeLimited {
+        bus,
+        limit: DISPLAY_WRITE_LIMIT,
+    }
+}
+
 const NO_ANSWER: ErrorKind = ErrorKind::NoAcknowledge(NoAcknowledgeSource::Address);
 
-/// An I2C driver whose writes take a set time, or never finish. The clock moves each time that it is asked.
+/// An I2C driver whose transfers take a set time, or never finish. The clock moves each time that it is asked.
 struct Bus {
-    write_time: Option<Duration>,
+    transfer_time: Option<Duration>,
     result: Result<(), ErrorKind>,
     written: Vec<(u8, Vec<u8>)>,
+    /// What a read gives
+    to_read: Vec<u8>,
 }
 
 impl Bus {
-    fn new(write_time: Option<Duration>) -> Self {
+    fn new(transfer_time: Option<Duration>) -> Self {
         Self {
-            write_time,
+            transfer_time,
             result: Ok(()),
             written: Vec::new(),
+            to_read: Vec::new(),
         }
     }
 }
@@ -225,23 +241,28 @@ impl I2c for Bus {
         address: u8,
         operations: &mut [Operation<'_>],
     ) -> Result<(), ErrorKind> {
-        let [Operation::Write(bytes)] = operations else {
-            panic!("the display is only written to");
-        };
         let start = Instant::now();
         poll_fn(|_| {
-            if self.write_time.is_some_and(|time| start.elapsed() >= time) {
+            if self
+                .transfer_time
+                .is_some_and(|time| start.elapsed() >= time)
+            {
                 return Poll::Ready(());
             }
             assert!(
                 start.elapsed() < Duration::from_secs(10),
-                "the write is still waiting after 10 s"
+                "the transfer is still waiting after 10 s"
             );
             MockDriver::get().advance(Duration::from_micros(100));
             Poll::Pending
         })
         .await;
-        self.written.push((address, bytes.to_vec()));
+        for operation in operations {
+            match operation {
+                Operation::Write(bytes) => self.written.push((address, bytes.to_vec())),
+                Operation::Read(buffer) => buffer.copy_from_slice(&self.to_read),
+            }
+        }
         self.result
     }
 }
@@ -250,15 +271,21 @@ impl I2c for Bus {
 #[req("BOOT-11")]
 fn a_write_that_never_finishes_is_given_up() {
     let _clock = clock();
-    let mut bus = TimeLimited(Bus::new(None));
+    let mut bus = on_display_bus(Bus::new(None));
     let start = Instant::now();
-    assert_eq!(bus.write(DISPLAY_ADDRESS, &[0]), Err(WriteError::TimedOut));
+    assert_eq!(
+        bus.write(DISPLAY_ADDRESS, &[0]),
+        Err(TransferError::TimedOut)
+    );
     let taken = start.elapsed();
-    assert!(taken >= WRITE_LIMIT, "given up after {taken}");
-    assert!(taken <= WRITE_LIMIT + Duration::from_millis(1), "{taken}");
+    assert!(taken >= DISPLAY_WRITE_LIMIT, "given up after {taken}");
+    assert!(
+        taken <= DISPLAY_WRITE_LIMIT + Duration::from_millis(1),
+        "{taken}"
+    );
 
     // The bus works again
-    bus.0.write_time = Some(Duration::from_millis(1));
+    bus.bus.transfer_time = Some(Duration::from_millis(1));
     assert_eq!(bus.write(DISPLAY_ADDRESS, &[1]), Ok(()));
 }
 
@@ -271,9 +298,9 @@ fn the_longest_write_is_not_given_up() {
     let data = [0x55; 129];
     // Other tasks can make it take three times as long
     for time in [longest, longest * 3] {
-        let mut bus = TimeLimited(Bus::new(Some(time)));
+        let mut bus = on_display_bus(Bus::new(Some(time)));
         assert_eq!(bus.write(DISPLAY_ADDRESS, &data), Ok(()));
-        assert_eq!(bus.0.written, [(DISPLAY_ADDRESS, data.to_vec())]);
+        assert_eq!(bus.bus.written, [(DISPLAY_ADDRESS, data.to_vec())]);
     }
 }
 
@@ -281,11 +308,11 @@ fn the_longest_write_is_not_given_up() {
 #[req("BOOT-11")]
 fn an_error_from_the_bus_is_passed_on() {
     let _clock = clock();
-    let mut bus = TimeLimited(Bus::new(Some(Duration::from_millis(1))));
-    bus.0.result = Err(NO_ANSWER);
+    let mut bus = on_display_bus(Bus::new(Some(Duration::from_millis(1))));
+    bus.bus.result = Err(NO_ANSWER);
     assert_eq!(
         bus.write(DISPLAY_ADDRESS, &[0]),
-        Err(WriteError::Bus(NO_ANSWER))
+        Err(TransferError::Bus(NO_ANSWER))
     );
 }
 
@@ -295,7 +322,7 @@ fn the_display_driver_carries_on_when_no_write_finishes() {
     let _clock = clock();
     let start = Instant::now();
     let mut display: GraphicsMode<_> = Builder::new()
-        .connect_i2c(TimeLimited(Bus::new(None)))
+        .connect_i2c(on_display_bus(Bus::new(None)))
         .into();
     assert!(display.init().is_err());
     assert!(display.flush().is_err());
@@ -304,7 +331,90 @@ fn the_display_driver_carries_on_when_no_write_finishes() {
     assert!(display.flush().is_err());
     // Each of the four stops at its first write
     let taken = start.elapsed();
-    assert!(taken < WRITE_LIMIT * 5, "{taken}");
+    assert!(taken < DISPLAY_WRITE_LIMIT * 5, "{taken}");
+}
+
+/// As the application sets it up
+fn clock_chip(bus: Bus) -> Ds323x<I2cInterface<TimeLimited<Bus>>, ic::DS3231> {
+    Ds323x::new_ds3231(TimeLimited {
+        bus,
+        limit: CLOCK_TRANSFER_LIMIT,
+    })
+}
+
+fn nine_thirty() -> NaiveDateTime {
+    let date = NaiveDate::from_ymd_opt(2027, 1, 2).unwrap();
+    date.and_hms_opt(9, 30, 15).unwrap()
+}
+
+/// The chip's registers at that time, a Saturday
+const NINE_THIRTY: [u8; 7] = [0x15, 0x30, 0x09, 7, 0x02, 0x01, 0x27];
+
+const CLOCK_ADDRESS: u8 = 0x68;
+
+/// How long it takes to read the date and time: two addresses, a register and 7 values, each of 9 bits at 100 kHz
+const LONGEST_CLOCK_TRANSFER: Duration = Duration::from_micros(10 * 9 * 10);
+
+#[test]
+#[req("BOOT-11")]
+fn a_clock_transfer_that_never_finishes_is_given_up() {
+    let _clock = clock();
+    let assert_given_up = |what, transfer: &mut dyn FnMut() -> bool| {
+        let start = Instant::now();
+        assert!(transfer(), "{what}: no time-out");
+        let taken = start.elapsed();
+        assert!(taken >= CLOCK_TRANSFER_LIMIT, "{what}: {taken}");
+        assert!(
+            taken <= CLOCK_TRANSFER_LIMIT + Duration::from_millis(1),
+            "{what}: {taken}"
+        );
+    };
+    let timed_out = |error| matches!(error, Err(Error::Comm(TransferError::TimedOut)));
+    let mut chip = clock_chip(Bus::new(None));
+    assert_given_up("set-up", &mut || {
+        timed_out(chip.use_int_sqw_output_as_interrupt())
+    });
+    assert_given_up("reading", &mut || timed_out(chip.datetime().map(|_| ())));
+    assert_given_up("setting", &mut || {
+        timed_out(chip.set_datetime(&nine_thirty()))
+    });
+
+    // The bus works again
+    let mut bus = chip.destroy_ds3231().bus;
+    bus.transfer_time = Some(LONGEST_CLOCK_TRANSFER);
+    bus.to_read = NINE_THIRTY.to_vec();
+    assert_eq!(clock_chip(bus).datetime().unwrap(), nine_thirty());
+}
+
+#[test]
+#[req("BOOT-11")]
+fn a_slow_clock_transfer_is_not_given_up() {
+    let _clock = clock();
+    for time in [LONGEST_CLOCK_TRANSFER, LONGEST_CLOCK_TRANSFER * 2] {
+        let mut bus = Bus::new(Some(time));
+        bus.to_read = NINE_THIRTY.to_vec();
+        let mut chip = clock_chip(bus);
+        assert_eq!(chip.datetime().unwrap(), nine_thirty());
+        chip.set_datetime(&nine_thirty()).unwrap();
+        let mut set = vec![0];
+        set.extend(NINE_THIRTY);
+        let written = chip.destroy_ds3231().bus.written;
+        assert_eq!(written, [(CLOCK_ADDRESS, vec![0]), (CLOCK_ADDRESS, set)]);
+    }
+}
+
+#[test]
+#[req("BOOT-11")]
+fn an_error_from_the_clock_bus_is_passed_on() {
+    let _clock = clock();
+    let mut bus = Bus::new(Some(Duration::from_millis(1)));
+    bus.to_read = NINE_THIRTY.to_vec();
+    bus.result = Err(NO_ANSWER);
+    let Err(Error::Comm(error)) = clock_chip(bus).datetime() else {
+        panic!("the error is lost");
+    };
+    assert_eq!(error, TransferError::Bus(NO_ANSWER));
+    assert_eq!(error.kind(), NO_ANSWER);
 }
 
 #[test]
@@ -316,11 +426,11 @@ fn one_screen_fits_into_the_time_between_redraws() {
 
     let sent = Rc::new(RefCell::new(0));
     let bus = BitCounter(sent.clone());
-    let mut display: GraphicsMode<_> = Builder::new().connect_i2c(TimeLimited(bus)).into();
+    let mut display: GraphicsMode<_> = Builder::new().connect_i2c(on_display_bus(bus)).into();
     display.flush().unwrap();
     let bits = *sent.borrow();
     assert!(bits > 128 * 64, "only {bits} bits sent");
-    let time = Duration::from_micros(bits * 1_000_000 / u64::from(BUS_FREQUENCY_HZ));
+    let time = Duration::from_micros(bits * 1_000_000 / u64::from(DISPLAY_FREQUENCY_HZ));
     assert!(time < BETWEEN_REDRAWS, "one screen takes {time}");
 }
 

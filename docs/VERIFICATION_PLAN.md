@@ -140,7 +140,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
 | UT-UTIL | Shared drawing helpers | Text fitting and alignment |
 | UT-ERR | Error log | The same error within an hour and after it; count; order; more than 100 entries; clear; times before the clock is read; unknown ends after a restart; unknown kinds of error; how often an entry is stored |
-| UT-BUS | Display bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a write that never finishes; the longest write is not given up; one screen fits into the time between redraws |
+| UT-BUS | Display and clock bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a display write or clock transfer that never finishes; the longest ones are not given up; one screen fits into the time between redraws |
 
 UT-CALC, UT-MSG, UT-HOST and UT-UTIL also use property tests (`proptest`), such as "the total never decreases within a
 day" and "decoding an encoded message gives the original". CI uses a fixed seed, so that a pull request cannot fail on a
@@ -158,7 +158,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved; a calibration that fails is logged; the error log is cleared only from the screen that asks first; update mode is started only from the screen that asks first; input in every state while the display is off |
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; smooth fades at low brightness; 240 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; spikes and part steps; both directions; turning at up to 200 steps per second; long press; button held at start-up; button and encoder used together |
-| CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
+| CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged; a bus on which no transfer finishes does not stop other tasks |
 | CT-DSP | Display manager and changed rows | An input just after a redraw is shown once 33 ms have passed; several share one redraw; only changed rows and one more are sent; a disturbed row and a failed write are repaired; it says when the display turns off and on |
 
 ### 3.4 L2: golden screen images
@@ -518,6 +518,7 @@ These use the exact files to be released, controlled only by SWD and USB.
 | RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
 | RT-09 | USB identity | The coaster appears as a serial device with the expected names |
 | RT-10 | Display holds its data line | Over SWD, work the display pins by hand until the display holds SDA low, then reset. The application starts and the screen is right. With SDA pulled low while the application runs, the other tasks keep running |
+| RT-11 | Clock chip holds its data line | Over SWD, work the clock's pins by hand until the clock chip holds SDA low, then reset. The application starts and the time is right. With SDA held low while the application runs, the other tasks keep running, and the time comes back when it is let go |
 
 RT-08 needs a small fixture application, kept in the repository and never released.
 
@@ -745,7 +746,7 @@ the pull request that builds it.
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
 | BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03 |
 | BOOT-10 | XFR | RT-05 |
-| BOOT-11 | UT-BUS | RT-10 |
+| BOOT-11 | UT-BUS, CT-RTC | RT-10, RT-11 |
 | BOOT-12 | XFR, WEB | RT-06 |
 | BOOT-13 | UT-MSG, UT-HOST, XFR, CLI | RT-04 |
 

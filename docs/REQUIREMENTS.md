@@ -89,7 +89,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | DSP-15 | The device shall show the total of each of the last 7 or 28 days as a bar graph, with the target. | Planned | TN: Historical log. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | DSP-16 | The user shall be able to build custom screens from standard widgets on the web page, and send them to the device. | Planned | TN: Monitoring functionality. [DR-0068](decisions/DR-0068-feature-roadmap.md) |
 | DSP-17 | The top status bar shall show a warning icon from when the scale fails until a vessel is next placed with the scale working. | Implemented | `monitoring/top_status_bar.rs`, `drink_monitoring.rs` |
-| DSP-18 | The screen shall show the effect of an input within 200 ms, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/display.rs`, `display_bus.rs` in `smartcoaster-shared-utils` |
+| DSP-18 | The screen shall show the effect of an input within 200 ms, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/display.rs`, `i2c_bus.rs` in `smartcoaster-shared-utils` |
 | DSP-19 | While the screen is on, a disturbed picture shall be corrected within 2 s, unless a history read or flash write is in progress. | Implemented | `CORE/hmi/changed_rows.rs` |
 
 ## 5. Settings and controls (SET)
@@ -177,7 +177,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | BOOT-08 | Each device shall report a unique USB serial number. | Planned | `TODO` in `firmware_downloader.rs`; fixed at `12345678`. |
 | BOOT-09 | The user shall be able to start update mode from the settings menu, after confirming; the default choice shall be "No". If nothing is installed, turning the power off and on shall start the application. | Implemented | `settings_menu/mod.rs`, `start_mode.rs` in `smartcoaster-bootloader-core`. Not offered on coasters with a bootloader from release v2026.1.0 or earlier. |
 | BOOT-10 | The bootloader shall reject an image that is too large before the transfer starts. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 do not. |
-| BOOT-11 | After any reset, the device shall start the application or update mode, and the application shall keep working, even if the display does not answer or holds its data line low. | Implemented | `display_bus.rs` in `smartcoaster-shared-utils`. Bootloaders up to release v2026.1.0 can still stop until the power is turned off. |
+| BOOT-11 | After any reset, the device shall start the application or update mode, and the application shall keep working, even if the display or the clock chip does not answer or holds its data line low. | Implemented | `i2c_bus.rs` in `smartcoaster-shared-utils`. Bootloaders up to release v2026.1.0 can still stop because of the display, until the power is turned off. |
 | BOOT-12 | In update mode, the bootloader shall start a new transfer whenever a host tool starts a session, even if an earlier transfer was interrupted. | Implemented | `firmware_download.rs`. Bootloaders up to release v2026.1.0 must be turned off and on first. |
 | BOOT-13 | The bootloader and host shall tell each other the schema number of the update protocol that they use. Each shall complete an update with any released version of the other. | Implemented | `smartcoaster-messages/src`, `firmware_download.rs`, `smartcoaster-host-core/src`. Bootloaders and tools up to release v2026.1.0 send no number, which means 1. |
 

@@ -86,8 +86,9 @@ use smartcoaster_core::weight::messaging::{
     WeightRequestSubscriber,
 };
 use smartcoaster_core::weight::weight::WeightScale;
-use smartcoaster_shared_utils::display_bus::{
-    BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
+use smartcoaster_shared_utils::i2c_bus::{
+    CLOCK_TRANSFER_LIMIT, DISPLAY_FREQUENCY_HZ, DISPLAY_WRITE_LIMIT, DataLine, TimeLimited,
+    free_data_line,
 };
 use static_cell::StaticCell;
 
@@ -388,7 +389,16 @@ fn core1_main(
 }
 
 #[embassy_executor::task]
-async fn rtc_task(rtc_resources: RtcResources) {
+async fn rtc_task(mut rtc_resources: RtcResources) {
+    match free_data_line(
+        &mut open_drain(rtc_resources.sda_pin.reborrow()),
+        &mut open_drain(rtc_resources.scl_pin.reborrow()),
+        &mut Delay,
+    ) {
+        DataLine::Free => {}
+        DataLine::Freed => info!("The clock chip held its data line, and has let go"),
+        DataLine::Held => error!("The clock chip's I2C lines are held low"),
+    }
     let i2c = i2c::I2c::new_async(
         rtc_resources.i2c_peripheral,
         rtc_resources.scl_pin,
@@ -397,7 +407,10 @@ async fn rtc_task(rtc_resources: RtcResources) {
         Config::default(),
     );
 
-    let mut rtc = Ds323x::new_ds3231(i2c);
+    let mut rtc = Ds323x::new_ds3231(TimeLimited {
+        bus: i2c,
+        limit: CLOCK_TRANSFER_LIMIT,
+    });
     rtc.use_int_sqw_output_as_interrupt()
         .unwrap_or_else(|e| error!("unable to set RTC interrupt signal: {}", Debug2Format(&e)));
     let mut rtc_control = RtcControl::new(hooks::clock(rtc));
@@ -528,7 +541,7 @@ async fn display_task(
         DataLine::Held => error!("The display's I2C lines are held low"),
     }
     let mut i2c_config = Config::default();
-    i2c_config.frequency = BUS_FREQUENCY_HZ;
+    i2c_config.frequency = DISPLAY_FREQUENCY_HZ;
     let i2c = i2c::I2c::new_async(
         display_i2c_pins.i2c_peripheral,
         display_i2c_pins.scl_pin,
@@ -538,7 +551,11 @@ async fn display_task(
     );
 
     let settings = FlashSettingsAccessor;
-    let display_interface = I2cInterface::new(TimeLimited(i2c), DISPLAY_I2C_ADDRESS);
+    let limited = TimeLimited {
+        bus: i2c,
+        limit: DISPLAY_WRITE_LIMIT,
+    };
+    let display_interface = I2cInterface::new(limited, DISPLAY_I2C_ADDRESS);
     let changed_rows = ChangedRows::new(display_interface, &DISPLAY_MIRROR);
     let display = Recorder::graphics_mode(changed_rows, &DISPLAY_MIRROR);
     let mut display_manager = DisplayManager::new(
