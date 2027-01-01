@@ -20,6 +20,7 @@ use common::MemorySettings;
 use common::golden::{Golden, pixels};
 use common::screens::{BUILD_INFO, Screens, with_screens};
 use smartcoaster_core::application::application_state::ApplicationState;
+use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
 use smartcoaster_test_macros::req;
 
 /// Highlights each item in turn, and shows every option of the items that have them. Ends at the last item.
@@ -39,7 +40,7 @@ async fn add_page(golden: &mut Golden, screens: &Screens, page: &str, items: &[(
 }
 
 #[test]
-#[req("SET-03", "SET-04", "SET-05", "SET-15", "NVM-08")]
+#[req("SET-03", "SET-04", "SET-05", "SET-15", "NVM-08", "BOOT-09")]
 fn menu_screens_match_their_references() {
     let mut golden = Golden::new("menu");
     with_screens(&MemorySettings::default(), BUILD_INFO, async |screens| {
@@ -66,7 +67,7 @@ fn menu_screens_match_their_references() {
         // Back, then to the second item, and in
         screens.input(".+.").await;
         // The options start from the ones used when nothing is stored
-        let device_and_system: [(&str, &[&str]); 11] = [
+        let device_and_system: [(&str, &[&str]); 12] = [
             ("led-brightness", &["medium", "high", "max", "off", "low"]),
             ("brightness", &["medium", "high", "low"]),
             ("display-timeout", &["30", "60", "5", "10", "15"]),
@@ -77,10 +78,27 @@ fn menu_screens_match_their_references() {
             ("heap-status", &[]),
             ("error-log", &[]),
             ("clear-error-log", &[]),
+            ("update-mode", &[]),
             ("back", &[]),
         ];
         add_page(&mut golden, &screens, "device", &device_and_system).await;
     });
+
+    // Bootloaders up to release v2026.1.0 do not give their version, and do not get Update Mode
+    let old_bootloader = BuildInfo {
+        bootloader_version: None,
+        ..BUILD_INFO
+    };
+    with_screens(
+        &MemorySettings::default(),
+        old_bootloader,
+        async |screens| {
+            screens.state(ApplicationState::Settings).await;
+            // In, and round to the last item
+            screens.input("+.-").await;
+            golden.add("device-back-old-bootloader", &screens.frame().await);
+        },
+    );
     golden.check();
 }
 
@@ -139,7 +157,7 @@ fn back_highlights_the_page_that_was_open() {
 }
 
 /// The items of Device & System. The three headings are not among them.
-const DEVICE_AND_SYSTEM_ITEMS: usize = 11;
+const DEVICE_AND_SYSTEM_ITEMS: usize = 12;
 
 #[test]
 #[req("SET-04")]

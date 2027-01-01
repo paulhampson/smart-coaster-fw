@@ -154,8 +154,8 @@ Each test runs one real task with fake neighbours and the virtual clock.
 |---|---|---|
 | CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles, at rest and during a whole drink; totals and last-hour figure restored after a restart, also with damaged entries in the log; midnight while the vessel is on or off, and a drink just after it; target changes while running, also while the log is cleared; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
 | CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering, or answers late; a request just after an error; errors and their ends are logged |
-| CT-STO | Settings, history and error log storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; many settings changed while the log is cleared or entries are moved; 60-second read with a full log; new entries read while the log is cleared; power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes; errors kept, cleared and read again, also when the power is lost or the area is damaged; settings and history at the same addresses as before the error log; writes and reads that fail, and a display that fails, are logged |
-| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved; a calibration that fails is logged; the error log is cleared only from the screen that asks first |
+| CT-STO | Settings, history and error log storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; many settings changed while the log is cleared or entries are moved; 60-second read with a full log; new entries read while the log is cleared; power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes; errors kept, cleared and read again, also when the power is lost or the area is damaged; settings and history at the same addresses as before the error log; writes and reads that fail, and a display that fails, are logged; what is waiting is written before update mode starts |
+| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved; a calibration that fails is logged; the error log is cleared only from the screen that asks first; update mode is started only from the screen that asks first |
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; smooth fades at low brightness; 240 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
@@ -196,7 +196,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | ID | Scenario |
 |---|---|
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight; a restart in the evening |
-| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open; leave the settings while the weight is unsteady |
+| SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open; leave the settings while the weight is unsteady; start update mode through the menu |
 | SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built. The faults are read from the error log after a restart, then cleared through the menu |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
@@ -208,7 +208,7 @@ and start-up swap, with its flash in memory. After each transfer, the tests chec
 
 | ID | Subject | Main cases |
 |---|---|---|
-| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; host stopped at each byte, then a new session; released host session and released download loop, each with the new other side; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin, with a screen that takes time to draw |
+| XFR | Real download loop and real host session joined by an in-memory link | Complete transfer; corrupt, lost, repeated and out-of-order chunks; wrong hash; image of exactly one chunk, one byte over, and too large; link lost at each stage; host stopped at each byte, then a new session; released host session and released download loop, each with the new other side; new firmware that does not confirm that it started. Also the button check at power-on, on a fake pin, with a screen that takes time to draw. Also update mode that the application asks for, which the next start leaves |
 | CLI | `firmware-loader-cli` against a simulated bootloader on a pseudo-terminal | Success; progress; rejection gives an error and non-zero exit code; unplugged part-way; coaster that does not answer; coaster with a newer protocol; file too large; no port found; options |
 | WEB | Web page in headless Chromium (Playwright) with a fake Web Serial port joined to the simulated bootloader | Latest release and local file; progress; rejection; unplugged part-way; reloaded part-way; coaster that does not answer; coaster with a newer protocol; file too large; version display |
 
@@ -507,7 +507,7 @@ These use the exact files to be released, controlled only by SWD and USB.
 |---|---|---|
 | RT-01 | Identity | SHA-256 of each file matches the build job; the About screen shows the package version, the versions of the application and bootloader, and the commit |
 | RT-02 | Start-up and use | Starts to the wait screen; the menu opens, scrolls and closes; no panic in 5 minutes |
-| RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; screens match their references |
+| RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; choosing it in the menu enters it, and a reset then starts the application; the menu does not offer it with the bootloader of v2026.1.0; screens match their references |
 | RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept |
 | RT-05 | Damaged or too large image | A wrong hash is refused, the tool reports failure, and the old application still runs. An image announced as one byte over 2 MB is refused before any chunk |
 | RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds. Stop the tool part-way through; a second attempt succeeds without a reset |
@@ -740,6 +740,7 @@ the pull request that builds it.
 | BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
+| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03 |
 | BOOT-10 | XFR | RT-05 |
 | BOOT-11 | UT-BUS | RT-10 |
 | BOOT-12 | XFR, WEB | RT-06 |

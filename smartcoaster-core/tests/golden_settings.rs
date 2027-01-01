@@ -92,6 +92,12 @@ async fn add_message_screens(golden: &mut Golden, screens: &Screens) {
     screens.input("+").await;
     golden.add("clear-data-yes", &screens.frame().await);
 
+    let update_mode = ApplicationState::ConfirmationScreen(ConfirmationId::StartUpdateMode);
+    screens.state(update_mode).await;
+    golden.add("update-mode-no", &screens.frame().await);
+    screens.input("+").await;
+    golden.add("update-mode-yes", &screens.frame().await);
+
     screens.state(ApplicationState::Calibration).await;
     for (name, step) in [
         ("calibration-empty", Tare),

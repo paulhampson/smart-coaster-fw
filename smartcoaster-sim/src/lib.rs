@@ -251,6 +251,12 @@ impl Coaster {
         screen_from_dump(&self.send("display dump"))
     }
 
+    /// Whether the application has asked the bootloader for update mode. The simulated coaster has no bootloader, so the
+    /// application starts again, as after turning the power off and on.
+    pub fn update_mode_was_started(&self) -> bool {
+        self.folder.join("update-mode").exists()
+    }
+
     /// Turns the coaster off and on. Only what is in its flash and its clock is kept.
     pub fn restart(&mut self) {
         match self.commands.send("reset") {

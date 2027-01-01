@@ -21,3 +21,4 @@ pub mod button_check;
 mod cbor_send_receive;
 pub mod firmware_download;
 mod logging;
+pub mod start_mode;

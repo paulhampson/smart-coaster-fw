@@ -119,7 +119,8 @@ where
             delayed_redraw: None,
             display_timeout: timeout_from_minutes(DisplayTimeoutOptions::DEFAULT),
 
-            settings_screen: SettingMenu::new(settings).await,
+            settings_screen: SettingMenu::new(settings, build_info.bootloader_version.is_some())
+                .await,
             test_mode_screen: TestModeScreen::new(),
             monitoring_screen: MonitoringScreen::new(settings).await,
             heap_status_screen: HeapStatusScreen::new(),
@@ -317,6 +318,13 @@ where
                 "",
                 "Are you sure you wish to clear the error log?",
                 UiRequestMessage::ClearErrorLog,
+            );
+        }
+        if display_state == ApplicationState::ConfirmationScreen(ConfirmationId::StartUpdateMode) {
+            self.confirmation_screen = ConfirmationScreen::new(
+                "",
+                "Restart in update mode? To leave it, turn the power off and on.",
+                UiRequestMessage::StartUpdateMode,
             );
         }
         if display_state == ApplicationState::ErrorLog {

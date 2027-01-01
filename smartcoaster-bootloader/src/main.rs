@@ -33,7 +33,9 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Delay, Timer};
 
 use crate::display::DisplayManager;
-use crate::status_messaging::{BootloaderStatusChannel, BootloaderStatusMessage};
+use crate::status_messaging::{
+    BootloaderStatusChannel, BootloaderStatusChannelSubscriber, BootloaderStatusMessage,
+};
 use assign_resources::assign_resources;
 use embassy_rp::Peri;
 use embassy_rp::i2c::{self, Config};
@@ -41,7 +43,7 @@ use embassy_rp::peripherals::I2C0;
 use embassy_rp::{bind_interrupts, peripherals};
 use embassy_sync::pubsub::PubSubChannel;
 use sh1106::{Builder, prelude::*};
-use smartcoaster_bootloader_core::button_check::held_at_power_on;
+use smartcoaster_bootloader_core::start_mode::starts_update_mode;
 use smartcoaster_shared_utils::display_bus::{
     BUS_FREQUENCY_HZ, DataLine, TimeLimited, free_data_line,
 };
@@ -91,7 +93,9 @@ async fn main(spawner: Spawner) -> ! {
         hmi_inputs: resources.hmi_inputs,
     };
 
-    spawner.must_spawn(display_task(resources.display_i2c));
+    // Made here, before the first message. One that is sent while nobody has subscribed is lost
+    let status_subscriber = STATUS_CHANNEL.subscriber().unwrap();
+    spawner.must_spawn(display_task(resources.display_i2c, status_subscriber));
 
     let status_publisher = STATUS_CHANNEL.publisher().unwrap();
 
@@ -108,22 +112,11 @@ async fn main(spawner: Spawner) -> ! {
     let config = FirmwareUpdaterConfig::from_linkerfile_blocking(&flash, &flash);
     let mut aligned = AlignedBuffer([0; 1]);
     let mut updater = BlockingFirmwareUpdater::new(config, &mut aligned.0);
-    let mut current_state = updater.get_state().unwrap();
+    let mut push_btn_input = Input::new(resources.hmi_inputs.push_btn_pin, Pull::Up);
+    let show_hold_prompt =
+        || status_publisher.publish_immediate(BootloaderStatusMessage::HoldButton);
 
-    if current_state == State::Boot {
-        // enter DFU mode if the button is held
-        let push_btn_pin = resources.hmi_inputs.push_btn_pin;
-        let mut push_btn_input = Input::new(push_btn_pin, Pull::Up);
-        let show_hold_prompt =
-            || status_publisher.publish_immediate(BootloaderStatusMessage::HoldButton);
-        if held_at_power_on(&mut push_btn_input, show_hold_prompt).await {
-            current_state = State::DfuDetach;
-        }
-    }
-
-    info!("Finished checking button - state = {}", current_state);
-
-    if current_state == State::DfuDetach {
+    if starts_update_mode(&mut updater, &mut push_btn_input, show_hold_prompt).await {
         info!("Entering DFU mode");
         status_publisher.publish_immediate(BootloaderStatusMessage::WaitingForFirmware);
         let downloader_status_publisher = STATUS_CHANNEL.publisher().unwrap();
@@ -158,7 +151,7 @@ fn open_drain<'d>(pin: Peri<'d, impl gpio::Pin>) -> OutputOpenDrain<'d> {
 #[embassy_executor::task]
 async fn display_task(
     mut display_i2c_pins: DisplayI2cPins,
-    // app_subscriber: BootloaderStatusChannelSubscriber<'static>,
+    status_subscriber: BootloaderStatusChannelSubscriber<'static>,
 ) {
     match free_data_line(
         &mut open_drain(display_i2c_pins.sda_pin.reborrow()),
@@ -181,7 +174,6 @@ async fn display_task(
 
     info!("Display task started");
 
-    let status_subscriber = STATUS_CHANNEL.subscriber().unwrap();
     let display: GraphicsMode<_> = Builder::new().connect_i2c(TimeLimited(i2c)).into();
     let mut display_manager = DisplayManager::new(display, status_subscriber);
     display_manager.run().await;

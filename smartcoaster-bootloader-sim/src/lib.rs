@@ -20,5 +20,5 @@
 mod coaster;
 mod connection;
 
-pub use coaster::{ACTIVE_SIZE, Coaster, DFU_SIZE, STATE_WRITE_SIZE};
+pub use coaster::{ACTIVE_SIZE, Coaster, DFU_SIZE, RamFlash, STATE_WRITE_SIZE};
 pub use connection::{Outcome, WrongHash};

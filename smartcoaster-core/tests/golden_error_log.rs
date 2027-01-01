@@ -221,7 +221,7 @@ fn requests_of(screen: &mut impl UiInputHandler, turns: usize) -> Vec<UiRequestM
 }
 
 #[test]
-#[req("NVM-08")]
+#[req("NVM-08", "BOOT-09")]
 fn a_press_goes_back_to_the_settings() {
     let back = UiRequestMessage::ChangeState(ApplicationState::Settings);
     with_log(|| {
@@ -229,10 +229,12 @@ fn a_press_goes_back_to_the_settings() {
             assert_eq!(requests_of(&mut ErrorLogScreen::new(), turns), [back]);
         }
     });
-    let screen = || ConfirmationScreen::new("", "", UiRequestMessage::ClearErrorLog);
-    assert_eq!(requests_of(&mut screen(), 0), [back]);
-    assert_eq!(
-        requests_of(&mut screen(), 1),
-        [UiRequestMessage::ClearErrorLog, back]
-    );
+    for confirmed in [
+        UiRequestMessage::ClearErrorLog,
+        UiRequestMessage::StartUpdateMode,
+    ] {
+        let screen = || ConfirmationScreen::new("", "", confirmed);
+        assert_eq!(requests_of(&mut screen(), 0), [back]);
+        assert_eq!(requests_of(&mut screen(), 1), [confirmed, back]);
+    }
 }

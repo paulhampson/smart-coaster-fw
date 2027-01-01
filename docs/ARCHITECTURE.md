@@ -609,7 +609,7 @@ stateDiagram-v2
 
     Settings --> NumberEntry: Target
     Settings --> TimeEntry: Daily Target Time
-    Settings --> ConfirmationScreen: Clear logged data<br/>or Clear Error Log
+    Settings --> ConfirmationScreen: Clear logged data,<br/>Clear Error Log or Update Mode
     Settings --> SetSystemDateTime: Set Date/Time
     Settings --> HeapStatus: Heap Status
     Settings --> ErrorLog: Error Log
@@ -943,9 +943,10 @@ an incoming image in separate partitions and swaps them, so a failed update can 
 
 ```mermaid
 flowchart TD
-    start(["Power on"]) --> state{"Stored state<br/>is Boot?"}
-    state -- "No" --> prep
-    state -- "Yes" --> btn{"Button<br/>pressed?"}
+    start(["Power on"]) --> state{"Stored<br/>state?"}
+    state -- "DfuDetach" --> forget["Store Boot"] --> dfu
+    state -- "Swap or Revert" --> prep
+    state -- "Boot" --> btn{"Button<br/>pressed?"}
     btn -- "No" --> prep
     btn -- "Yes" --> hold{"Still held<br/>after 2 s?"}
     hold -- "No" --> prep
@@ -966,6 +967,10 @@ flowchart TD
 
 The new firmware is installed and started in the same boot, with no restart in between.
 
+The menu option `Update Mode` stores `DfuDetach` and resets the coaster (section 8.2). The bootloader clears it before it
+starts update mode, so the next start is a normal one. Bootloaders up to release v2026.1.0 do not clear it, and show nothing on
+the screen in this case, so the application hides the option if the bootloader does not give its version.
+
 Bootloaders up to release v2026.1.0 wait for ever if the display holds its data line low at a reset. Only turning the
 power off and on helps. Newer ones free the line first (section 4).
 
@@ -980,12 +985,15 @@ stateDiagram-v2
     Swap --> Boot: mark_booted() by the application
     Swap --> Revert: restarted before mark_booted()
     Revert --> Boot: mark_booted() by the old application
+    Boot --> DfuDetach: mark_dfu() by the application,<br/>for Update Mode in the menu
+    DfuDetach --> Boot: mark_booted() by the bootloader<br/>as update mode starts
 ```
 
 The application calls `mark_booted()` at the start of its storage task. This proves that the new firmware starts, not
 that the display, scale or other parts work.
 
-`DfuDetach` is also an `embassy-boot` state. Here it is only held in a local variable to mean "enter update mode".
+The storage task stores `DfuDetach`, after it has written everything that was waiting, and then resets the coaster. If it
+cannot be stored, there is no reset.
 
 ### 8.3 Update protocol
 
@@ -1182,7 +1190,8 @@ release tag of that package version.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
 - **Finish the display transfer before a planned reset.** Reset from a task at the same priority as the display task,
   because its writes block that level. A reset in the middle of a transfer can leave the display holding its data line
-  low, and older bootloaders then do not start the application.
+  low, and older bootloaders then do not start the application. The storage task is such a task. It makes the reset for
+  update mode.
 - **Errors:**
   - Scale errors during calibration and test mode show a message and need a restart. During monitoring they show a message,
     and monitoring carries on once the scale works.

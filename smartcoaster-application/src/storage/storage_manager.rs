@@ -35,7 +35,7 @@ pub static NV_STORAGE: StorageManagerMutex =
     StorageManagerMutex::new(StorageManagerSequentialStorage::new());
 
 pub async fn initialise_storage(
-    flash_mutex: &'static mut embassy_sync::blocking_mutex::Mutex<
+    flash_mutex: &'static embassy_sync::blocking_mutex::Mutex<
         CriticalSectionRawMutex,
         RefCell<BlockingFlash>,
     >,

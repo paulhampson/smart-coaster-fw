@@ -222,6 +222,7 @@ below it.
 | | Heap Status | Action | Heap screen (7.5) | |
 | | Error Log | Action | Error log screen (7.8) | |
 | | Clear Error Log | Action | Confirmation screen (7.3) | |
+| | Update Mode | Action | Confirmation screen (7.3). Not shown with a bootloader from release v2026.1.0 or earlier | |
 | | Back | Back | Settings | |
 
 ### 6.2 Behaviour
@@ -283,6 +284,12 @@ either way swaps between `[Yes]` and `[No]`. Both return to the settings menu. F
 the log and sets the day's total and last-hour figure to 0. For the error log, `[Yes]` only clears that log.
 
 ![Confirmation for the error log](images/ui/confirm-error-log.png)
+
+Also shown before starting update mode (BOOT-09). `[Yes]` then restarts the coaster, and the bootloader shows
+`Waiting for new firmware transfer` (9.1). A setting changed just before is kept. If the request cannot be stored, the coaster
+stays in the menu and adds `Setting not saved` to the error log.
+
+![Confirmation for update mode](images/ui/confirm-update-mode.png)
 
 ### 7.4 Calibration
 
@@ -416,8 +423,12 @@ Shows one error at a time, the newest first. The log keeps the newest 100 (NVM-0
 
 ### 9.1 On the coaster
 
-Hold the button while powering on, and keep holding it until `Waiting for new firmware transfer` is shown. That takes 2 s
-(BOOT-01). Coasters with the bootloader of release v2026.1.0 need about 4.6 s.
+There are two ways to start update mode:
+
+- **From the menu:** choose `Device & System` > `Update Mode`, then `[Yes]` (BOOT-09). Coasters with a bootloader from release
+  v2026.1.0 or earlier do not have this option.
+- **With the button:** hold it while powering on, and keep holding it until `Waiting for new firmware transfer` is shown.
+  That takes 2 s (BOOT-01). Coasters with the bootloader of release v2026.1.0 need about 4.6 s.
 
 | Step | Screen | Shown |
 |---|---|---|
@@ -517,4 +528,3 @@ These requirements would change this specification. [REQUIREMENTS.md](REQUIREMEN
 | Calibration | WGH-08 cancel |
 | LEDs | LED-04 to LED-12: reminders, timeout, thresholds, colours, patterns without motion, smooth changes |
 | Time | TIM-03 to TIM-07: time zone, daylight saving, display format, alarm, Pomodoro |
-| Update mode | BOOT-09 start from the settings menu |

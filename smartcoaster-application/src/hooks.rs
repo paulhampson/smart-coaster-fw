@@ -26,6 +26,9 @@ pub fn leds<L>(leds: L) -> L {
     leds
 }
 
+/// Called just before the coaster restarts itself.
+pub fn before_reset() {}
+
 macro_rules! tasks {
     ($($name:ident),*) => {
         $(pub fn $name<T>(task: impl Future<Output = T>) -> impl Future<Output = T> {

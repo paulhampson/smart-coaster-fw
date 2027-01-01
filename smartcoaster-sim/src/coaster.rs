@@ -41,18 +41,15 @@ use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::rtc::control::RtcControl;
 use smartcoaster_core::storage::error_log::ERROR_LOG;
-use smartcoaster_core::storage::error_log::store::{load_error_log, store_errors};
+use smartcoaster_core::storage::error_log::store::load_error_log;
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
-use smartcoaster_core::storage::historical::manager::{
-    finish_interrupted_clear, move_former_log, process_log_queues,
-};
+use smartcoaster_core::storage::historical::manager::{finish_interrupted_clear, move_former_log};
 use smartcoaster_core::storage::layout;
-use smartcoaster_core::storage::settings::accessor::{
-    FlashSettingsAccessor, initialise_settings, process_save_queue,
-};
+use smartcoaster_core::storage::settings::accessor::{FlashSettingsAccessor, initialise_settings};
 use smartcoaster_core::storage::storage_manager::{
     StorageManagerSequentialStorage, StoredLogConfig,
 };
+use smartcoaster_core::storage::storage_task::process_waiting;
 use smartcoaster_core::test_cli::{
     Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, Memory, Observer,
     TestClock, TestGauge, WeightControl,
@@ -62,6 +59,7 @@ use smartcoaster_core::weight::messaging::{
 };
 use smartcoaster_core::weight::weight::WeightScale;
 use std::cell::Cell;
+use std::convert::Infallible;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -172,10 +170,13 @@ pub struct Coaster {
     flash: Flash,
     clock: ClockChip,
     resetting: Rc<Cell<bool>>,
+    starting_update_mode: Rc<Cell<bool>>,
 }
 
 const FLASH_FILE: &str = "flash";
 const CLOCK_FILE: &str = "clock";
+/// Takes the place of the state that the application stores for the bootloader
+const UPDATE_MODE_FILE: &str = "update-mode";
 
 impl Coaster {
     /// Turns the coaster on. Its flash and clock are as `save` left them, or new.
@@ -193,7 +194,15 @@ impl Coaster {
         let (clk, dt, button) = (Pin::default(), Pin::default(), Pin::default());
         let leds = LedRing::default();
         let mut scheduler = Scheduler::new(heap::use_coasters);
-        spawn_tasks(&mut scheduler, &flash, &clock, [&clk, &dt, &button], &leds);
+        let starting_update_mode = Rc::new(Cell::new(false));
+        spawn_tasks(
+            &mut scheduler,
+            &flash,
+            &clock,
+            [&clk, &dt, &button],
+            &leds,
+            starting_update_mode.clone(),
+        );
         let resetting = Rc::new(Cell::new(false));
         let hardware = Simulated {
             clk,
@@ -230,6 +239,7 @@ impl Coaster {
             flash,
             clock,
             resetting,
+            starting_update_mode,
         }
     }
 
@@ -239,13 +249,16 @@ impl Coaster {
     }
 
     pub fn resetting(&self) -> bool {
-        self.resetting.get()
+        self.resetting.get() || self.starting_update_mode.get()
     }
 
     pub fn save(&self, folder: &Path) {
         std::fs::write(folder.join(FLASH_FILE), self.flash.contents()).unwrap();
         let time = format!("{:?}", self.clock.now());
         std::fs::write(folder.join(CLOCK_FILE), time).unwrap();
+        if self.starting_update_mode.get() {
+            std::fs::write(folder.join(UPDATE_MODE_FILE), "").unwrap();
+        }
     }
 }
 
@@ -255,6 +268,7 @@ fn spawn_tasks(
     clock: &ClockChip,
     [clk, dt, button]: [&Pin; 3],
     leds: &LedRing,
+    starting_update_mode: Rc<Cell<bool>>,
 ) {
     // In the application, these run in the high-priority executor
     let settle = Duration::from_millis(4);
@@ -321,9 +335,11 @@ fn spawn_tasks(
         moved.expect("the former log can be moved");
         loop {
             Timer::after(Duration::from_millis(200)).await;
-            process_save_queue(&STORAGE).await;
-            process_log_queues(&STORAGE).await;
-            store_errors(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG).await;
+            process_waiting(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG, || {
+                starting_update_mode.set(true);
+                Ok::<_, Infallible>(())
+            })
+            .await;
         }
     });
 
