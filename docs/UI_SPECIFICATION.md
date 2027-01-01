@@ -518,12 +518,16 @@ code 1.
 
 ## 10. Planned changes
 
-These requirements would change this specification. [REQUIREMENTS.md](REQUIREMENTS.md) has the full text.
+These requirements would change this specification. [REQUIREMENTS.md](REQUIREMENTS.md) has the full text, and the
+[roadmap](ROADMAP.md) says when each is planned.
 
 | Area | Requirements |
 |---|---|
-| Monitoring screens | DSP-11 to DSP-16: celebration, flight path, bar graph, cup icon in the status bar, history graph, custom screens |
-| Settings | SET-11 long press to clear data, SET-13 menu timeout, SET-14 factory reset |
-| Calibration | WGH-08 cancel |
-| LEDs | LED-04 to LED-12: reminders, timeout, thresholds, colours, patterns without motion, smooth changes |
-| Time | TIM-03 to TIM-07: time zone, daylight saving, display format, alarm, Pomodoro |
+| Monitoring screens | DSP-11 to DSP-16: celebration, flight path, hourly bars, cup icon in the status bar, daily bars, custom screens. TGT-09: streaks |
+| Corrections | MON-10 to MON-12: change today's total, and a question about a large drink |
+| Controls | SET-16: hold the button for the settings. A short press then opens the corrections |
+| Settings | MON-14 absence time, TGT-07 maximum target, TGT-08 start of the day, TGT-10 target for today, SET-11 long press to clear data, SET-13 menu timeout, SET-14 factory reset, NVM-09 storage status |
+| Scale | WGH-06 recover from a scale error, WGH-08 cancel calibration, WGH-09 to WGH-11 scale mode with units and a timer |
+| LEDs | LED-04, LED-05 and LED-07 to LED-13: reminders, missing vessel, switches, thresholds, colours, patterns without motion, smooth changes, order of priority |
+| Time | TIM-03 to TIM-05: time zone, daylight saving, display format. TIM-06 alarm, TIM-07 Pomodoro, TIM-08 quiet time |
+| Web page | HOST-09 settings and clock, HOST-10 live data and history |
