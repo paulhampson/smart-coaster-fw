@@ -16,7 +16,8 @@
 
 use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::evidence::Evidence;
-use smartcoaster_on_target::runner::{Outcome, Test, run};
+use smartcoaster_on_target::release::{Release, Versions};
+use smartcoaster_on_target::runner::{Outcome, Test, Tests, run};
 use smartcoaster_on_target::simulated::Simulated;
 use smartcoaster_on_target::suite;
 use std::fs;
@@ -30,14 +31,35 @@ fn run_on_simulated_coaster(name: &str, tests: &[Test]) -> Vec<Outcome> {
     let _ = fs::remove_dir_all(&folder);
     let program = env!("CARGO_BIN_EXE_smartcoaster-sim");
     let mut coaster = Simulated::new(program, &folder.join("coaster"));
+    coaster.release = Some(release());
     let evidence = Evidence::create(&folder.join("evidence")).unwrap();
     run(tests, &mut coaster, &evidence, &mut |_| {})
 }
 
+/// What the simulated coaster says about itself.
+fn release() -> Release {
+    Release {
+        wrong_files: Vec::new(),
+        commit: "abc1234000000000000000000000000000000000".into(),
+        versions: Versions {
+            package: "2026.2.0".into(),
+            application: "1.2.3".into(),
+            bootloader: "0.5.0".into(),
+            license: "GPL-3.0".into(),
+        },
+    }
+}
+
+/// The simulated coaster has no bootloader and no USB.
+const NEED_A_REAL_COASTER: [&str; 2] = ["RT-03", "RT-09"];
+
 #[test]
 fn every_on_target_test_passes() {
-    let outcomes = run_on_simulated_coaster("suite", suite::TESTS);
-    assert_eq!(outcomes.len(), suite::TESTS.len());
+    let mut tests = suite::TESTS.to_vec();
+    tests.retain(|test| !NEED_A_REAL_COASTER.contains(&test.id));
+    assert_eq!(tests.len(), suite::TESTS.len() - NEED_A_REAL_COASTER.len());
+    let outcomes = run_on_simulated_coaster("suite", &tests);
+    assert_eq!(outcomes.len(), tests.len());
     for outcome in outcomes {
         assert_eq!(outcome.problems, [""; 0], "{}", outcome.id);
     }
@@ -52,6 +74,7 @@ fn a_restart_keeps_the_settings_and_the_next_test_starts_without_them() {
         id: "T-01",
         name: "Restarts",
         requirements: &[],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(15),
         expected_errors: &[],
         run: |coaster| {

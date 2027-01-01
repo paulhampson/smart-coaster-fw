@@ -19,7 +19,7 @@ mod common;
 use common::{BLANK, Pretend, new_folder};
 use smartcoaster_on_target::device::{Kind, LogLine};
 use smartcoaster_on_target::evidence::Evidence;
-use smartcoaster_on_target::runner::{Test, run};
+use smartcoaster_on_target::runner::{Test, Tests, run};
 use std::fs;
 use std::time::Duration;
 
@@ -31,6 +31,7 @@ fn log_commands_screens_and_results_are_kept() {
         id: "T-01",
         name: "Sends <things>",
         requirements: &[],
+        needs: Tests::TestImage,
         limit: Duration::from_secs(5),
         expected_errors: &[],
         run: |coaster| {

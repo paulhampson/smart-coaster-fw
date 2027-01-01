@@ -3,7 +3,8 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the on-target tests HT-01 to HT-04. The other on-target tests, the report and the release gate are not built yet.
+  with the on-target tests HT-01 to HT-04, RT-01, RT-02, RT-03 and RT-09. The other on-target tests, the report and the
+  release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -201,7 +202,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built. The faults are read from the error log after a restart, then cleared through the menu |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
-| SIM-OT | The on-target test program (section 6.1) with a simulated coaster: every on-target test passes, and an error message or a panic fails a test |
+| SIM-OT | The on-target test program (section 6.1) with a simulated coaster: every HT test, RT-01 and RT-02 pass, and an error message or a panic fails a test |
 
 **Firmware update and tools.** `smartcoaster-bootloader-sim` is a coaster in update mode: the real download loop, updater
 and start-up swap, with its flash in memory. After each transfer, the tests check which firmware it would start.
@@ -355,6 +356,10 @@ flowchart LR
 
 The capture shows what the coaster sent to the display. It does not show that the panel lit up (section 10).
 
+**The bootloader** has no mirror. Its display driver keeps the picture in the data of the display task, and the ELF file
+says where that is. The test program looks for the reference image there. The bootloader logs an error if it cannot send a
+picture, and that fails the test.
+
 ## 6. On-target test rig
 
 ```mermaid
@@ -441,6 +446,11 @@ flowchart LR
   the program reports both as failures.
 - **Trying things by hand:** `cargo xtask on-target shell` opens an interactive prompt that accepts the section 4 commands
   and can save the display as a PNG. It is not built yet.
+- **Release files:** `--release <folder>` runs the RT tests on the files of a release: `smartcoaster-bootloader` and
+  `smartcoaster-application`, each as `.bin` and `.elf`, and `SHA256SUMS`. It flashes the `.bin` files. The `.elf` files
+  give addresses and the texts of the log, and must be from the same build. `--commit <hash>` gives the commit that the
+  files must be from. The expected versions come from the source of the test program. Without `--release`, the HT tests
+  run.
 - **Selecting tests:** `--only HT-04` runs one test. Such a report is a trial, which the gate refuses.
 
 ### 6.2 Operating the release image over SWD
@@ -469,7 +479,7 @@ line low, and continues. This needs no address from the bootloader's ELF file. T
 `DEMCR` (`0xE000EDFC`) is set.
 
 Tests that only need update mode could instead write the bootloader's "update requested" value (`0xE0`) to its state
-sector at `0x10010000`. That has not been tried (OI-0015).
+sector at `0x10010000`. This works on a coaster (OI-0015), but does not test the button.
 
 All of the values in the table were tried on a coaster with PCB revision 1
 ([DR-0020](decisions/DR-0020-encoder-input-override.md)).
@@ -508,15 +518,15 @@ These use the exact files to be released, controlled only by SWD and USB.
 
 | ID | Test | Pass when |
 |---|---|---|
-| RT-01 | Identity | SHA-256 of each file matches the build job; the About screen shows the package version, the versions of the application and bootloader, and the commit |
-| RT-02 | Start-up and use | Starts to the wait screen; the menu opens, scrolls and closes; no panic in 5 minutes |
-| RT-03 | Enter update mode | Holding the button for 2 s enters it; releasing after 1 s starts the application; choosing it in the menu enters it, and a reset then starts the application; the menu does not offer it with the bootloader of v2026.1.0; screens match their references |
-| RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept |
+| RT-01 | Identity | SHA-256 of each file matches `SHA256SUMS`; the About screen shows the package version, the versions of the application and bootloader, the commit with no local changes, the release tag and the licence |
+| RT-02 | Start-up and use | Starts to the wait screen; every 30 s for 5 minutes, the menu opens, scrolls over its first page and closes, and each screen matches its reference; no panic |
+| RT-03 | Enter update mode | Holding the button enters it after 2 s ± 0.2 s, and it stays; releasing after 1 s starts the application; choosing it in the menu enters it, and a reset then starts the application; screens match their references |
+| RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept. With the bootloader of v2026.1.0, the menu does not offer update mode |
 | RT-05 | Damaged or too large image | A wrong hash is refused, the tool reports failure, and the old application still runs. An image announced as one byte over 2 MB is refused before any chunk |
 | RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds. Stop the tool part-way through; a second attempt succeeds without a reset |
 | RT-07 | Interrupted installation | Reset at 10 points during the swap; the coaster always ends with a working application |
 | RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
-| RT-09 | USB identity | The coaster appears as a serial device with the expected names |
+| RT-09 | USB identity | In update mode the coaster appears within 5 s as a serial device with the expected IDs and names, and its port opens. Before that, no such device is there |
 | RT-10 | Display holds its data line | Over SWD, work the display pins by hand until the display holds SDA low, then reset. The application starts and the screen is right. With SDA pulled low while the application runs, the other tasks keep running |
 | RT-11 | Clock chip holds its data line | Over SWD, work the clock's pins by hand until the clock chip holds SDA low, then reset. The application starts and the time is right. With SDA held low while the application runs, the other tasks keep running, and the time comes back when it is let go |
 
@@ -544,7 +554,7 @@ flowchart LR
 | `system` | SIM, CLI, and the tests of the on-target test program | Same | 10 min |
 | `web` | WEB | Same | 5 min |
 | `build` | ST-2, then ST-3 and ST-4 on the files it built; stores the release files and the test image | Same | As today |
-| `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files and the test image | `v*` tag, after all the jobs above | 1 min |
+| `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files. The test image is added with step 2 of section 8.2 | `v*` tag, after all the jobs above | 1 min |
 | `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
 
 The on-target suite (HT and RT) is not a CI job. Its time target is 90 minutes. All times are targets to design towards,
@@ -590,6 +600,8 @@ The list of required tests comes from the tagged source, not from the report, so
 - `cargo xtask on-target`, with no tag, builds the bootloader and test image from the working folder and runs the suite on
   them. `--bootloader <file>` and `--image <file>` use files that are built already. Such a report is marked as a trial,
   and the gate refuses it.
+- Until testing by tag is built, download the files of the draft into a folder, check out the tag, and run
+  `cargo xtask on-target --release <folder>`. This is a trial too.
 - `cargo xtask on-target check <report>` runs the gate's checks locally, using the same code.
 - `web-interface-v*` releases need the `web` job, but no on-target report.
 

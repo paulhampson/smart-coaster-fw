@@ -20,7 +20,7 @@ use common::{BLANK, Pretend, new_folder};
 use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::device::{Kind, LogLine};
 use smartcoaster_on_target::evidence::Evidence;
-use smartcoaster_on_target::runner::{Outcome, Test, run};
+use smartcoaster_on_target::runner::{Outcome, Test, Tests, run};
 use smartcoaster_on_target::suite;
 use std::path::Path;
 use std::time::Duration;
@@ -29,6 +29,7 @@ const PASSES: Test = Test {
     id: "T-01",
     name: "Passes",
     requirements: &["SYS-01"],
+    needs: Tests::TestImage,
     limit: Duration::from_secs(5),
     expected_errors: &[],
     run: |coaster| coaster.pause(Duration::from_secs(1)),

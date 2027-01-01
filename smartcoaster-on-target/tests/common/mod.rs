@@ -19,7 +19,8 @@
     reason = "each test program uses a different part of this module"
 )]
 
-use smartcoaster_on_target::device::{Device, LogLine, Screen};
+use smartcoaster_on_target::device::{Device, Image, LogLine, Screen, UsbPort};
+use smartcoaster_on_target::release::Release;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -92,8 +93,44 @@ impl Device for Pretend {
         due.map(|(_, line)| line).collect()
     }
 
-    fn has_logged(&self) -> bool {
+    fn has_logged(&self, _: Image) -> bool {
         !self.is_silent
+    }
+
+    fn start_with_button_pressed(&mut self) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn press_button(&mut self) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn release_button(&mut self) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn expect_restart(&mut self) {
+        unimplemented!()
+    }
+
+    fn turn(&mut self, _: bool) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn bootloader_screen_memory(&mut self) -> Result<Vec<u8>, String> {
+        unimplemented!()
+    }
+
+    fn usb_ports(&mut self) -> Result<Vec<UsbPort>, String> {
+        unimplemented!()
+    }
+
+    fn open_usb_port(&mut self, _: &str) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn release(&self) -> Option<&Release> {
+        None
     }
 }
 

@@ -17,8 +17,9 @@
 use chrono::DateTime;
 use smartcoaster_on_target::evidence::Evidence;
 use smartcoaster_on_target::options::{Action, Options, USAGE};
-use smartcoaster_on_target::real::RealCoaster;
-use smartcoaster_on_target::runner::{Outcome, Test, run};
+use smartcoaster_on_target::real::{Files, RealCoaster};
+use smartcoaster_on_target::release::ReleaseFiles;
+use smartcoaster_on_target::runner::{Outcome, run};
 use smartcoaster_on_target::suite;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -63,28 +64,37 @@ fn main() -> ExitCode {
 fn test_coaster(options: &Options) -> Result<bool, String> {
     let folder = options.evidence.clone().unwrap_or_else(new_folder);
     let evidence = Evidence::create(&folder)?;
-    println!("Bootloader: {}", options.bootloader.display());
-    println!("Test image: {}", options.image.display());
+    let (files, tested) = match &options.release {
+        Some(release) => {
+            let folder = release.folder.display().to_string();
+            let files = ReleaseFiles::read(&release.folder, &release.commit)?;
+            println!("Release:    {folder}");
+            println!("Commit:     {}", release.commit);
+            (
+                Files::Release(Box::new(files)),
+                [("release", folder), ("commit", release.commit.clone())],
+            )
+        }
+        None => {
+            let bootloader = options.bootloader.display().to_string();
+            let image = options.image.display().to_string();
+            println!("Bootloader: {bootloader}");
+            println!("Test image: {image}");
+            (
+                Files::read_built(&options.bootloader, &options.image)?,
+                [("bootloader", bootloader), ("test image", image)],
+            )
+        }
+    };
     println!("Evidence:   {}", folder.display());
 
     println!("Flashing the coaster and erasing its settings and history");
-    let mut coaster = RealCoaster::flash(&options.bootloader, &options.image)?;
-    let is_chosen = |test: &&Test| match &options.action {
-        Action::Run(Some(id)) => test.id == id,
-        _ => true,
-    };
-    let tests: Vec<Test> = match options.action {
-        Action::SelfCheck => suite::SELF_CHECK.to_vec(),
-        _ => suite::TESTS.iter().filter(is_chosen).cloned().collect(),
-    };
-    let outcomes = run(&tests, &mut coaster, &evidence, &mut |line| {
+    let mut coaster = RealCoaster::flash(files)?;
+    let outcomes = run(&options.tests(), &mut coaster, &evidence, &mut |line| {
         println!("{line}");
     });
-    let properties = [
-        ("bootloader", options.bootloader.display().to_string()),
-        ("test image", options.image.display().to_string()),
-        ("power", POWER.to_string()),
-    ];
+    let [first, second] = tested;
+    let properties = [first, second, ("power", POWER.to_string())];
     evidence.finish(&outcomes, &properties)?;
 
     let is_right = if options.action == Action::SelfCheck {

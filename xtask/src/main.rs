@@ -533,7 +533,7 @@ type FirmwareBuild = fn() -> Result<(), String>;
 /// The firmware files that the test program needs and was not given: its option for the file, and the file.
 fn missing_images(args: &[String]) -> Vec<(&'static str, (&'static str, FirmwareBuild))> {
     let has = |option: &str| args.iter().any(|arg| arg == option);
-    if has("--list") || has("--help") {
+    if has("--list") || has("--help") || has("--release") {
         return Vec::new();
     }
     let build_bootloader: FirmwareBuild =
@@ -546,11 +546,32 @@ fn missing_images(args: &[String]) -> Vec<(&'static str, (&'static str, Firmware
     images.filter(|(option, _)| !has(option)).collect()
 }
 
+/// Whether the test program must be told which commit the files of a release are from.
+fn needs_commit(args: &[String]) -> bool {
+    let has = |option: &str| args.iter().any(|arg| arg == option);
+    has("--release") && !has("--commit")
+}
+
+/// The whole hash of the commit that is checked out.
+fn checked_out_commit() -> Result<String, String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .map_err(|e| format!("Failed to run git: {e}"))?;
+    if !output.status.success() {
+        return Err("git does not know the commit. Give it with --commit".to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 /// Tests the coaster that is connected. Ends with the exit code of the test program, which has said what is wrong.
 fn test_on_target(mut args: Vec<String>) -> Result<(), String> {
     for (option, (elf_path, build)) in missing_images(&args) {
         build()?;
         args.extend([option.to_string(), elf_path.to_string()]);
+    }
+    if needs_commit(&args) {
+        args.extend(["--commit".to_string(), checked_out_commit()?]);
     }
     let status = Command::new("cargo")
         .args(["run", "--quiet", "--profile", "sim"])
@@ -831,6 +852,7 @@ fn print_usage() {
          \tcargo xtask size --update                            # Accept the current static RAM as the baseline\n\
          \tcargo xtask test-code application                    # Check that a release has no test commands, after building\n\
          \tcargo xtask on-target                                # Build the firmware and run all tests on the coaster\n\
+         \tcargo xtask on-target --release <folder>             # Run the tests of a release on its files\n\
          \tcargo xtask on-target --help                         # Show the options for tests on the coaster\n\
          \nWASM/WEB EXAMPLES:\n\
          \tcargo xtask wasm                                     # Build WASM (dev mode)\n\
@@ -991,6 +1013,23 @@ mod tests {
         for option in ["--list", "--help"] {
             assert_eq!(missing_firmware(&["on-target", option]), [""; 0]);
         }
+        let release = ["on-target", "--release", "files"];
+        assert_eq!(missing_firmware(&release), [""; 0]);
+    }
+
+    #[test]
+    fn a_release_is_expected_to_be_from_the_commit_that_is_checked_out() {
+        let needs_commit = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            needs_commit(&args)
+        };
+        assert!(needs_commit(&["--release", "files"]));
+        assert!(!needs_commit(&["--release", "files", "--commit", "abc"]));
+        assert!(!needs_commit(&["--only", "HT-01"]));
+
+        let commit = checked_out_commit().unwrap();
+        assert_eq!(commit.len(), 40, "{commit}");
+        assert!(commit.chars().all(|c| c.is_ascii_hexdigit()), "{commit}");
     }
 
     #[test]
