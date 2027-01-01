@@ -15,7 +15,9 @@
 use chrono::{Datelike, Timelike};
 use sequential_storage::map::{SerializationError, Value};
 
+pub mod error_log;
 pub mod historical;
+pub mod layout;
 pub mod settings;
 pub mod storage_manager;
 

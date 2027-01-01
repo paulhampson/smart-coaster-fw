@@ -174,6 +174,17 @@ impl RamFlash {
         }
     }
 
+    /// Flash that already holds something.
+    pub fn with_contents(contents: Vec<u8>) -> Self {
+        let flash = Self::with_size(contents.len() as u32);
+        *flash.memory.lock().unwrap() = contents;
+        flash
+    }
+
+    pub fn contents(&self) -> Vec<u8> {
+        self.memory.lock().unwrap().clone()
+    }
+
     /// How many sectors have been erased, or partly erased.
     pub fn erases(&self) -> usize {
         self.erases.load(Ordering::Relaxed)
