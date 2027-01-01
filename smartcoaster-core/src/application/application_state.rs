@@ -18,6 +18,7 @@ use crate::storage::settings::SettingsAccessorId;
 #[cfg_attr(target_os = "none", derive(defmt::Format))]
 pub enum ConfirmationId {
     ClearHistoricalConsumptionLog,
+    ClearErrorLog,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -29,6 +30,7 @@ pub enum ApplicationState {
     Settings,
     Monitoring,
     HeapStatus,
+    ErrorLog,
     Calibration,
     SetSystemDateTime,
     DateTimeEntry(SettingsAccessorId),

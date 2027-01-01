@@ -68,6 +68,22 @@ pub trait StorageManager {
     where
         for<'a> V: Value<'a>;
 
+    /// Stores a value in an area of its own, apart from the settings. It takes the place of an earlier value. The key
+    /// 0xFFFF cannot be used.
+    fn store_in_map(
+        &mut self,
+        area: &Range<u32>,
+        key: u16,
+        value: &[u8],
+    ) -> impl Future<Output = Result<(), StorageError>>;
+
+    /// Gives every value in such an area to `visit`. Earlier values of a key can be among them, before the latest one.
+    fn read_map(
+        &mut self,
+        area: &Range<u32>,
+        visit: impl FnMut(u16, &[u8]),
+    ) -> impl Future<Output = Result<(), StorageError>>;
+
     fn write_log_data(
         &mut self,
         config: &StoredLogConfig,
@@ -160,6 +176,9 @@ where
         debug!("Storage initialised");
     }
 }
+
+/// No value is stored with this key
+const UNUSED_KEY: u16 = u16::MAX;
 
 /// How many sectors to look into before other tasks can run
 const SECTORS_PER_TURN: usize = 16;
@@ -400,6 +419,66 @@ where
             StorageError::RetrieveError
         })?;
         Ok(value)
+    }
+
+    async fn store_in_map(
+        &mut self,
+        area: &Range<u32>,
+        key: u16,
+        value: &[u8],
+    ) -> Result<(), StorageError> {
+        let Some(flash) = self.flash.as_mut() else {
+            error!("Trying to save to storage before initialisation");
+            return Err(StorageError::NotInitialized);
+        };
+        let mut buffer = [0; DATA_BUFFER_SIZE];
+        map::store_item(
+            flash,
+            area.clone(),
+            &mut NoCache::new(),
+            &mut buffer,
+            &key,
+            &value,
+        )
+        .await
+        .map_err(|e| {
+            warn!("Unable to save a value: {:?}", Debug2Format(&e));
+            StorageError::SaveError
+        })
+    }
+
+    async fn read_map(
+        &mut self,
+        area: &Range<u32>,
+        mut visit: impl FnMut(u16, &[u8]),
+    ) -> Result<(), StorageError> {
+        let Some(flash) = self.flash.as_mut() else {
+            error!("Trying to read from storage before initialisation");
+            return Err(StorageError::NotInitialized);
+        };
+        let failed = |e| {
+            warn!("Unable to read the values: {:?}", Debug2Format(&e));
+            StorageError::RetrieveError
+        };
+        let mut buffer = [0; DATA_BUFFER_SIZE];
+        let mut cache = NoCache::new();
+        // Looking for a key that is not there goes through every sector, and repairs one that was being erased when the
+        // power was lost. Reading all values does not, and fails at such a sector
+        map::fetch_item::<_, &[u8], _>(flash, area.clone(), &mut cache, &mut buffer, &UNUSED_KEY)
+            .await
+            .map_err(failed)?;
+        let mut values =
+            map::fetch_all_items::<u16, _, _>(flash, area.clone(), &mut cache, &mut buffer)
+                .await
+                .map_err(failed)?;
+        while let Some((key, value)) = values
+            .next::<u16, &[u8]>(&mut buffer)
+            .await
+            .map_err(failed)?
+        {
+            visit(key, value);
+        }
+        Ok(())
     }
 
     async fn write_log_data(

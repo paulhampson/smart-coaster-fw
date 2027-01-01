@@ -139,6 +139,7 @@ For reference, release v2026.1.0 uses about 209 KB of flash and 32 KB of static 
 | UT-MSG | USB messages | Round trip of every message; CRC and framing errors; split and joined frames; property tests with random bytes, which must never panic |
 | UT-HOST | Host update session | Every state with expected, unexpected and out-of-range messages; a rejected image is reported as a failure |
 | UT-UTIL | Shared drawing helpers | Text fitting and alignment |
+| UT-ERR | Error log | The same error within an hour and after it; count; order; more than 100 entries; clear; times before the clock is read; unknown ends after a restart; unknown kinds of error; how often an entry is stored |
 | UT-BUS | Display bus protection | Data line held for 1 to 9 clock pulses, for ever, or not at all; clock line held; a write that never finishes; the longest write is not given up |
 
 UT-CALC, UT-MSG, UT-HOST and UT-UTIL also use property tests (`proptest`), such as "the total never decreases within a
@@ -152,12 +153,12 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | ID | Component | Main cases |
 |---|---|---|
 | CT-MON | Drink monitor | Place, lift, drink, refill; changes just under and over 10 g; unstable readings; a vessel moved while messages arrive; the scale failing at start-up, while a weight settles, at rest and during a whole drink; totals and last-hour figure restored after a restart, also with damaged entries in the log; midnight while the vessel is on or off, and a drink just after it; target changes while running, also while the log is cleared; every message it sends is also drained slowly, to show that a slow reader cannot stop it |
-| CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering, or answers late; a request just after an error |
-| CT-STO | Settings and history storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; many settings changed while the log is cleared or entries are moved; 60-second read with a full log; new entries read while the log is cleared; power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes |
-| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved |
+| CT-WGH | Weighing manager, scale and HX711 driver | Reading rate; tare and calibrate; bit-level protocol against a scripted pin; read error, then recovery; scale that stops answering, or answers late; a request just after an error; errors and their ends are logged |
+| CT-STO | Settings, history and error log storage | Survive a restart; log wraps and drops the oldest, and the whole day's total is still restored; entries moved from the former log; many settings changed while the log is cleared or entries are moved; 60-second read with a full log; new entries read while the log is cleared; power lost at every flash operation in turn, after which data must still be readable; power lost during a clear, which the next start finishes; errors kept, cleared and read again, also when the power is lost or the area is damaged; settings and history at the same addresses as before the error log; writes and reads that fail, and a display that fails, are logged |
+| CT-APP | Application state machine | Every transition in the architecture document; every input in every state; 30 minutes in settings with monitoring still running; quick layout changes while the storage task is busy; input while old log entries are moved; a calibration that fails is logged; the error log is cleared only from the screen that asks first |
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; 30 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; both directions; turning at up to 100 steps per second; long press; button and encoder used together |
-| CT-RTC | Clock task | Set, read, update once per second, read failure |
+| CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged |
 
 ### 3.4 L2: golden screen images
 
@@ -165,7 +166,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 |---|---|
 | UI-MON | The five monitoring layouts, with typical, zero, maximum and over-target values, and the diagnostic layout, which cannot be selected |
 | UI-MENU | Every settings menu page, highlighted item and option |
-| UI-SET | Number, time, date, confirmation, calibration, test mode, About, heap and error screens |
+| UI-SET | Number, time, date, confirmation, calibration, test mode, About, heap, error and error log screens |
 | UI-BOOT | Every bootloader screen |
 
 - The real screen code draws into the display recorder, and the result is compared with a stored PNG. Every pixel must
@@ -196,7 +197,7 @@ extra command, `sim advance <seconds>`, moves its clock.
 | SIM-DAY | A full day: about 12 drinks and 3 refills, checking totals, rates, targets, log and screens each hour, then midnight; a restart in the evening |
 | SIM-SET | Change every setting through the menu, restart, and check each is kept and used; take a drink with the settings or Test Mode open; leave the settings while the weight is unsteady |
 | SIM-CAL | Calibrate through the screens, then check a known mass; leave out the mass, and press the button too early |
-| SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built |
+| SIM-ERR | Scale and clock faults while monitoring, in settings and while calibrating; input must keep working. After a failed calibration it stops until a restart, until WGH-06 is built. The faults are read from the error log after a restart, then cleared through the menu |
 | SIM-SOAK | At least 30 simulated days of random but repeatable input, with long visits to the settings, shared between four coasters that run side by side; no panic, no stall, no heap growth |
 | SIM-CLI | Every command in section 4.2; damaged, repeated and wrong requests |
 | SIM-OT | The on-target test program (section 6.1) with a simulated coaster: HT-01 passes, and an error message or a panic fails a test |
@@ -286,6 +287,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
 | `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
 | `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
+| `errors` | List the entries of the error log, the newest first |
 | `log fill <n>` | Write `n` generated records, to test a full log quickly |
 | `display info` | Frame number, display on or off, contrast |
 | `display dump` | Send the current frame (section 5) |
@@ -384,9 +386,9 @@ flowchart LR
   port. It passes the bootloader's port to `firmware-loader-cli` with `--port`.
 - **Physical set-up:** keep the coaster still, with nothing on it. Tests that need a load inject it.
 - **Test program:** a Rust crate in this workspace, `smartcoaster-on-target` (section 6.1).
-- **Known start:** each run erases the settings and history area (2 MB + 40 KB at `0x10DF6000`) and the bootloader's state
-  sector (4 KB at `0x10010000`), and flashes the bootloader and application. An update that an earlier run left unfinished
-  therefore has no effect. Tests that change settings restore them.
+- **Known start:** each run erases the settings, history and error log area (2 MB + 56 KB at `0x10DF2000`) and the
+  bootloader's state sector (4 KB at `0x10010000`), and flashes the bootloader and application. An update that an earlier
+  run left unfinished therefore has no effect. Tests that change settings restore them.
 - **Real power cuts:** a USB hub whose power can be switched from the test program, for example with `uhubctl`. It may
   switch all its ports together, because everything on it goes off at the same time. Without one, SWD reset stands in for
   a power cycle. Points that matter:
@@ -721,6 +723,7 @@ the pull request that builds it.
 | NVM-03 | CT-MON, SIM-DAY | HT-12 |
 | NVM-04 | CT-STO | HT-12 |
 | NVM-05 | CT-STO | HT-15, HT-18 |
+| NVM-08 | UT-ERR, CT-STO, CT-WGH, CT-RTC, CT-APP, UI-SET, SIM-ERR | HT-16 |
 
 **Bootloader**
 

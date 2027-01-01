@@ -13,6 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::logging::warn;
+use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::weight::WeighingSystem;
 use crate::weight::messaging::{
     WeighingError, WeightChannelPublisher, WeightEvents, WeightRequest, WeightRequestSubscriber,
@@ -110,6 +111,7 @@ where
     /// Gives whether it worked.
     async fn do_measurement(&mut self) -> bool {
         let result = self.weight_scale.get_instantaneous_weight_grams().await;
+        ERROR_LOG.report(ErrorKind::ScaleNotAnswering, &result);
         let is_ok = result.is_ok();
         self.weight_channel_publisher
             .publish_immediate(result.map_or(

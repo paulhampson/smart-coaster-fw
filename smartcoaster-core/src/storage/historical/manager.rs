@@ -14,6 +14,7 @@
 
 use crate::logging::{Debug2Format, debug, error, info, trace, warn};
 use crate::storage::StoredDataValue;
+use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::storage::historical::messaging::{
     HistoricalLogChannel, HistoricalLogChannelPublisher, HistoricalLogMessage,
 };
@@ -137,6 +138,7 @@ impl HistoricalLogManager {
 
         self.log_write_queue.enqueue(queue_entry).map_err(|e| {
             error!("Error writing log queue entry: {:?}", Debug2Format(&e));
+            ERROR_LOG.happen(ErrorKind::DrinkLogNotWritten);
             StorageError::SaveError
         })?;
         Ok(())
@@ -171,6 +173,7 @@ impl HistoricalLogManager {
         trace!("Queueing storage read");
         self.log_read_queue.enqueue(queue_entry).map_err(|_| {
             error!("Error writing read log queue request entry");
+            ERROR_LOG.happen(ErrorKind::DrinkLogNotRead);
             StorageError::RetrieveError
         })?;
         Ok(())
@@ -212,7 +215,8 @@ async fn write_entry(
     let data = &request.data[..request.entry_size];
     debug!("Writing log entry - {} bytes", data.len());
     let mut storage = nv_storage.lock().await;
-    storage.write_log_data(&request.config, data).await?;
+    let written = storage.write_log_data(&request.config, data).await;
+    written.inspect_err(|_| ERROR_LOG.happen(ErrorKind::DrinkLogNotWritten))?;
     debug!(
         "Remaining capacity - {} of {} bytes",
         storage.get_space_remaining(&request.config).await?,
@@ -348,6 +352,7 @@ async fn send_entries(
         Ok(()) => HistoricalLogMessage::EndOfRead(),
         Err(e) => {
             error!("Error reading the log: {}", e);
+            ERROR_LOG.happen(ErrorKind::DrinkLogNotRead);
             HistoricalLogMessage::Error()
         }
     };

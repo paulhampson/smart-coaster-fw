@@ -23,10 +23,11 @@ mod size;
 mod test_code;
 
 /// The test programs of `smartcoaster-core` that compare screens with reference images
-const GOLDEN_TESTS: [&str; 4] = [
+const GOLDEN_TESTS: [&str; 5] = [
     "golden_monitoring",
     "golden_menu",
     "golden_settings",
+    "golden_error_log",
     "golden_bootloader",
 ];
 
@@ -341,7 +342,7 @@ fn update_golden() -> Result<(), String> {
     }
     let mut simulated = Command::new("cargo");
     simulated.args(["test", "--profile", "sim", "--package", "smartcoaster-sim"]);
-    simulated.args(["--test", "day"]);
+    simulated.args(["--test", "day", "--test", "error_log"]);
     for mut command in [core, simulated] {
         let status = command
             .env("UPDATE_GOLDEN", "1")

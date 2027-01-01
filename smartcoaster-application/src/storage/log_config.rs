@@ -12,30 +12,26 @@
 // You should have received a copy of the GNU General Public License along with
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use crate::{ACTIVITY_LOG_NVM_FLASH_OFFSET_RANGE, FORMER_LOG_NVM_FLASH_OFFSET_RANGE};
+use smartcoaster_core::storage::layout;
 use smartcoaster_core::storage::storage_manager::StoredLogConfig;
 
 pub enum Logs {
     ConsumptionLog,
     /// Of firmware up to v2026.1.0
     FormerConsumptionLog,
-    ErrorLog,
 }
 
 impl Logs {
     pub fn get_config(self) -> StoredLogConfig {
         match self {
             Logs::ConsumptionLog => StoredLogConfig {
-                storage_range: ACTIVITY_LOG_NVM_FLASH_OFFSET_RANGE,
+                storage_range: layout::CONSUMPTION_LOG,
                 allow_overwrite_old: true,
             },
             Logs::FormerConsumptionLog => StoredLogConfig {
-                storage_range: FORMER_LOG_NVM_FLASH_OFFSET_RANGE,
+                storage_range: layout::FORMER_CONSUMPTION_LOG,
                 allow_overwrite_old: true,
             },
-            Logs::ErrorLog => {
-                todo!("Error log not configured yet")
-            }
         }
     }
 }

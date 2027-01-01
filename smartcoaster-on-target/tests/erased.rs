@@ -14,6 +14,7 @@
 
 //! A run erases everything that the application stores, wherever the linker script puts it.
 
+use smartcoaster_core::storage;
 use smartcoaster_on_target::real::ERASED;
 use std::collections::HashMap;
 
@@ -59,6 +60,23 @@ fn layout() -> HashMap<&'static str, u64> {
         names.insert(name.trim(), total);
     }
     names
+}
+
+#[test]
+fn the_application_and_the_linker_script_agree() {
+    let names = layout();
+    let partition = storage::layout::PARTITION;
+    let start = names["_app_nvm_start"] - names["_flash_start"];
+    assert_eq!(u64::from(partition.start), start);
+    assert_eq!(partition.len() as u64, names["_app_nvm_total_size"]);
+    for (area, size) in [
+        (storage::layout::ERROR_LOG, "_error_log_size"),
+        (storage::layout::CONSUMPTION_LOG, "_historical_log_size"),
+        (storage::layout::FORMER_CONSUMPTION_LOG, "_former_log_size"),
+        (storage::layout::SETTINGS, "_settings_storage_size"),
+    ] {
+        assert_eq!(area.len() as u64, names[size], "{size}");
+    }
 }
 
 #[test]

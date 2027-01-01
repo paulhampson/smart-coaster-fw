@@ -37,7 +37,6 @@ mod ws2812_output;
 use test_cli::hooks;
 
 use core::cell::RefCell;
-use core::ops::Range;
 use embassy_executor::{Executor, InterruptExecutor, SendSpawner, Spawner};
 use embassy_time::{Delay, Duration, Timer};
 #[allow(unused_imports)]
@@ -105,10 +104,13 @@ use smartcoaster_core::drink_monitor::messaging::{
 };
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::control::RtcControl;
+use smartcoaster_core::storage::error_log::ERROR_LOG;
+use smartcoaster_core::storage::error_log::store::{load_error_log, store_errors};
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
 use smartcoaster_core::storage::historical::manager::{
     finish_interrupted_clear, move_former_log, process_log_queues,
 };
+use smartcoaster_core::storage::layout;
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -135,19 +137,6 @@ const DISPLAY_I2C_ADDRESS: u8 = 0x3C;
 // Ensure this matches memory.x
 const FLASH_SIZE: usize = 16 * 1024 * 1024; // TODO centralise this to make common across bootloader and application
 const _NVM_PAGE_SIZE: usize = 256;
-
-// Application NVM for settings and activity log is at the end of flash
-const SETTINGS_SIZE: usize = 0x2000;
-const ACTIVITY_LOG_SIZE: usize = 0x20_0000;
-/// The activity log of firmware up to v2026.1.0. The settings after it cannot move, because older firmware uses them too
-const FORMER_LOG_SIZE: usize = 0x8000;
-const NVM_PARTITION_SIZE: usize = ACTIVITY_LOG_SIZE + FORMER_LOG_SIZE + SETTINGS_SIZE;
-const NVM_PARTITION_RANGE: Range<u32> = (FLASH_SIZE - NVM_PARTITION_SIZE) as u32..FLASH_SIZE as u32;
-const ACTIVITY_LOG_NVM_FLASH_OFFSET_RANGE: Range<u32> = 0..ACTIVITY_LOG_SIZE as u32;
-const FORMER_LOG_NVM_FLASH_OFFSET_RANGE: Range<u32> =
-    ACTIVITY_LOG_SIZE as u32..(ACTIVITY_LOG_SIZE + FORMER_LOG_SIZE) as u32;
-const SETTINGS_NVM_FLASH_OFFSET_RANGE: Range<u32> =
-    FORMER_LOG_NVM_FLASH_OFFSET_RANGE.end..NVM_PARTITION_SIZE as u32;
 
 #[cfg(feature = "pcb_rev1")]
 const LED_COUNT: usize = 12;
@@ -437,14 +426,11 @@ async fn storage_task(storage_resources: StorageResources) {
     let flash_mutex = Mutex::<CriticalSectionRawMutex, _>::new(refcell_flash);
     let flash_mutex = FLASH_MUTEX.init(flash_mutex);
 
-    storage::storage_manager::initialise_storage(
-        flash_mutex,
-        NVM_PARTITION_RANGE.clone(),
-        SETTINGS_NVM_FLASH_OFFSET_RANGE.clone(),
-    )
-    .await;
+    storage::storage_manager::initialise_storage(flash_mutex, layout::PARTITION, layout::SETTINGS)
+        .await;
 
     initialise_settings(&NV_STORAGE).await;
+    load_error_log(&NV_STORAGE, &layout::ERROR_LOG, &ERROR_LOG).await;
     let former_log = Logs::FormerConsumptionLog.get_config();
     let log = Logs::ConsumptionLog.get_config();
     if let Err(e) = finish_interrupted_clear(&NV_STORAGE, &former_log, &log).await {
@@ -459,6 +445,7 @@ async fn storage_task(storage_resources: StorageResources) {
         hooks::task::storage(Timer::after(Duration::from_millis(200))).await;
         hooks::task::storage(process_save_queue(&NV_STORAGE)).await;
         hooks::task::storage(process_log_queues(&NV_STORAGE)).await;
+        hooks::task::storage(store_errors(&NV_STORAGE, &layout::ERROR_LOG, &ERROR_LOG)).await;
     }
 }
 

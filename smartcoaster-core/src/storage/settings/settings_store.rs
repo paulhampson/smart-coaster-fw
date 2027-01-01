@@ -13,6 +13,7 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::logging::{Debug2Format, debug, warn};
+use crate::storage::error_log::{ERROR_LOG, ErrorKind};
 use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::messaging::{SETTINGS_CHANNEL, SettingsChannelPublisher};
 use crate::storage::settings::{SettingError, SettingValue};
@@ -135,6 +136,7 @@ impl SettingsManager {
                 .await
                 .map_err(|e| {
                     warn!("Unable to save setting. Error: {:?}", e);
+                    ERROR_LOG.happen(ErrorKind::SettingNotSaved);
                     SettingError::SaveError
                 })?;
         }

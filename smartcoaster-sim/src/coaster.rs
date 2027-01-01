@@ -18,7 +18,6 @@ use crate::hardware::{ClockChip, Flash, LED_COUNT, LedRing, LoadCell, Panel, Pin
 use crate::heap;
 use crate::scheduler::{LastRuns, Scheduler};
 use chrono::{NaiveDate, NaiveDateTime};
-use core::ops::Range;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_sync::pubsub::PubSubChannel;
@@ -40,10 +39,13 @@ use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
 use smartcoaster_core::led::led_controller::LedController;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::rtc::control::RtcControl;
+use smartcoaster_core::storage::error_log::ERROR_LOG;
+use smartcoaster_core::storage::error_log::store::{load_error_log, store_errors};
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
 use smartcoaster_core::storage::historical::manager::{
     finish_interrupted_clear, move_former_log, process_log_queues,
 };
+use smartcoaster_core::storage::layout;
 use smartcoaster_core::storage::settings::accessor::{
     FlashSettingsAccessor, initialise_settings, process_save_queue,
 };
@@ -78,11 +80,6 @@ static WEIGHT_CONTROL: WeightControl = WeightControl::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 
-// The same sizes as in the application
-const LOG_RANGE: Range<u32> = 0..0x20_0000;
-const FORMER_LOG_RANGE: Range<u32> = 0x20_0000..0x20_8000;
-const SETTINGS_RANGE: Range<u32> = 0x20_8000..0x20_A000;
-
 /// Fixed, so that the About screen is always the same.
 static BUILD_INFO: BuildInfo = BuildInfo {
     package_version: "2026.2.0",
@@ -97,7 +94,7 @@ static BUILD_INFO: BuildInfo = BuildInfo {
 
 fn log_config() -> StoredLogConfig {
     StoredLogConfig {
-        storage_range: LOG_RANGE,
+        storage_range: layout::CONSUMPTION_LOG,
         allow_overwrite_old: true,
     }
 }
@@ -189,7 +186,7 @@ impl Coaster {
             time.parse::<NaiveDateTime>().expect("a saved clock")
         });
         let contents = std::fs::read(folder.join(FLASH_FILE)).unwrap_or_default();
-        let flash = Flash::new(contents, SETTINGS_RANGE.end as usize);
+        let flash = Flash::new(contents, layout::PARTITION.len());
         let clock = ClockChip::new(time);
 
         let (clk, dt, button) = (Pin::default(), Pin::default(), Pin::default());
@@ -306,10 +303,15 @@ fn spawn_tasks(
     // And these in the low-priority executor
     let flash = flash.clone();
     scheduler.spawn("storage", async move {
-        STORAGE.lock().await.initialise(flash, SETTINGS_RANGE).await;
+        STORAGE
+            .lock()
+            .await
+            .initialise(flash, layout::SETTINGS)
+            .await;
         initialise_settings(&STORAGE).await;
+        load_error_log(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG).await;
         let former_log = StoredLogConfig {
-            storage_range: FORMER_LOG_RANGE,
+            storage_range: layout::FORMER_CONSUMPTION_LOG,
             allow_overwrite_old: true,
         };
         let finished = finish_interrupted_clear(&STORAGE, &former_log, &log_config()).await;
@@ -320,6 +322,7 @@ fn spawn_tasks(
             Timer::after(Duration::from_millis(200)).await;
             process_save_queue(&STORAGE).await;
             process_log_queues(&STORAGE).await;
+            store_errors(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG).await;
         }
     });
 

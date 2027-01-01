@@ -144,7 +144,7 @@ IDs are permanent: do not renumber or reuse them. `APP` is `smartcoaster-applica
 | NVM-05 | Reading the log shall not interrupt the LEDs or user input. | Implemented | `main.rs`: higher-priority tasks |
 | NVM-06 | Log read requests shall be handled when they arrive rather than by polling. | Planned | TN: Bugs. Polled every 200 ms today. |
 | NVM-07 | The history log shall have its own partition object. | Planned | TN: Historical log |
-| NVM-08 | The device shall keep an error log. | Planned | TN: NVM. A placeholder in `log_config.rs` panics if used. |
+| NVM-08 | The device shall keep a log of scale, clock, display and storage errors that survives a power cycle and a firmware update. It shall hold at least the last 100. The user shall be able to read it on the coaster, and to clear it after confirming; the default choice shall be "No". | Implemented | `CORE/storage/error_log`, `settings_screens/error_log.rs` |
 | NVM-09 | The device shall show storage status in the system settings. | Planned | TN: Sys config |
 | NVM-10 | The user shall be able to transfer the consumption history over USB. | Planned | TN: Historical log. Confirmed as planned in review. |
 | NVM-11 | The device shall stream live consumption data over USB to a local web page. | Planned | TN: Feature list. Confirmed as planned in review. |

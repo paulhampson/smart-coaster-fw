@@ -51,6 +51,7 @@ use smartcoaster_core::hmi::messaging::{
 };
 use smartcoaster_core::hmi::rotary_encoder::Direction;
 use smartcoaster_core::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeriodOptions;
+use smartcoaster_core::storage::error_log::{ERROR_LOG, ErrorKind};
 use smartcoaster_core::storage::historical::accessor::HistoricalLogAccessor;
 use smartcoaster_core::storage::historical::manager::{move_former_log, process_log_queues};
 use smartcoaster_core::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
@@ -70,15 +71,17 @@ const RELEASE: HmiMessage = HmiMessage::PushButtonPressed(false);
 const INPUTS: [HmiMessage; 4] = [TURN, TURN_BACK, PRESS, RELEASE];
 
 /// States that are left only when their screen asks for it
-const SCREENS: [State; 9] = [
+const SCREENS: [State; 11] = [
     State::NumberEntry(SettingsAccessorId::MonitoringTargetDaily),
     State::NumberEntry(SettingsAccessorId::MonitoringTargetHourly),
     State::NumberEntry(SettingsAccessorId::EmptyCoasterLimitGrams),
     State::TimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
     State::DateTimeEntry(SettingsAccessorId::MonitoringDailyTargetTime),
     State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),
+    State::ConfirmationScreen(ConfirmationId::ClearErrorLog),
     State::SetSystemDateTime,
     State::HeapStatus,
+    State::ErrorLog,
     State::AboutScreen,
 ];
 
@@ -655,6 +658,7 @@ fn a_failure_at_any_step_of_calibration_shows_an_error() {
             ..Default::default()
         };
         with_application(&scale, async |application, _| {
+            ERROR_LOG.clear();
             application.go_to(State::Settings).await;
             application.go_to(State::Calibration).await;
             for _ in 0..presses {
@@ -665,6 +669,7 @@ fn a_failure_at_any_step_of_calibration_shows_an_error() {
             let seen = application.seen().await;
             assert_eq!(seen.last(), Some(&Message::ApplicationStateUpdate(error)));
             assert_eq!(scale.calls.borrow().last().unwrap(), fails_at);
+            assert_eq!(logged_errors(), [ErrorKind::CalibrationFailed]);
 
             // Only a restart leaves the error screen
             for input in INPUTS {
@@ -675,6 +680,45 @@ fn a_failure_at_any_step_of_calibration_shows_an_error() {
             assert_eq!(application.seen().await, []);
         });
     }
+}
+
+fn logged_errors() -> Vec<ErrorKind> {
+    let errors = ERROR_LOG.with(|log| log.newest_first().collect::<Vec<_>>());
+    errors.iter().map(|error| error.kind.unwrap()).collect()
+}
+
+#[test]
+#[req("NVM-08")]
+fn the_error_log_is_cleared_only_from_the_screen_that_asks_first() {
+    with_application(&FakeScale::default(), async |application, _| {
+        ERROR_LOG.clear();
+        ERROR_LOG.happen(ErrorKind::SettingNotSaved);
+        for state in [
+            State::Settings,
+            State::ErrorLog,
+            State::Settings,
+            State::ConfirmationScreen(ConfirmationId::ClearHistoricalConsumptionLog),
+        ] {
+            application.go_to(state).await;
+            // Only what the screen itself asks for
+            if matches!(state, State::Settings | State::ErrorLog) {
+                application.request(Request::ClearErrorLog);
+                assert_eq!(application.seen().await, []);
+            }
+            assert_eq!(logged_errors(), [ErrorKind::SettingNotSaved], "{state:?}");
+        }
+        application.go_to(State::Settings).await;
+        let confirm = State::ConfirmationScreen(ConfirmationId::ClearErrorLog);
+        application.go_to(confirm).await;
+        assert_eq!(logged_errors(), [ErrorKind::SettingNotSaved]);
+        application.request(Request::ClearErrorLog);
+        application.request(Request::ChangeState(State::Settings));
+        assert_eq!(
+            application.seen().await,
+            [Message::ApplicationStateUpdate(State::Settings)]
+        );
+        assert_eq!(logged_errors(), []);
+    });
 }
 
 #[test]

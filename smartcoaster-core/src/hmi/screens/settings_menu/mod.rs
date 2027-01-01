@@ -42,6 +42,8 @@ pub enum SettingMenuIdentifier {
     Root,
     EnterTestScreen,
     EnterHeapStatusScreen,
+    EnterErrorLogScreen,
+    ClearErrorLog,
     DoCalibration,
     SetLedBrightness,
     DisplayBrightness,
@@ -201,6 +203,8 @@ where
         menu.add_action("Empty up to", SettingMenuIdentifier::SetEmptyLimit);
         menu.add_action("Test Mode", SettingMenuIdentifier::EnterTestScreen);
         menu.add_action("Heap Status", SettingMenuIdentifier::EnterHeapStatusScreen);
+        menu.add_action("Error Log", SettingMenuIdentifier::EnterErrorLogScreen);
+        menu.add_action("Clear Error Log", SettingMenuIdentifier::ClearErrorLog);
         menu.add_back("Back", SettingMenuIdentifier::None);
     }
 
@@ -282,6 +286,8 @@ where
             SettingMenuIdentifier::Root => {}
             SettingMenuIdentifier::EnterTestScreen => {}
             SettingMenuIdentifier::EnterHeapStatusScreen => {}
+            SettingMenuIdentifier::EnterErrorLogScreen => {}
+            SettingMenuIdentifier::ClearErrorLog => {}
             SettingMenuIdentifier::DoCalibration => {}
             SettingMenuIdentifier::SetDateTime => {}
             SettingMenuIdentifier::SetMonitoringTargetValue => {}
@@ -308,6 +314,13 @@ where
                     ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
                         ApplicationState::HeapStatus,
                     ));
+                }
+                SettingMenuIdentifier::EnterErrorLogScreen => ui_action_publisher
+                    .publish_immediate(UiRequestMessage::ChangeState(ApplicationState::ErrorLog)),
+                SettingMenuIdentifier::ClearErrorLog => {
+                    ui_action_publisher.publish_immediate(UiRequestMessage::ChangeState(
+                        ApplicationState::ConfirmationScreen(ConfirmationId::ClearErrorLog),
+                    ))
                 }
                 SettingMenuIdentifier::DoCalibration => ui_action_publisher.publish_immediate(
                     UiRequestMessage::ChangeState(ApplicationState::Calibration),

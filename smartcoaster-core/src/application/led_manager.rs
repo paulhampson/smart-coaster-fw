@@ -108,6 +108,7 @@ where
                                     })
                                 }
                                 ApplicationState::HeapStatus => {}
+                                ApplicationState::ErrorLog => {}
                                 ApplicationState::Calibration => {}
                                 ApplicationState::SetSystemDateTime => {}
                                 ApplicationState::NumberEntry(_) => {}

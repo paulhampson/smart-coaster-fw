@@ -2,4 +2,4 @@
 # CI fails if a package uses over 10% more than this. To accept a new size, build the firmware and
 # run `cargo xtask size --update`.
 smartcoaster-bootloader 13068
-smartcoaster-application 32528
+smartcoaster-application 37564
