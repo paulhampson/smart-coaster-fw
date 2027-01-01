@@ -29,18 +29,30 @@ followed. It also protects two other things:
 
 ### 2. Do released bootloaders start update mode when the application asks?
 
-**Yes, from v0.3.0 on.** `embassy-boot` has a state for this, `DfuDetach`. The application can store it with the
-library's `mark_dfu()`. The code of the bootloaders v0.3.0 and v2026.1.0 reads the stored state at power-on, and starts
-update mode if it is `DfuDetach`. Older bootloaders have no update mode, ignore the state and start the application.
+**Yes, v2026.1.0 does.** `embassy-boot` has a state for this, `DfuDetach`. The application can store it with the library's
+`mark_dfu()`. The bootloader reads the stored state at power-on, and starts update mode if it is `DfuDetach`.
 
-**This comes from reading the code. It has not been seen on a coaster yet,** because the test coaster could not be used when
-this was written. It will be checked there before the change is finished (see Verification).
+This was checked on the test coaster on 2027-01-01, with the released file of the bootloader and the state written by the debug
+probe:
+
+| Bootloader | After a reset with `DfuDetach` stored | After a second reset | With `Boot` stored |
+|---|---|---|---|
+| v2026.1.0 | On USB as `SmartCoaster Bootloader` | The same again. The state is still `DfuDetach` | The application |
+| v0.3.0 | Update mode, with the state at its own address, `0x1000C000` | The same again | Not checked with its own application |
+
+**v0.3.0 does not matter here.** It expects the state and the application at other addresses, so this application does not run
+under it. Older bootloaders have no update mode.
+
+**The screen stays dark.** With v2026.1.0, the screen and LEDs were off in this kind of update mode. The code on `main` has the
+same fault. The bootloader sends `Waiting for new firmware transfer` before its display task has started to listen, and a message with
+no listener is dropped. With the button it is shown, because the wait for the button gives the display task time to start. The
+progress of a transfer should be shown in both cases.
 
 ### 3. How does the user leave update mode without installing anything?
 
 **With the button, by turning the power off and on. With the stored state, that does not work today.** Nothing clears
 `DfuDetach` when update mode starts, so the coaster returns to update mode every time. The same is true of the bootloader
-on `main`.
+on `main`. The check above showed this for two resets with v2026.1.0.
 
 | Event | Stored state afterwards | Next start |
 |---|---|---|
@@ -59,7 +71,9 @@ the coaster.** In addition:
 
 - **New bootloaders clear the request as soon as they have read it.** Turning the power off and on then leaves update
   mode, as it does after holding the button.
-- **With an old bootloader, the question says that update mode stays on until firmware is installed.** The option is still
+- **New bootloaders show `Waiting for new firmware transfer`.** The display task's subscription is made before the first message
+  is sent, so none is dropped.
+- **With an old bootloader, the question says that the screen stays dark until firmware is installed.** The option is still
   offered.
 
 ```mermaid
@@ -109,7 +123,8 @@ pictures only.
 | ![Confirmation](../images/decisions/DR-0063-confirm.png) | ![Confirmation with an old bootloader](../images/decisions/DR-0063-confirm-old.png) |
 
 - `[No]` goes back to the menu, with `Update Mode` highlighted.
-- `[Yes]` restarts the coaster. The next screen that stays is the bootloader's existing one:
+- `[Yes]` restarts the coaster. With a new bootloader, the next screen that stays is its existing one. With an old bootloader the
+  screen is dark until a transfer starts, and then shows its progress:
 
   ![Waiting for new firmware transfer](../images/ui/boot-3.png)
 
@@ -156,11 +171,10 @@ pictures only.
 
 | Risk | How likely, and how serious | What we will do about it |
 |---|---|---|
-| A user with an old bootloader confirms without a computer at hand | Possible. The coaster cannot be used until firmware is installed | The question says so, and `[No]` is the default |
+| A user with an old bootloader confirms without a computer at hand | Possible. The coaster cannot be used until firmware is installed | The question says what will happen, and `[No]` is the default |
 | A development bootloader from before this change gives a version but does not clear the request | Developers only | Install firmware, or flash the bootloader |
 | The display holds its data line in spite of the rule, and an old bootloader stops | Very unlikely | Turning the power off and on then starts update mode |
-| The bootloader of v0.3.0 has no screens, so the coaster's last picture, the menu, stays while it is in update mode | Certain with that bootloader, minor | None. It is the same bootloader that shows nothing when the button is held |
-| A released bootloader does not behave as its code says | Unlikely, serious | The check on the test coaster comes before the change is finished |
+| With an old bootloader, the dark screen looks like a broken coaster | Likely to worry someone who did not read the question | The question says so. The UI specification explains it |
 | Flash wear | None that matters | One or two erases of one sector for each use |
 
 ## Verification
@@ -178,6 +192,9 @@ Written first, and seen to fail:
 
 **On the test coaster,** with the bootloader of v2026.1.0 and the new one: choose the option through the menu, and see the bootloader on
 USB. Reset, and see whether it stays. Install firmware with the command-line tool, and see the settings kept.
+
+**No automatic test** for the message that was dropped, because the start of the bootloader runs only on the RP2040. It is
+checked on the test coaster, with a picture of the screen.
 
 **Not tested on a coaster:** turning the power off and on, because it cannot be switched yet. A reset stands in for it.
 
@@ -210,7 +227,7 @@ Section 8.1, the first choice in the picture, and the text below it:
 ```diff
 +The menu option `Update Mode` stores `DfuDetach` and resets the coaster (section 8.2). The bootloader clears it before it
 +starts update mode, so the next start is a normal one. Bootloaders up to release v2026.1.0 do not clear it. They start update
-+mode every time, until firmware is installed or an image fails its check.
++mode every time, until firmware is installed or an image fails its check, and their screen stays dark until a transfer starts.
 ```
 
 Section 8.2:
@@ -257,7 +274,8 @@ Section 7.3 gets both new confirmations, with the pictures and rules from "User 
 ```diff
 -- There is no way to cancel update mode except to remove power.
 +- There is no way to cancel update mode except to remove power. With a bootloader from release v2026.1.0 or earlier, that
-+  works only if it was started with the button. If it was started from the menu, it stays on until firmware is installed.
++  works only if it was started with the button. If it was started from the menu, it stays on until firmware is installed,
++  and the screen is dark until a transfer starts. Installing the same firmware again is enough.
 ```
 
 Section 10 loses its row for BOOT-09.
