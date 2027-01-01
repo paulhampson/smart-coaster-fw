@@ -80,12 +80,11 @@ stateDiagram-v2
 
 - The display goes blank after a period with no activity (DSP-10). The user can choose 5, 10, 15, 30 or 60 minutes.
   If any other number is stored, 30 minutes is shown and used.
-- Button and encoder input, a change of screen and a brightness change count as activity. On the monitoring screen, so
-  do a vessel being placed or lifted, and the scale failing. New figures do not.
-- Any activity turns the display back on. **Input is also carried out**, so a press on a blank monitoring screen opens
-  the settings menu.
-- Calibration and the full-screen errors (7.7) are exceptions: input there does not count as activity or turn the
-  display back on.
+- Button and encoder input, a change of screen, a step of calibration and a brightness change count as activity. On the
+  monitoring screen, so do a vessel being placed or lifted, and the scale failing. New figures do not.
+- While the display is on, other input in calibration and input on the full-screen errors (7.7) do not count as activity.
+- Any activity turns the display back on. **The first press or encoder step only does that**, on every screen. It is not
+  carried out, and nor is the release of that press. The next input is.
 - The LEDs are not affected by the timeout.
 
 ## 3. Screen map
@@ -350,7 +349,7 @@ lines below, and up beside the first row if there are lines above. Press to leav
 | `Scale calibration failed` | The scale failed during calibration, or the 500 g mass was not detected |
 | `Scale reading failed` | The scale failed in test mode |
 
-Both error screens ignore all input. The coaster must be restarted.
+On both error screens, input only turns the display back on (2.3). The coaster must be restarted.
 
 ### 7.8 Error log
 

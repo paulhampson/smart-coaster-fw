@@ -67,8 +67,15 @@ where
             weighing_system: &mut self.weighing_system,
             heap: self.heap,
         };
+        let user = UserEvents {
+            requests: ui_action_receiver,
+            input: hmi_subscriber,
+            app_publisher: &self.app_publisher,
+            is_display_on: true,
+            is_press_ignored: false,
+        };
         select(
-            states.run(ui_action_receiver, hmi_subscriber),
+            states.run(user),
             pass_on_drink_updates(&self.app_publisher, drink_monitor_receiver),
         )
         .await;
@@ -86,6 +93,62 @@ async fn pass_on_drink_updates(
         app_publisher.publish_immediate(ApplicationMessage::ApplicationDataUpdate(
             MonitoringUpdate(update),
         ));
+    }
+}
+
+/// What the user does: requests from the screens, and input for them.
+struct UserEvents<'a> {
+    requests: UiActionChannelSubscriber<'a>,
+    input: HmiChannelSubscriber<'a>,
+    app_publisher: &'a ApplicationChannelPublisher<'static>,
+    is_display_on: bool,
+    /// The button was pressed while the display was off, so its release does not count either
+    is_press_ignored: bool,
+}
+
+impl UserEvents<'_> {
+    /// Waits for a request or for input that counts. Input while the display is off only turns it on.
+    async fn next(&mut self) -> Either<UiRequestMessage, HmiMessage> {
+        loop {
+            // Requests first, so that it is known whether the display is on
+            let event = select(
+                self.requests.next_message_pure(),
+                self.input.next_message_pure(),
+            )
+            .await;
+            match event {
+                Either::First(UiRequestMessage::DisplayIsOn(is_on)) => self.is_display_on = is_on,
+                Either::Second(input) if self.is_ignored(input) => {}
+                event => return event,
+            }
+        }
+    }
+
+    fn is_ignored(&mut self, input: HmiMessage) -> bool {
+        let wakes = !self.is_display_on;
+        let is_ignored = wakes || (input == PushButtonPressed(false) && self.is_press_ignored);
+        if let PushButtonPressed(is_pressed) = input {
+            self.is_press_ignored = is_pressed && is_ignored;
+        }
+        if wakes {
+            self.wake_display();
+        }
+        is_ignored
+    }
+
+    fn wake_display(&mut self) {
+        if self.app_publisher.is_full() {
+            warn!("Application channel is full - the next input has to turn the display on");
+            return;
+        }
+        self.app_publisher
+            .publish_immediate(ApplicationMessage::WakeDisplay);
+        // The next input counts, even if it comes before the display says that it is on
+        self.is_display_on = true;
+    }
+
+    fn discard_input(&mut self) {
+        while self.input.try_next_message_pure().is_some() {}
     }
 }
 
@@ -117,18 +180,15 @@ where
             .publish_immediate(ApplicationMessage::HmiInput(hmi_message));
     }
 
-    async fn clear_out_hmi_rx(&mut self, hmi_subscriber: &mut HmiChannelSubscriber<'_>) {
-        while hmi_subscriber.try_next_message_pure().is_some() {}
-    }
-
-    async fn manage_error(&mut self, message: &'static str) -> ! {
+    /// Input only turns the display on again here.
+    async fn manage_error(&mut self, user: &mut UserEvents<'_>, message: &'static str) -> ! {
         self.app_publisher
             .publish(ApplicationMessage::ApplicationStateUpdate(
                 ApplicationState::ErrorScreenWithMessage(message),
             ))
             .await;
         loop {
-            Timer::after(Duration::from_secs(1)).await;
+            user.next().await;
         }
     }
 
@@ -148,9 +208,9 @@ where
     }
 
     /// Ignores input from before the call, such as a press while "Please wait" was shown.
-    async fn wait_for_new_press(&mut self, hmi_subscriber: &mut HmiChannelSubscriber<'_>) {
-        self.clear_out_hmi_rx(hmi_subscriber).await;
-        while hmi_subscriber.next_message_pure().await != PushButtonPressed(true) {}
+    async fn wait_for_new_press(&mut self, user: &mut UserEvents<'_>) {
+        user.discard_input();
+        while !matches!(user.next().await, Either::Second(PushButtonPressed(true))) {}
     }
 
     async fn send_application_data_update(&mut self, d: ApplicationData) {
@@ -158,105 +218,63 @@ where
             .publish_immediate(ApplicationMessage::ApplicationDataUpdate(d));
     }
 
-    async fn run(
-        &mut self,
-        mut ui_action_receiver: UiActionChannelSubscriber<'_>,
-        mut hmi_subscriber: HmiChannelSubscriber<'_>,
-    ) {
+    async fn run(&mut self, mut user: UserEvents<'_>) {
         self.update_application_state(ApplicationState::Startup)
             .await;
 
-        self.clear_out_hmi_rx(&mut hmi_subscriber).await;
+        user.discard_input();
 
         let mut next_state = ApplicationState::Monitoring;
         loop {
             match next_state {
                 ApplicationState::Startup | ApplicationState::ErrorScreenWithMessage(_) => {}
                 ApplicationState::Monitoring => {
-                    next_state = self
-                        .coaster_activity_monitoring(&mut ui_action_receiver, &mut hmi_subscriber)
-                        .await;
+                    next_state = self.coaster_activity_monitoring(&mut user).await;
                 }
                 ApplicationState::TestScreen => {
                     next_state = self
-                        .test_screen(ApplicationState::Settings, &mut hmi_subscriber)
+                        .test_screen(ApplicationState::Settings, &mut user)
                         .await;
                 }
                 ApplicationState::Settings => {
-                    next_state = self
-                        .settings_screen(&mut ui_action_receiver, &mut hmi_subscriber)
-                        .await;
+                    next_state = self.settings_screen(&mut user).await;
                 }
                 ApplicationState::NumberEntry(setting_id) => {
-                    next_state = self
-                        .number_entry_screen(
-                            &mut ui_action_receiver,
-                            &mut hmi_subscriber,
-                            setting_id,
-                        )
-                        .await;
+                    next_state = self.number_entry_screen(&mut user, setting_id).await;
                 }
                 ApplicationState::TimeEntry(setting_id) => {
-                    next_state = self
-                        .time_entry_screen(&mut ui_action_receiver, &mut hmi_subscriber, setting_id)
-                        .await;
+                    next_state = self.time_entry_screen(&mut user, setting_id).await;
                 }
                 ApplicationState::DateTimeEntry(_) => {
-                    next_state = self
-                        .set_date_time_screen(
-                            &mut ui_action_receiver,
-                            &mut hmi_subscriber,
-                            next_state,
-                        )
-                        .await;
+                    next_state = self.set_date_time_screen(&mut user, next_state).await;
                 }
                 ApplicationState::ConfirmationScreen(confirmation_id) => {
-                    next_state = self
-                        .confirmation_screen(
-                            &mut ui_action_receiver,
-                            &mut hmi_subscriber,
-                            confirmation_id,
-                        )
-                        .await
+                    next_state = self.confirmation_screen(&mut user, confirmation_id).await
                 }
                 ApplicationState::HeapStatus => {
-                    next_state = self
-                        .heap_status_screen(&mut ui_action_receiver, &mut hmi_subscriber)
-                        .await
+                    next_state = self.heap_status_screen(&mut user).await
                 }
                 ApplicationState::Calibration => {
-                    match self
-                        .weighing_calibration_sequence(&mut hmi_subscriber)
-                        .await
-                    {
+                    match self.weighing_calibration_sequence(&mut user).await {
                         Ok(_) => {
-                            self.clear_out_hmi_rx(&mut hmi_subscriber).await;
+                            user.discard_input();
                         }
                         Err(_) => {
                             ERROR_LOG.happen(ErrorKind::CalibrationFailed);
-                            self.manage_error("Scale calibration failed").await;
+                            self.manage_error(&mut user, "Scale calibration failed")
+                                .await;
                         }
                     }
                     next_state = ApplicationState::Settings;
                 }
                 ApplicationState::SetSystemDateTime => {
-                    next_state = self
-                        .set_date_time_screen(
-                            &mut ui_action_receiver,
-                            &mut hmi_subscriber,
-                            next_state,
-                        )
-                        .await;
+                    next_state = self.set_date_time_screen(&mut user, next_state).await;
                 }
                 ApplicationState::ErrorLog => {
-                    next_state = self
-                        .error_log_screen(&mut ui_action_receiver, &mut hmi_subscriber)
-                        .await;
+                    next_state = self.error_log_screen(&mut user).await;
                 }
                 ApplicationState::AboutScreen => {
-                    next_state = self
-                        .about_screen(&mut ui_action_receiver, &mut hmi_subscriber)
-                        .await;
+                    next_state = self.about_screen(&mut user).await;
                 }
             }
             debug!("Changing to next_state: {:?}", next_state);
@@ -266,13 +284,13 @@ where
     /// Run the weight scale calibration sequence
     async fn weighing_calibration_sequence(
         &mut self,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
     ) -> Result<(), WS::Error> {
         self.update_application_state(ApplicationState::Calibration)
             .await;
         self.update_calibration_substate(CalibrationStateSubstates::Tare)
             .await;
-        self.wait_for_new_press(hmi_subscriber).await;
+        self.wait_for_new_press(user).await;
         self.update_calibration_substate(CalibrationStateSubstates::Wait)
             .await;
         self.weighing_system.stabilize_measurements().await?;
@@ -280,7 +298,7 @@ where
         let calibration_mass = 500;
         self.update_calibration_substate(CalibrationStateSubstates::Calibration(calibration_mass))
             .await;
-        self.wait_for_new_press(hmi_subscriber).await;
+        self.wait_for_new_press(user).await;
         self.update_calibration_substate(CalibrationStateSubstates::Wait)
             .await;
         self.weighing_system
@@ -292,20 +310,12 @@ where
         Ok(())
     }
 
-    async fn coaster_activity_monitoring(
-        &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
-    ) -> ApplicationState {
+    async fn coaster_activity_monitoring(&mut self, user: &mut UserEvents<'_>) -> ApplicationState {
         self.update_application_state(ApplicationState::Monitoring)
             .await;
 
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -325,21 +335,19 @@ where
     async fn test_screen(
         &mut self,
         exit_to: ApplicationState,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
     ) -> ApplicationState {
         self.update_application_state(ApplicationState::TestScreen)
             .await;
         self.weighing_system.discard_old_readings();
         let mut press_start = Instant::now();
         loop {
-            let hmi_or_weight_message = select(
-                hmi_subscriber.next_message_pure(),
-                self.weighing_system.get_reading(),
-            )
-            .await;
+            let user_or_weight_message =
+                select(user.next(), self.weighing_system.get_reading()).await;
 
-            match hmi_or_weight_message {
-                Either::First(hmi_message) => {
+            match user_or_weight_message {
+                Either::First(Either::First(_)) => {}
+                Either::First(Either::Second(hmi_message)) => {
                     self.publish_application_hmi_message(hmi_message).await;
                     match hmi_message {
                         PushButtonPressed(true) => {
@@ -363,7 +371,7 @@ where
                                 )),
                             );
                         } // just send on weight for now so it updates on screen
-                        Err(_) => self.manage_error("Scale reading failed").await,
+                        Err(_) => self.manage_error(user, "Scale reading failed").await,
                     }
                 }
             }
@@ -371,20 +379,12 @@ where
         exit_to
     }
 
-    async fn settings_screen(
-        &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
-    ) -> ApplicationState {
+    async fn settings_screen(&mut self, user: &mut UserEvents<'_>) -> ApplicationState {
         self.update_application_state(ApplicationState::Settings)
             .await;
 
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -416,7 +416,8 @@ where
                         }
                         UiRequestMessage::ClearHistoricalConsumptionLog()
                         | UiRequestMessage::ClearErrorLog
-                        | UiRequestMessage::StartUpdateMode => {}
+                        | UiRequestMessage::StartUpdateMode
+                        | UiRequestMessage::DisplayIsOn(_) => {}
                     }
                 }
                 Either::Second(hmi_message) => {
@@ -428,17 +429,12 @@ where
 
     async fn set_date_time_screen(
         &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
         enter_state: ApplicationState,
     ) -> ApplicationState {
         self.update_application_state(enter_state).await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -453,19 +449,11 @@ where
         }
     }
 
-    async fn about_screen(
-        &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
-    ) -> ApplicationState {
+    async fn about_screen(&mut self, user: &mut UserEvents<'_>) -> ApplicationState {
         self.update_application_state(ApplicationState::AboutScreen)
             .await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -480,11 +468,7 @@ where
         }
     }
 
-    async fn heap_status_screen(
-        &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
-    ) -> ApplicationState {
+    async fn heap_status_screen(&mut self, user: &mut UserEvents<'_>) -> ApplicationState {
         self.update_application_state(ApplicationState::HeapStatus)
             .await;
 
@@ -495,11 +479,7 @@ where
         .await;
 
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => match ui_action_message {
@@ -515,19 +495,11 @@ where
         }
     }
 
-    async fn error_log_screen(
-        &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
-    ) -> ApplicationState {
+    async fn error_log_screen(&mut self, user: &mut UserEvents<'_>) -> ApplicationState {
         self.update_application_state(ApplicationState::ErrorLog)
             .await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -544,18 +516,13 @@ where
 
     async fn time_entry_screen(
         &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
         setting_id: SettingsAccessorId,
     ) -> ApplicationState {
         self.update_application_state(ApplicationState::TimeEntry(setting_id))
             .await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -572,18 +539,13 @@ where
 
     async fn number_entry_screen(
         &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
         setting_id: SettingsAccessorId,
     ) -> ApplicationState {
         self.update_application_state(ApplicationState::NumberEntry(setting_id))
             .await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {
@@ -600,18 +562,13 @@ where
 
     async fn confirmation_screen(
         &mut self,
-        ui_action_subscriber: &mut UiActionChannelSubscriber<'_>,
-        hmi_subscriber: &mut HmiChannelSubscriber<'_>,
+        user: &mut UserEvents<'_>,
         confirmation_id: ConfirmationId,
     ) -> ApplicationState {
         self.update_application_state(ApplicationState::ConfirmationScreen(confirmation_id))
             .await;
         loop {
-            let ui_or_hmi = select(
-                ui_action_subscriber.next_message_pure(),
-                hmi_subscriber.next_message_pure(),
-            )
-            .await;
+            let ui_or_hmi = user.next().await;
 
             match ui_or_hmi {
                 Either::First(ui_action_message) => {

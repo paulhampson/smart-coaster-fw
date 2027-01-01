@@ -18,7 +18,7 @@
 
 mod common;
 
-use common::{EMPTY, LOADED, Menu, calibrated_coaster, load, number};
+use common::{EMPTY, LOADED, Menu, calibrated_coaster, load, number, wake};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 use std::collections::BTreeSet;
@@ -143,6 +143,7 @@ impl Soak {
                     let wait = self.random.below(1800);
                     self.inputs.push(format!("wait {wait} s"));
                     self.advance(wait as f64);
+                    wake(&mut self.coaster);
                 }
                 _ => {}
             }

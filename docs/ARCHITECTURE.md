@@ -361,6 +361,10 @@ Things to know:
 Tasks do not share data directly. They use broadcast channels (`PubSubChannel`), a `Watch` for the time, a
 `Signal` for setting the clock, and mutex-protected stores.
 
+**Tasks tell each other things only by messages.** A `Watch` or a `Signal` that carries one counts as a message. Do not add
+a flag or an object that two tasks share, because it ties them together. The stores hold data to keep, and are not a way to
+pass on events or state.
+
 ### 5.1 Overview
 
 ```mermaid
@@ -392,8 +396,9 @@ flowchart TB
 
 Settings and log writes go through the shared stores in section 5.3, so they are not shown here.
 
-`ApplicationManager` is the hub. Input goes to it first, and it passes input on to the display. It is the only
-publisher on `APP_CHANNEL`, so there is one place that decides the application state.
+`ApplicationManager` is the hub. Input goes to it first. It knows from the display manager's messages whether the display
+is on, and decides whether input goes to the display, is used by the current state, or only turns the display on. It is
+the only publisher on `APP_CHANNEL`, so there is one place that decides the application state.
 
 ### 5.2 Channels
 
@@ -665,6 +670,10 @@ sequenceDiagram
 ```
 
 If `APP_CHANNEL` is full, the application manager discards the input rather than waiting.
+
+While the display is off, input is not passed on. `DisplayManager` sends `DisplayIsOn` when the display turns off or on.
+The first press or step after it turned off makes `ApplicationManager` send `WakeDisplay` instead, and the release of that
+press is ignored. This happens before the state functions in section 7.2 get the input, so it holds in every state.
 
 `DisplayManager` keeps one object for each screen and sends input to the one for the current state. Drink monitor updates
 always go to the monitoring screen, so that it is up to date when the user returns to it. The display is redrawn after

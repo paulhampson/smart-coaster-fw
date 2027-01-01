@@ -59,6 +59,24 @@ pub fn restart(coaster: &mut Coaster) {
     load(coaster, 0.0);
 }
 
+/// Whether anything is on the screen. A display that has timed out shows nothing.
+pub fn is_lit(coaster: &mut Coaster) -> bool {
+    coaster.screen().contains(&1)
+}
+
+/// Turns the display on if it has timed out. This input does nothing else, so that the next one counts. It takes exactly a
+/// second, or no time.
+#[track_caller]
+pub fn wake(coaster: &mut Coaster) {
+    if !is_lit(coaster) {
+        for command in ["btn press", "btn release"] {
+            coaster.send(command);
+            coaster.advance(0.5);
+        }
+        assert!(is_lit(coaster), "not turned on by the button");
+    }
+}
+
 /// Changes the weight on a calibrated coaster, and waits until it is steady.
 #[track_caller]
 pub fn load(coaster: &mut Coaster, grams: f64) {
