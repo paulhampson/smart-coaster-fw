@@ -18,7 +18,7 @@ mod common;
 
 use chrono::{NaiveDateTime, NaiveTime, TimeDelta};
 use common::golden::Golden;
-use common::{assert_near, calibrated_coaster, load, number, restart};
+use common::{assert_near, calibrated_coaster, load, number, restart, wake};
 use smartcoaster_sim::Coaster;
 use smartcoaster_test_macros::req;
 
@@ -184,6 +184,8 @@ fn a_day_of_drinks_is_counted() {
             assert_eq!(coaster.value("status", "substate"), "VesselPlaced");
             events.next();
         }
+        wait_until(&mut coaster, whole_hour - TimeDelta::seconds(5));
+        wake(&mut coaster);
         wait_until(&mut coaster, whole_hour);
         // A different layout each hour, so that all of them are seen
         coaster.turn(1);
@@ -197,7 +199,8 @@ fn a_day_of_drinks_is_counted() {
     let tomorrow = today.succ_opt().unwrap();
     wait_until(&mut coaster, tomorrow.and_hms_opt(0, 1, 10).unwrap());
     diary.check(&mut coaster);
-    // Nothing has moved since 23:00, so the display is blank. A turn wakes it, on a layout that shows the total and target
+    // Nothing has moved since 23:00, so the display is blank. The next layout shows the total and target
+    wake(&mut coaster);
     coaster.turn(1);
     coaster.advance(1.0);
     screens.add_pixels("midnight", coaster.screen());

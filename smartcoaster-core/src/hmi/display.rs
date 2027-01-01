@@ -495,6 +495,7 @@ where
                         trace!("App message: {}", Debug2Format(&message));
                         match message {
                             ApplicationMessage::ClearHistoricalConsumptionLog => {}
+                            ApplicationMessage::WakeDisplay => last_activity = Instant::now(),
                             ApplicationMessage::HmiInput(hmi_message) => {
                                 last_activity = Instant::now();
                                 match hmi_message {
@@ -591,6 +592,10 @@ where
                                     }
                                     _ => {
                                         trace!("App data update");
+                                        if let ApplicationData::CalibrationSubstate(_) = data_update
+                                        {
+                                            last_activity = Instant::now();
+                                        }
                                         self.route_ui_input(UiInput::ApplicationData(data_update))
                                             .await;
                                     }
@@ -627,6 +632,8 @@ where
                         "Display timeout reached - turning display off - {} sec",
                         self.display_timeout.as_secs()
                     );
+                    self.ui_action_publisher
+                        .publish_immediate(UiRequestMessage::DisplayIsOn(false));
                     self.display.clear();
                     self.display
                         .flush()
@@ -634,7 +641,11 @@ where
                     screen_off = true;
                 }
             } else {
-                screen_off = false;
+                if screen_off {
+                    screen_off = false;
+                    self.ui_action_publisher
+                        .publish_immediate(UiRequestMessage::DisplayIsOn(true));
+                }
                 if !is_drawn {
                     self.update_screen().await;
                 }

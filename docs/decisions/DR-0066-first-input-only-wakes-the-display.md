@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | *Not yet.* The first version, in which the input task and the display manager shared an object, was not approved (Paul Hampson, 2027-01-01). This version uses messages only |
+| **Approved by** | Paul Hampson, 2027-01-01. The first version, in which the input task and the display manager shared an object, was not approved. This version uses messages only |
 | **Requirements** | DSP-10, from Partial to Implemented |
 | **Related** | Fixes [#18](https://github.com/paulhampson/smart-coaster-fw/issues/18). Follows [DR-0031](DR-0031-display-timeout-while-monitoring.md), which left this open, and [DR-0029](DR-0029-debounce-each-input-line.md) |
 
