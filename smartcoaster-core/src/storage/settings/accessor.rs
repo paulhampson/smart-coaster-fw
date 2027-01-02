@@ -16,13 +16,12 @@ use crate::logging::{error, trace};
 use crate::storage::settings::messaging::{SettingData, SettingsMessage};
 use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
 use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::storage::storage_manager::{StorageManager, wait_for_storage_initialisation};
+use crate::storage::storage_manager::{
+    INITIALISATION_CHECK_INTERVAL, StorageManager, wait_for_storage_initialisation,
+};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use embassy_time::{Duration, Timer};
-
-/// How often a task that needs a setting looks whether the settings have been read from flash
-const CHECK_INTERVAL: Duration = Duration::from_millis(5);
+use embassy_time::Timer;
 
 pub struct FlashSettingsAccessor;
 
@@ -133,7 +132,7 @@ pub async fn initialise_settings(nv_storage: &Mutex<CriticalSectionRawMutex, imp
 /// Does not need the storage itself, which can be in use for seconds while a log is read.
 async fn wait_for_settings_initialisation() {
     while !SETTINGS_STORE.with(|settings| settings.is_initialized()) {
-        Timer::after(CHECK_INTERVAL).await;
+        Timer::after(INITIALISATION_CHECK_INTERVAL).await;
     }
     trace!("Settings available");
 }

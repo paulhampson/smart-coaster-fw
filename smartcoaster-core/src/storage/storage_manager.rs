@@ -675,7 +675,7 @@ where
     }
 }
 
-const INITIALISATION_CHECK_INTERVAL: Duration = Duration::from_millis(200);
+pub(crate) const INITIALISATION_CHECK_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Checks something in a mutex without waiting for it in the mutex's own queue.
 ///
