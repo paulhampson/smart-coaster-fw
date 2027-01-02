@@ -24,12 +24,13 @@ fn noon() -> NaiveDateTime {
     day.and_hms_opt(12, 0, 0).unwrap()
 }
 
-/// 31 days of records up to a minute before noon were written. Then came a drink of 100 ml at 12:03:30.
+/// 31 days of records up to a minute before noon were written, from noon on. Then came a drink of 100 ml at 12:03:30.
 fn written() -> Written {
     let last = noon() - TimeDelta::minutes(1);
     Written {
         first: last - TimeDelta::days(DAYS + 1),
         last,
+        begun: noon(),
         drink: 100.0,
         now: noon() + TimeDelta::minutes(5),
     }
@@ -138,6 +139,16 @@ fn the_coaster_must_add_a_record_each_minute_and_for_the_drink() {
     assert_eq!(
         end,
         "no record from 2030-06-10T12:03:30 to 2030-06-10T12:05:00"
+    );
+    let start = problems(|records| drop(records.drain(own..own + 2)));
+    assert_eq!(
+        start,
+        "no record from 2030-06-10T12:00:00 to 2030-06-10T12:02:10"
+    );
+    let only_the_last = problems(|records| drop(records.drain(own..own + 4)));
+    assert_eq!(
+        only_the_last,
+        "no record from 2030-06-10T12:00:00 to 2030-06-10T12:03:30"
     );
     let none = problems(|records| records.truncate(own));
     assert_eq!(none, "the coaster added no record of its own");

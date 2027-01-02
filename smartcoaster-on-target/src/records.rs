@@ -50,6 +50,8 @@ pub struct Written {
     /// The times of the first and the last record that it wrote, with one a minute in between
     pub first: NaiveDateTime,
     pub last: NaiveDateTime,
+    /// The coaster's clock when the test began to write them. From then on the coaster adds its own
+    pub begun: NaiveDateTime,
     /// The only drink, in ml. It came after all of them
     pub drink: f64,
     pub now: NaiveDateTime,
@@ -79,11 +81,11 @@ pub fn check(records: &[Record], written: &Written) -> Result<usize, String> {
         return Err(format!("the records go back only {days:.3} days"));
     }
 
-    let Some(first) = own.first() else {
+    if own.is_empty() {
         return Err("the coaster added no record of its own".into());
-    };
+    }
     let times = own.iter().map(|record| record.time).chain([written.now]);
-    let mut before = first.time;
+    let mut before = written.begun;
     for time in times {
         if time - before > LONGEST_GAP {
             return Err(format!("no record from {before:?} to {time:?}"));

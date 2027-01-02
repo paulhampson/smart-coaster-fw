@@ -252,6 +252,7 @@ pub fn history(coaster: &mut Coaster) -> Result<(), String> {
         let parts = RECORDS.div_ceil(PART);
         let last = at(11, 59);
         let before = |records: usize| last - TimeDelta::minutes(records as i64);
+        let clock_begun = clock(coaster)?;
         let begun = coaster.time();
         for part in (0..parts).rev() {
             let time = before(part * PART);
@@ -262,6 +263,7 @@ pub fn history(coaster: &mut Coaster) -> Result<(), String> {
         let written = |now| Written {
             first: before(parts * PART - 1),
             last,
+            begun: clock_begun,
             drink: drunk,
             now,
         };
