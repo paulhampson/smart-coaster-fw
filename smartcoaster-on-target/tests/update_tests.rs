@@ -46,12 +46,18 @@ const TRANSFER: Duration = Duration::from_secs(42);
 const INSTALLATION: Duration = Duration::from_secs(55);
 const START: Duration = Duration::from_millis(600);
 const HOLD: Duration = Duration::from_millis(2000);
+/// The bootloader of v2026.1.0 needs a longer one (DR-0043)
+const PREVIOUS_HOLD: Duration = Duration::from_millis(4560);
+/// From the end of the hold until the computer has the serial port
+const PORT: Duration = Duration::from_millis(600);
 /// The last item of Device & System with no update mode
 const BACK_ITEM: usize = 10;
 
 /// What the coaster and the tool do. The default is what they should do.
 struct Behaviour {
     previous_starts: bool,
+    /// How long the button must be held with the bootloader of the release before
+    previous_hold: Duration,
     port_appears: bool,
     /// Update mode starts, and nothing can be sent
     transfer_works: bool,
@@ -89,6 +95,7 @@ impl Default for Behaviour {
     fn default() -> Self {
         Self {
             previous_starts: true,
+            previous_hold: PREVIOUS_HOLD,
             port_appears: true,
             transfer_works: true,
             works_after_reset: true,
@@ -145,6 +152,7 @@ struct Pretend {
     /// When the application, or the bootloader, started
     started: Duration,
     installed: Vec<u8>,
+    has_previous_bootloader: bool,
     runs: Runs,
     shown: Shown,
     transfer: Option<Transfer>,
@@ -181,6 +189,7 @@ impl Pretend {
         Self {
             does,
             installed: images.application.clone(),
+            has_previous_bootloader: false,
             images,
             time: Duration::ZERO,
             started: Duration::ZERO,
@@ -202,6 +211,14 @@ impl Pretend {
 
     fn since_start(&self) -> Duration {
         self.time - self.started
+    }
+
+    fn hold(&self) -> Duration {
+        if self.has_previous_bootloader {
+            self.does.previous_hold
+        } else {
+            HOLD
+        }
     }
 
     fn steps(&self, since: Duration, before: usize) -> usize {
@@ -333,7 +350,7 @@ impl Device for Pretend {
 
     fn pause(&mut self, time: Duration) -> Result<(), String> {
         self.time += time;
-        if self.button_held && self.since_start() >= HOLD && self.runs == Runs::Application {
+        if self.button_held && self.since_start() >= self.hold() && self.runs == Runs::Application {
             self.runs = Runs::UpdateMode;
         }
         self.update();
@@ -399,7 +416,8 @@ impl Device for Pretend {
     }
 
     fn usb_ports(&mut self) -> Result<Vec<UsbPort>, String> {
-        let is_there = self.runs == Runs::UpdateMode && self.does.port_appears;
+        let is_ready = self.since_start() >= self.hold() + PORT;
+        let is_there = self.runs == Runs::UpdateMode && is_ready && self.does.port_appears;
         let port = is_there.then(|| UsbPort {
             id: (0x1209, 0x4004),
             name: "/dev/ttyACM0".into(),
@@ -444,8 +462,9 @@ impl Device for Pretend {
 }
 
 impl Updates for Pretend {
-    fn install(&mut self, _: Installed, data: Option<(u32, Vec<u8>)>) -> Result<(), String> {
+    fn install(&mut self, what: Installed, data: Option<(u32, Vec<u8>)>) -> Result<(), String> {
         self.installed = OLD.to_vec();
+        self.has_previous_bootloader = what == Installed::PreviousRelease;
         self.stored = data;
         Ok(())
     }
@@ -572,7 +591,15 @@ fn an_update_from_the_previous_release_is_checked() {
                     port_appears: false,
                     ..d()
                 },
-                "no serial port with USB IDs 1209:4004",
+                "no serial port with USB IDs 1209:4004 within 8 s",
+            ),
+            (
+                "hold",
+                Behaviour {
+                    previous_hold: Duration::from_millis(7600),
+                    ..d()
+                },
+                "no serial port with USB IDs 1209:4004 within 8 s",
             ),
             (
                 "transfer",

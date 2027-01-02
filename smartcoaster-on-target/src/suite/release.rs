@@ -185,7 +185,7 @@ fn choose_update_mode(coaster: &mut Coaster) -> Result {
 const USB_ID: (u16, u16) = (0x1209, 0x4004);
 const USB_MANUFACTURER: &str = "SmartCoaster";
 const USB_PRODUCT: &str = "SmartCoaster Bootloader";
-const USB_LIMIT: Duration = Duration::from_secs(5);
+pub(super) const USB_LIMIT: Duration = Duration::from_secs(5);
 const USB_STEP: Duration = Duration::from_millis(50);
 
 /// RT-09
@@ -206,15 +206,16 @@ pub fn usb_identity(coaster: &mut Coaster) -> Result {
     }
 
     hold_button(coaster)?;
-    let port = find_port(coaster)?;
+    let port = find_port(coaster, USB_LIMIT)?;
     check_names(&port)
 }
 
 /// Waits for the bootloader's port, and until it can be opened.
-pub(super) fn find_port(coaster: &mut Coaster) -> Result<UsbPort> {
+pub(super) fn find_port(coaster: &mut Coaster, limit: Duration) -> Result<UsbPort> {
     let (vendor, product) = USB_ID;
     let id = format!("USB IDs {vendor:04x}:{product:04x}");
-    let end = coaster.time() + USB_LIMIT;
+    let seconds = limit.as_secs();
+    let end = coaster.time() + limit;
     let port = loop {
         let mut ports = coaster.usb_ports(USB_ID)?;
         if ports.len() > 1 {
@@ -224,7 +225,7 @@ pub(super) fn find_port(coaster: &mut Coaster) -> Result<UsbPort> {
             break port;
         }
         if coaster.time() > end {
-            return Err(format!("no serial port with {id} within 5 s"));
+            return Err(format!("no serial port with {id} within {seconds} s"));
         }
         coaster.pause(USB_STEP)?;
     };
@@ -232,7 +233,7 @@ pub(super) fn find_port(coaster: &mut Coaster) -> Result<UsbPort> {
     while let Err(reason) = coaster.open_usb_port(&port.name) {
         if coaster.time() > end {
             let name = &port.name;
-            return Err(format!("{name} did not open within 5 s: {reason}"));
+            return Err(format!("{name} did not open within {seconds} s: {reason}"));
         }
         coaster.pause(USB_STEP)?;
     }

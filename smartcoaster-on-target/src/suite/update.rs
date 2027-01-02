@@ -17,7 +17,7 @@
 use super::WAITING;
 use super::release::{
     BACK_ITEM, BRIGHTNESS_HIGH, DEVICE_AND_SYSTEM, MENU, SCREEN_LIMIT, START_LIMIT,
-    UPDATE_MODE_STEPS, find_port, wait_until_ready,
+    UPDATE_MODE_STEPS, USB_LIMIT, find_port, wait_until_ready,
 };
 use crate::coaster::{Coaster, check_installed};
 use crate::stored;
@@ -29,6 +29,8 @@ type Result<T = ()> = std::result::Result<T, String>;
 
 /// Copying all pages took 55 s in a trial
 const INSTALL_LIMIT: Duration = Duration::from_secs(90);
+/// For the port of the bootloader of v2026.1.0. It needs the button to be held for about 4.6 s, not 2 s (BOOT-01)
+const PREVIOUS_USB_LIMIT: Duration = Duration::from_secs(8);
 /// The longest wait for a third of a transfer
 const TRANSFER_LIMIT: Duration = Duration::from_secs(40);
 /// The bootloader logs this for each chunk that it has received
@@ -37,8 +39,12 @@ const CHUNK: usize = 256;
 
 /// Holds the button until update mode has started, and gives its serial port.
 fn enter_update_mode(coaster: &mut Coaster) -> Result<String> {
+    enter_update_mode_within(coaster, USB_LIMIT)
+}
+
+fn enter_update_mode_within(coaster: &mut Coaster, limit: Duration) -> Result<String> {
     coaster.restart_with_button_pressed()?;
-    let port = find_port(coaster)?;
+    let port = find_port(coaster, limit)?;
     coaster.release_button()?;
     Ok(port.name)
 }
@@ -72,7 +78,7 @@ pub fn from_previous_release(coaster: &mut Coaster) -> Result {
     coaster.install(Installed::PreviousRelease, Some(data))?;
     wait_for_previous_application(coaster)?;
 
-    let port = enter_update_mode(coaster)?;
+    let port = enter_update_mode_within(coaster, PREVIOUS_USB_LIMIT)?;
     send(coaster, &port, &image)?;
     coaster.see(&WAITING, INSTALL_LIMIT)?;
 

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved, with an [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer). [Amendment 2](#amendment-2-wait-longer-for-the-old-bootloader-in-rt-04) is Proposed |
+| **Status** | Approved, with an [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer) and [amendment 2](#amendment-2-wait-longer-for-the-old-bootloader-in-rt-04) |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | BOOT-03, BOOT-04, BOOT-05, BOOT-06, BOOT-07, BOOT-09, BOOT-10, BOOT-12, BOOT-13, HOST-01, HOST-02, HOST-04, NVM-02. No status changes |
@@ -392,7 +392,7 @@ part of BOOT-09 about older bootloaders. The table names neither.
 
 ## Amendment 2: wait longer for the old bootloader in RT-04
 
-**Status:** Proposed, 2027-01-02.
+**Status:** Approved by Paul Hampson, 2027-01-02.
 
 On the first run on a coaster, RT-04 failed before it sent anything: "no serial port with USB IDs 1209:4004 within 5 s". The
 coaster was recovered. The port did come, just after the test had given up.
