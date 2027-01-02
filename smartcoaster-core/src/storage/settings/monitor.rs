@@ -13,8 +13,9 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::storage::settings::messaging::{
-    SETTINGS_CHANNEL, SettingsChannelSubscriber, SettingsMessage,
+    SETTINGS_CHANNEL, SettingData, SettingsChannelSubscriber, SettingsMessage,
 };
+use embassy_sync::pubsub::WaitResult;
 
 pub struct FlashSettingsMonitor {
     settings_subscriber: SettingsChannelSubscriber<'static>,
@@ -27,7 +28,16 @@ impl FlashSettingsMonitor {
         }
     }
 
-    pub async fn listen_for_changes_ignore_lag(&mut self) -> SettingsMessage {
-        self.settings_subscriber.next_message_pure().await
+    /// Waits for a setting to change. Gives `None` if there were more changes than the channel holds. Any setting may then
+    /// have changed, so the caller must read all that it uses again. The changes still waiting are dropped, because what it
+    /// reads has them too.
+    pub async fn next_change(&mut self) -> Option<SettingData> {
+        match self.settings_subscriber.next_message().await {
+            WaitResult::Message(SettingsMessage::Change(change)) => Some(change),
+            WaitResult::Lagged(_) => {
+                while self.settings_subscriber.try_next_message_pure().is_some() {}
+                None
+            }
+        }
     }
 }

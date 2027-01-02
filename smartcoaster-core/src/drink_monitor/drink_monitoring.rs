@@ -28,7 +28,6 @@ use crate::rtc::accessor::RtcAccessor;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
 use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
 use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
-use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{
     DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
@@ -36,8 +35,10 @@ use crate::storage::settings::{
 };
 use crate::weight::WeighingSystem;
 use chrono::{NaiveDateTime, NaiveTime};
-use embassy_futures::select::{Either3, Either4, select3, select4};
+use embassy_futures::select::{Either, Either4, select, select4};
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
+use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Ticker};
 use heapless::HistoryBuffer;
 use micromath::F32Ext;
@@ -66,11 +67,38 @@ pub struct DrinkMonitoring<WS> {
 
 struct ScaleFailed;
 
-/// What came in while the drink monitor waited for the log
-#[derive(Default)]
-struct MissedMessages {
-    clear_log: bool,
-    changed_settings: bool,
+/// What the application asks of the drink monitor. A request waits here until it is carried out, and counts once however
+/// often it came in before that.
+struct Requests {
+    clear_history: Signal<NoopRawMutex, ()>,
+    /// The monitoring screen has opened, and the display and LEDs need the latest figures
+    send_figures: Signal<NoopRawMutex, ()>,
+}
+
+impl Requests {
+    fn new() -> Self {
+        Self {
+            clear_history: Signal::new(),
+            send_figures: Signal::new(),
+        }
+    }
+
+    /// Reads the application channel for as long as the drink monitor runs. Nothing may hold this up, because a full
+    /// channel stops the button and encoder.
+    async fn receive(&self, mut application: ApplicationChannelSubscriber<'_>) {
+        loop {
+            match application.next_message().await {
+                WaitResult::Lagged(missed) => warn!("Missed {} messages", missed),
+                WaitResult::Message(ApplicationMessage::ClearHistoricalConsumptionLog) => {
+                    self.clear_history.signal(());
+                }
+                WaitResult::Message(ApplicationMessage::ApplicationStateUpdate(
+                    ApplicationState::Monitoring,
+                )) => self.send_figures.signal(()),
+                WaitResult::Message(_) => {}
+            }
+        }
+    }
 }
 
 async fn stored_empty_limit(settings: &impl SettingsAccessor) -> u32 {
@@ -164,8 +192,8 @@ where
     /// Waits for a reading that differs from the one before, or for any reading if there is none before. Keeps trying
     /// while the scale fails, and returns once it works again.
     ///
-    /// Any message to the drink monitor cancels this, and it is then called again. The caller keeps the last reading, so
-    /// that a change in between is not missed.
+    /// A request, a changed setting or a regular update cancels this, and it is then called again. The caller keeps the last
+    /// reading, so that a change in between is not missed.
     async fn wait_for_weight_activity(&mut self, last_reading: &mut Option<f32>) {
         const MINIMUM_DELTA_FOR_ACTIVITY: f32 = 10.0;
         let mut weight_reading_tick = Ticker::every(Duration::from_hz(5));
@@ -431,15 +459,13 @@ where
 
     /// Restores the day's total from the log.
     ///
-    /// The storage task answers only when the records of older firmware have been moved, which can take 15 seconds. The
-    /// application manager has to wait when its channel is full, and the button and encoder with it, so this keeps reading
-    /// the messages. It gives those that must still be dealt with.
+    /// The storage task answers only when the records of older firmware have been moved, which can take 15 seconds. More
+    /// settings can change in that time than their channel holds, so this keeps reading them. It gives whether any did.
     async fn initialise_total_consumption(
         &mut self,
-        application: &mut ApplicationChannelSubscriber<'_>,
         settings_monitor: &mut FlashSettingsMonitor,
-    ) -> MissedMessages {
-        let mut missed = MissedMessages::default();
+    ) -> bool {
+        let mut settings_changed = false;
         let now = self.rtc_accessor.get_date_time();
         let day_start = start_of_day(now);
 
@@ -453,21 +479,15 @@ where
 
         let mut log_subscriber = LOG_READ_CHANNEL.subscriber().unwrap();
         'process_log_data: loop {
-            let log_or_other_message = select3(
+            let log_or_settings_message = select(
                 log_subscriber.next_message_pure(),
-                application.next_message_pure(),
-                settings_monitor.listen_for_changes_ignore_lag(),
+                settings_monitor.next_change(),
             )
             .await;
-            let retrieved_log_message = match log_or_other_message {
-                Either3::First(message) => message,
-                Either3::Second(message) => {
-                    missed.clear_log |=
-                        message == ApplicationMessage::ClearHistoricalConsumptionLog;
-                    continue;
-                }
-                Either3::Third(SettingsMessage::Change(_)) => {
-                    missed.changed_settings = true;
+            let retrieved_log_message = match log_or_settings_message {
+                Either::First(message) => message,
+                Either::Second(_) => {
+                    settings_changed = true;
                     continue;
                 }
             };
@@ -509,16 +529,26 @@ where
                 }
             }
         }
-        missed
+        settings_changed
+    }
+
+    /// Runs the drink monitor, and next to it what reads its messages.
+    pub async fn run(
+        &mut self,
+        application_channel_subscriber: ApplicationChannelSubscriber<'_>,
+        settings: impl SettingsAccessor,
+    ) {
+        let requests = Requests::new();
+        select(
+            requests.receive(application_channel_subscriber),
+            self.monitor(&requests, settings),
+        )
+        .await;
     }
 
     /// Monitor the weight scale for large deltas. Compare the positives and negatives to estimate
     /// how much fluid has been added and consumed. Report the consumption rate.
-    pub async fn run(
-        &mut self,
-        mut application_channel_subscriber: ApplicationChannelSubscriber<'_>,
-        settings: impl SettingsAccessor,
-    ) {
+    async fn monitor(&mut self, requests: &Requests, settings: impl SettingsAccessor) {
         const MINIMUM_DELTA_FOR_STATE_CHANGE: f32 = 10.0;
         // None until the scale has worked once
         let mut last_stable_weight = self.get_stabilised_weight().await.ok();
@@ -526,39 +556,38 @@ where
         let mut last_reading = last_stable_weight;
         // What the scale shows with nothing on it. Tare makes that 0, but it can drift
         let mut empty_weight = 0.0;
+        // Before the settings are read, so that no change is missed in between
+        let mut settings_monitor = FlashSettingsMonitor::new();
         let mut empty_limit = stored_empty_limit(&settings).await;
         let mut consumption_update_ticker = Ticker::every(Duration::from_secs(60));
-        let mut settings_monitor = FlashSettingsMonitor::new();
 
         self.use_stored_mode(&settings).await;
 
-        let missed = self
-            .initialise_total_consumption(
-                &mut application_channel_subscriber,
-                &mut settings_monitor,
-            )
+        let settings_changed = self
+            .initialise_total_consumption(&mut settings_monitor)
             .await;
-        if missed.clear_log {
+        if requests.clear_history.try_take().is_some() {
             self.clear_history().await;
         }
-        if missed.changed_settings {
+        if settings_changed {
             empty_limit = stored_empty_limit(&settings).await;
             self.use_stored_mode(&settings).await;
         }
         self.send_monitoring_update(DrinkMonitoringUpdate::TotalConsumed(self.total_consumption))
             .await;
         self.update_hourly_consumption_rate().await;
+        requests.send_figures.reset();
         self.update(0.0).await;
 
         loop {
-            let weight_update_or_consumption_tick_or_app_data = select4(
+            let weight_update_or_consumption_tick_or_request = select4(
                 self.wait_for_weight_activity(&mut last_reading),
                 consumption_update_ticker.next(),
-                application_channel_subscriber.next_message(),
-                settings_monitor.listen_for_changes_ignore_lag(),
+                select(requests.clear_history.wait(), requests.send_figures.wait()),
+                settings_monitor.next_change(),
             )
             .await;
-            match weight_update_or_consumption_tick_or_app_data {
+            match weight_update_or_consumption_tick_or_request {
                 Either4::First(_) => {
                     let Ok(new_stable_weight) = self.get_stabilised_weight().await else {
                         // Weigh again once the scale works
@@ -631,38 +660,25 @@ where
                     self.update_hourly_consumption_rate().await;
                     self.update(0.0).await;
                 }
-                Either4::Third(message) => match message {
-                    WaitResult::Lagged(missed) => {
-                        warn!("Missed {} messages", missed);
-                    }
-                    WaitResult::Message(app_message) => {
-                        // This ensures that anything else in the system (e.g., LEDs, display) gets
-                        // updated data on the switch to monitoring mode
-                        if app_message
-                            == ApplicationMessage::ApplicationStateUpdate(
-                                ApplicationState::Monitoring,
-                            )
-                        {
-                            self.update(0.0).await;
-                        }
-                        if app_message == ApplicationMessage::ClearHistoricalConsumptionLog {
-                            self.clear_history().await;
-                            self.send_monitoring_update(
-                                DrinkMonitoringUpdate::LastHourConsumptionRate(
-                                    self.last_hour_consumption,
-                                ),
-                            )
-                            .await;
-                            self.send_monitoring_update(DrinkMonitoringUpdate::TotalConsumed(
-                                self.total_consumption,
-                            ))
-                            .await;
-                            self.update(0.0).await;
-                        }
-                    }
-                },
-                Either4::Fourth(setting_message) => {
-                    let SettingsMessage::Change(changed_setting) = setting_message;
+                Either4::Third(Either::First(())) => {
+                    self.clear_history().await;
+                    self.send_monitoring_update(DrinkMonitoringUpdate::LastHourConsumptionRate(
+                        self.last_hour_consumption,
+                    ))
+                    .await;
+                    self.send_monitoring_update(DrinkMonitoringUpdate::TotalConsumed(
+                        self.total_consumption,
+                    ))
+                    .await;
+                    self.update(0.0).await;
+                }
+                Either4::Third(Either::Second(())) => self.update(0.0).await,
+                Either4::Fourth(None) => {
+                    debug!("Too many changed settings. Reading them again");
+                    empty_limit = stored_empty_limit(&settings).await;
+                    self.use_stored_mode(&settings).await;
+                }
+                Either4::Fourth(Some(changed_setting)) => {
                     trace!(
                         "Handling changed setting: {:?}",
                         Debug2Format(&changed_setting)

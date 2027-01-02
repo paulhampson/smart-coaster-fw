@@ -78,6 +78,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0067](DR-0067-start-without-the-clock-chip.md) | Free the clock chip's data line at start-up, and limit how long a clock transfer can take | Approved |
 | [DR-0068](DR-0068-feature-roadmap.md) | Plan features as six themed releases, starting with totals you can trust | Approved |
 | [DR-0069](DR-0069-screen-menu-and-settings-tests.md) | Test the screens, menu, settings and clock on a real coaster | Approved |
+| [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
 
 ## Status
 

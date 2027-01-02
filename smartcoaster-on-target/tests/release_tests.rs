@@ -580,12 +580,16 @@ fn update_mode_passes_when_it_starts_2_s_after_the_press() {
 
 /// Issue #128
 #[test]
-fn update_mode_passes_when_input_is_lost_just_after_the_start() {
+fn update_mode_notices_input_that_is_lost_just_after_the_start() {
     let does = Behaviour {
         loses_input: millis(3500),
         ..Default::default()
     };
-    assert_eq!(problem("loses-input", "RT-03", does), "");
+    let problem = problem("loses-input", "RT-03", does);
+    assert!(
+        problem.starts_with("no drink-monitoring screen within 1 s."),
+        "{problem}"
+    );
 }
 
 #[test]
