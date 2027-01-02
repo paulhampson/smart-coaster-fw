@@ -10,16 +10,16 @@
 
 ## Context
 
-Storing a setting can freeze the coaster. It was seen once, 2.2 s after a start, when a test command and the scale stored a
-setting at the same time.
+Storing a setting can freeze the coaster. It was seen once, 2.2 s after a start, when a test command and the scale
+stored a setting at the same time.
 
 **The cause:**
 
 1. The settings are behind a lock, `SETTINGS_STORE`. The storage task keeps it while it writes a setting to flash.
 2. The lock is an async mutex, which remembers only one waiting task. When a second task comes to wait, the first is
    woken. It finds the lock taken, waits again, and so wakes the second. This goes on until the lock is free.
-3. The LED and scale tasks run in an interrupt, and so do the test commands of the test image. While two of them wake each
-   other, the storage task never gets the processor. So the lock is never free.
+3. The LED and scale tasks run in an interrupt, and so do the test commands of the test image. While two of them wake
+   each other, the storage task never gets the processor. So the lock is never free.
 
 ```mermaid
 sequenceDiagram
@@ -43,29 +43,35 @@ sequenceDiagram
 |---|---|---|
 | On a computer, with the real settings code | While a save is being written, two tasks save a setting | They woke each other 100,000 times, and the test stopped them there. Neither was done |
 | The same | Only one task saves a setting | It waits quietly. Two tasks are needed |
-| On a coaster, with unmodified firmware | 90 starts, storing a setting again and again while the scale stores its noise figure | Not run yet |
+| On a coaster, with unmodified firmware | 90 starts, with a test command that stored a setting again and again while the scale stored its noise figure | No freeze. The two saves have to meet within a few milliseconds |
+| On a coaster, with one extra high-priority task that saves the LED brightness every 23 ms | 20 starts without the fix | **14 froze,** until the test command gave up after 3 s. Nearly nothing was logged meanwhile |
+| The same | 10 starts with a trial of the fix, between the two halves of those 20 | **None froze** |
 
-**It can happen in a release.** The LED task saves the LED brightness, and the scale task saves its noise figure and the
-calibration. They would have to do so within the same few milliseconds, so it is rare. Nothing would end it but turning the
-power off. In the test image, a test command gives up after 3 s, which ends it.
+So the cause is real on a coaster too. The one freeze in the issue looks the same, but what caused that one cannot be
+proven afterwards.
+
+**It can happen in a release.** The LED task saves the LED brightness, and the scale task saves its noise figure and
+the calibration. They would have to do so within the same few milliseconds, so it is rare. Nothing would end it but
+turning the power off. In the test image, a test command gives up after 3 s, which ends it.
 
 **Letting go of the lock before the write is not enough.** An interrupt can come while the storage task holds the lock,
 however short that is. If two tasks then want the lock, they freeze the coaster in the same way, only less often.
 
 ## Decision
 
-`SETTINGS_STORE` becomes a blocking mutex, which a task holds only for a moment with interrupts off. No task ever waits for
-it. The compiler refuses code that would keep it during an `.await`, such as a flash write.
+`SETTINGS_STORE` becomes a blocking mutex, which a task holds only for a moment with interrupts off. No task ever waits
+for it. The compiler refuses code that would keep it during an `.await`, such as a flash write.
 
-- **Saving:** the storage task takes one change out of the store, writes it to flash without the store, and then notes the
-  result in the store.
-- **Reading during a write:** a task gets the new value at once. Until now it waited for the write. If the write fails, the
-  old value comes back and the error is logged, as today.
+- **Saving:** the storage task takes one change out of the store, writes it to flash without the store, and then notes
+  the result in the store.
+- **Reading during a write:** a task gets the new value at once. Until now it waited for the write. If the write fails,
+  the old value comes back and the error is logged, as today.
 - **A newer change during a write** waits for its turn and is written next. The last change always wins.
-- **At the start,** the storage task reads the settings from flash one by one. A task that needs a setting looks every 5 ms
-  whether they are all there. Until now it looked every 200 ms or 5 ms, depending on whether the lock was free.
-- **The on-target tests no longer wait 4 s** after a start. `wait_until_scale_is_ready` goes. The tests that set the clock
-  relied on that time for one more thing, the coaster's first reading of its clock. They now wait for exactly that.
+- **At the start,** the storage task reads the settings from flash one by one. A task that needs a setting looks every
+  5 ms whether they are all there. Until now it looked every 200 ms or 5 ms, depending on whether the lock was free.
+- **The on-target tests no longer wait 4 s** after a start. `wait_until_scale_is_ready` goes. The tests that set the
+  clock relied on that time for one more thing, the coaster's first reading of its clock. They now wait for exactly
+  that.
 
 ## User interface
 
@@ -89,10 +95,11 @@ None. No screen, LED pattern, web page or tool output changes.
 
 ## Consequences
 
-- **Code:** `settings_store.rs` and `accessor.rs` in `smartcoaster-core`. The way that tasks read and save settings does not
-  change for them.
-- **The other two stores stay as they are.** Of the tasks that run in an interrupt, only the test commands use `LOG_STORE`
-  and `NV_STORAGE`, so there are never two of them. A new rule in the architecture says what to look out for.
+- **Code:** `settings_store.rs` and `accessor.rs` in `smartcoaster-core`. The way that tasks read and save settings
+  does not change for them.
+- **The other two stores stay as they are.** Of the tasks that run in an interrupt, only the test commands use
+  `LOG_STORE` and `NV_STORAGE`, so there are never two of them. A new rule in the architecture says what to look out
+  for.
 - **Documents:** the architecture and the verification plan, as below.
 - **Stored data, update protocol, dependencies:** no change.
 
@@ -118,18 +125,18 @@ None. No screen, LED pattern, web page or tool output changes.
 |---|---|---|
 | CT-STO, new | While a save is being written, two tasks of a higher priority save and read settings. Both are done at once, and every last value is in flash afterwards, also of the setting that was being written | NVM-01, NVM-05 |
 
-It failed in a trial on the code of today, and passed with a trial of this change. All other tests of `smartcoaster-core`
-passed too, and so did the on-target tests without the wait on the simulated coaster.
+A shorter version, which only saves, failed on the code of today and passed with a trial of this change. All tests of
+`smartcoaster-core` passed with the trial too, and so did the on-target tests without the wait on the simulated coaster.
 
-The test covers an interrupt during the flash write. It cannot cover one during the short time that the store is held. There,
-the proof is that the code has nothing to wait for.
+The test covers an interrupt during the flash write. It cannot cover one during the short time that the store is held.
+There, the proof is that the code has nothing to wait for.
 
-**An existing test changes,** which needs approval with this record: in `settings_while_storage_is_busy.rs`, the code that
-runs two tasks like an interrupt does moves to `tests/common`, so that the new test can use it too. What is checked stays the
-same.
+**An existing test changes,** which needs approval with this record: in `settings_while_storage_is_busy.rs`, the code
+that runs two tasks like an interrupt does moves to `tests/common`, so that the new test can use it too. What is
+checked stays the same.
 
-**On a coaster,** through bench jobs: the trial that is described above again, with the fix, and then the whole on-target
-suite, with no 4 s waits.
+**On a coaster,** through bench jobs: the whole on-target suite, with no 4 s waits. The trial above has already been
+run with the fix. It is not part of the suite, because it needs the extra task.
 
 ## Changes to grounding documents
 
@@ -156,7 +163,8 @@ Section 10, after "Keep critical sections and blocking calls short":
 +  a blocking mutex for what several tasks share.
 ```
 
-**VERIFICATION_PLAN.md**, section 3.3, CT-STO, after "many settings changed while the log is cleared or entries are moved;":
+**VERIFICATION_PLAN.md**, section 3.3, CT-STO, after "many settings changed while the log is cleared or entries are
+moved;":
 
 ```diff
 +settings read and saved by two high-priority tasks while another is being written;
