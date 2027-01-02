@@ -111,3 +111,13 @@ fn a_port_that_takes_no_more_data_is_not_a_closed_connection() {
     } {}
     assert_eq!(commands.send("log count"), Err(Failure::TimedOut));
 }
+
+#[test]
+fn the_host_counts_what_it_sent_again() {
+    let mut commands = answer(&["a"], |_, _| {});
+    let whole = Ok::<_, Failure>(vec!["a".into()]);
+    assert_eq!(commands.send("log dump 1"), whole);
+    assert_eq!(commands.repeats, 1);
+    assert_eq!(commands.send("log dump 1"), whole);
+    assert_eq!(commands.repeats, 1);
+}

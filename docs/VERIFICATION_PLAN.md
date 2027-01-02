@@ -3,8 +3,8 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the on-target tests HT-01 to HT-07, HT-09 to HT-12, HT-17, RT-01, RT-02, RT-03 and RT-09. The other on-target
-  tests, the report and the release gate are not built yet.
+  with the on-target tests HT-01 to HT-18, RT-01, RT-02, RT-03 and RT-09. The other on-target tests, the report and the
+  release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -292,11 +292,13 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
 | `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
 | `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold. The executor of the storage task does the clearing, so the display goes on |
+| `log read` | Read the whole history in the executor of the storage task, as the firmware itself does, and give the number of records. `log count` reads it in the high-priority tasks, and holds up the LEDs |
 | `errors` | List the entries of the error log, the newest first |
 | `log fill <n> [ISO date-time]` | Write `n` generated records without a drink, one minute apart. The last one has this time, or the present time if it is left out. The executor of the storage task writes them, so the scale, LEDs and input go on |
 | `display info` | Frame number, display on or off, contrast |
 | `display dump` | Send the current frame (section 5) |
 | `led get` | The last 12 colours sent to the LEDs |
+| `led frames` | How many times the LEDs were updated since start-up, when the last time was, and how many updates came more than 10 ms after the one before |
 | `tasks` | Time since each task last ran, and messages waiting in each channel |
 | `mem` | Heap used, peak and size, and stack peak and size. The simulated coaster cannot measure its stack |
 | `panic` | Make the firmware panic, to check that a test then fails. There is no reply |
@@ -509,17 +511,17 @@ fails the test, even if its own checks pass.
 | HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test, with the clock moved on between drinks. A new target counts at once. The total and last-hour figure survive a reset |
 | HT-06 | Midnight | Clock set to 23:59:50; the total resets, and the screen shows it within 60 s of midnight, with 2 s more for the clock's whole seconds and the drawing. The first drink of the new day counts alone, also after a reset |
 | HT-07 | Monitoring layouts | Each of the five layouts matches its reference image, with and without a vessel and in both target modes, and once with the date and time; the choice survives a reset |
-| HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed, and each step at normal speed is on the screen within 200 ms |
+| HT-08 | Input | In test mode, 200 encoder steps in each direction and 100 presses, one at a time at 10 steps and 5 presses per second, then as fast as the commands allow: all are counted at both speeds, no panic, and each one at normal speed is on the screen within 200 ms. Each turn on the monitoring screen shows the next layout |
 | HT-09 | Menu | A press opens the menu at its first item. Every item is reached with the encoder, in both directions, and matches its reference image. Back and Exit work |
 | HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset. Cancel changes nothing. Each option and each field matches its reference image. With a timeout of 5 minutes, the display goes off after 5 minutes ± 5 s. The monitoring layout is in HT-07, and calibration in HT-03 |
 | HT-11 | Date and time | Setting them through the screens changes the clock chip, and Cancel does not; each field matches its reference image; time keeps running across a reset, to within 2 s |
 | HT-12 | History | Fill the log past its limit; the oldest records go, and the rest read back with none missing, for at least 28 days. There is a record of each minute while it fills, and one of a drink. Clearing asks first and defaults to "No"; after "Yes" the records and the total are gone |
-| HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
-| HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input, which does nothing else, and when a vessel is lifted |
-| HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |
-| HT-16 | Scale fault | The error screen and LED pattern appear, and input still works |
+| HT-13 | Monitoring during settings | 10 minutes in the menu with a drink about every 12 s: the total is right to within 1 ml after each, and the encoder still moves through the menu, which matches its reference images |
+| HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s and stays dark for 5 s. A press, an encoder step and lifting the vessel each turn it on again. The press and the step do nothing else |
+| HT-15 | LEDs | The colours sent match the state to within one step: on both sides of each threshold, in the menu, in calibration, in test mode and on the About screen. Red moves faster than green and amber. 240 ± 24 updates per second in every second, also while the history is read again and again for 60 s by `log read` |
+| HT-16 | Scale fault | The error screen, its entry in the error log and the red LED pulse appear. The menu still opens and turns. When the scale works again, monitoring goes on. The warning icon stays until a vessel is next placed |
 | HT-17 | Test mode, About and heap screens | Values match `status`, `rtc get`, `version` and `mem`; a 2 s hold leaves test mode, and a 1.5 s hold does not |
-| HT-18 | Load | 15 minutes of combined drinks, menu use and log writes: every task keeps running, input reaches the screen within 500 ms, heap returns to its starting level, and stack has at least 25% spare |
+| HT-18 | Load | 15 minutes of combined drinks, menu use, layout changes and saved settings: every task has run in the last 5 s at each check, input reaches the screen within 500 ms, the total is right, heap returns to its starting level, and stack has at least 25% spare |
 
 ### 7.2 Release image and bootloader
 

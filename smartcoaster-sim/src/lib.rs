@@ -39,6 +39,8 @@ pub struct Commands {
     pub time_limit: Duration,
     /// How long the coaster may send nothing before the request is sent again.
     pub send_again: Duration,
+    /// How many requests were sent again.
+    pub repeats: u32,
 }
 
 #[derive(Debug, PartialEq)]
@@ -61,6 +63,7 @@ impl Commands {
             received: Vec::new(),
             time_limit: TIME_LIMIT,
             send_again: SEND_AGAIN,
+            repeats: 0,
         })
     }
 
@@ -85,6 +88,7 @@ impl Commands {
             if command == "reset" {
                 break;
             }
+            self.repeats += 1;
         }
         Err(Failure::TimedOut)
     }

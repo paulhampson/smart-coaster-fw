@@ -16,6 +16,8 @@
 
 use super::fill::LogFiller;
 use super::inject::WeightControl;
+use super::log_counter::{LogCounter, count};
+use super::observe::LedFrames;
 use super::protocol::{Connection, MAX_REPLY, MAX_REQUEST, parse_request, reply_line};
 use super::readings::{KEPT_READINGS, ReadingLog};
 use super::status::Observer;
@@ -140,6 +142,7 @@ pub trait Hardware {
     /// Whether the button or encoder itself holds the line low, whatever a command does to it.
     fn is_low(&self, line: Line) -> bool;
     fn leds(&self) -> [RGB8; 12];
+    fn led_frames(&self) -> LedFrames;
     fn memory(&self) -> Memory;
     /// Calls `each` with the name of each task and when it last ran.
     fn tasks(&self, each: impl FnMut(&'static str, Instant));
@@ -171,6 +174,7 @@ pub struct CommandInterface<H, S: 'static> {
     pub weight: &'static WeightControl,
     pub readings: &'static ReadingLog,
     pub filler: &'static LogFiller,
+    pub log_counter: &'static LogCounter,
     pub clock_fault: &'static AtomicBool,
     pub observer: &'static Observer,
     pub channels: Channels,
@@ -278,13 +282,19 @@ where
                 Ok(())
             }
             ["setting", "get", name] => self.get_setting(name, replies).await,
-            ["log", "count"] => match self.log_count().await {
-                Ok(count) => {
-                    replies.data(format_args!("{count}")).await;
-                    Ok(())
+            ["log", how @ ("count" | "read")] => {
+                let count = match how {
+                    "read" => self.log_counter.read().await.ok_or(STORAGE),
+                    _ => self.log_count().await,
+                };
+                match count {
+                    Ok(count) => {
+                        replies.data(format_args!("{count}")).await;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
                 }
-                Err(e) => Err(e),
-            },
+            }
             ["log", "dump", count] => match count.parse() {
                 Ok(count) => self.dump_log(count, replies).await,
                 Err(_) => Err(BAD_ARGUMENT),
@@ -319,6 +329,13 @@ where
                     let _ = write!(colours, " {:02X}{:02X}{:02X}", led.r, led.g, led.b);
                 }
                 replies.data(format_args!("{}", colours.trim_start())).await;
+                Ok(())
+            }
+            ["led", "frames"] => {
+                let LedFrames { number, last, late } = self.hardware.led_frames();
+                let ms = last.as_millis();
+                let line = format_args!("number={number} ms={ms} late={late}");
+                replies.data(line).await;
                 Ok(())
             }
             ["tasks"] => self.tasks(replies).await,
@@ -603,17 +620,7 @@ where
     }
 
     async fn log_count(&self) -> Result<usize, &'static str> {
-        let mut storage = self.storage.lock().await;
-        let mut count = 0;
-        let add = async |_: &LogRecord| {
-            count += 1;
-            ControlFlow::Continue(())
-        };
-        storage
-            .read_log(&self.log, add)
-            .await
-            .map_err(|_| STORAGE)?;
-        Ok(count)
+        count(self.storage, &self.log).await.ok_or(STORAGE)
     }
 
     /// The newest records, with the oldest of them first. If any cannot be decoded, the others are sent, then an error.

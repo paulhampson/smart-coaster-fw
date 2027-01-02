@@ -38,10 +38,10 @@ use smartcoaster_core::storage::storage_manager::{
     StorageManagerSequentialStorage, StoredLogConfig,
 };
 use smartcoaster_core::test_cli::{
-    Channels, Closed, CommandInterface, Connection, Drive, Hardware, LastRequest, LedMirror, Line,
-    LogFiller, MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketReader,
-    PacketWriter, PortControl, ReadingLog, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
-    WeightControl, parse_reply,
+    Channels, Closed, CommandInterface, Connection, Drive, Hardware, LastRequest, LedFrames,
+    LedMirror, Line, LogCounter, LogFiller, MAX_REQUEST, Memory, Observer, PACKET_SIZE,
+    PacketConnection, PacketReader, PacketWriter, PortControl, ReadingLog, RecordedLeds, Reply,
+    RequestReader, StackUse, TaskWatch, WeightControl, parse_reply,
 };
 use smartcoaster_core::weight::messaging::{WeightChannel, WeightRequestChannel};
 use smartcoaster_test_macros::req;
@@ -87,6 +87,7 @@ static DISPLAY: DisplayMirror = DisplayMirror::new();
 static WEIGHT: WeightControl = WeightControl::new();
 static FILLER: LogFiller = LogFiller::new();
 static READINGS: ReadingLog = ReadingLog::new();
+static LOG_COUNTER: LogCounter = LogCounter::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 static APPLICATION_CHANNEL: ApplicationChannel = PubSubChannel::new();
@@ -155,6 +156,10 @@ impl Hardware for Knob {
         [RGB8::default(); 12]
     }
 
+    fn led_frames(&self) -> LedFrames {
+        unimplemented!()
+    }
+
     fn memory(&self) -> Memory {
         Memory {
             heap_used: 1,
@@ -196,6 +201,7 @@ impl Commands {
             weight: &WEIGHT,
             readings: &READINGS,
             filler: &FILLER,
+            log_counter: &LOG_COUNTER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {
@@ -426,6 +432,43 @@ fn recorded_leds_pass_the_colours_on() {
     run(leds.write(&colours));
     assert_eq!(written, [colours]);
     assert_eq!(MIRROR.colours(), colours);
+}
+
+#[test]
+#[req("SYS-09", "LED-03")]
+fn recorded_leds_count_the_updates_and_the_late_ones() {
+    struct Nothing;
+
+    impl LedOutput<1> for Nothing {
+        async fn write(&mut self, _: &[RGB8; 1]) {}
+    }
+
+    static MIRROR: LedMirror<1> = LedMirror::new();
+    let _turn = take_turn();
+    assert_eq!(MIRROR.frames().number, 0);
+    let mut leds = RecordedLeds {
+        leds: Nothing,
+        mirror: &MIRROR,
+    };
+    // The first one cannot be late, however long it took
+    for (number, us_later, late) in [
+        (1, 50_000, 0),
+        (2, 4_167, 0),
+        (3, 10_000, 0),
+        (4, 10_001, 1),
+        (5, 4_167, 1),
+        // Ends at a whole millisecond, which the other tests need
+        (6, 900_665, 2),
+    ] {
+        MockDriver::get().advance(Duration::from_micros(us_later));
+        run(leds.write(&[RGB8::new(1, 1, 1)]));
+        let expected = LedFrames {
+            number,
+            last: Instant::now(),
+            late,
+        };
+        assert_eq!(MIRROR.frames(), expected);
+    }
 }
 
 #[test]

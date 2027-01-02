@@ -19,7 +19,7 @@ mod common;
 use common::{BLANK, Pretend, new_folder};
 use smartcoaster_on_target::clock::{clock, with_own_clock};
 use smartcoaster_on_target::coaster::Coaster;
-use smartcoaster_on_target::device::{Kind, LogLine};
+use smartcoaster_on_target::device::{Kind, LogLine, Screen};
 use smartcoaster_on_target::evidence::Evidence;
 use smartcoaster_on_target::reference::Reference;
 use smartcoaster_on_target::runner::{Outcome, Test, Tests, run};
@@ -447,4 +447,45 @@ fn only_the_ends_of_a_long_reply_are_kept() {
     ] {
         assert!(long.contains(kept), "{kept}");
     }
+}
+
+/// Measures the time until a screen with this many pixels lit, after the one command that the pretend coaster knows.
+fn time_to<const LIT: usize>(device: &mut Pretend) -> String {
+    let test = Test {
+        run: |coaster| {
+            coaster.pause(Duration::from_millis(100))?;
+            let limit = Duration::from_millis(300);
+            let is_wanted =
+                |screen: &Screen| screen.pixels.iter().filter(|p| **p == 1).count() == LIT;
+            let time = coaster.time_to_screen("status", limit, is_wanted)?;
+            coaster.note(format!("{time:?}"));
+            Ok(())
+        },
+        ..PASSES
+    };
+    let outcome = run_one(&format!("time-to-screen-{LIT}"), test, device);
+    assert_eq!(outcome.problems, [""; 0]);
+    outcome.notes.join("")
+}
+
+#[test]
+fn the_time_to_a_screen_is_from_the_command_until_it_is_shown() {
+    let mut lit = BLANK;
+    lit[..7].fill(1);
+    let mut device = Pretend {
+        screens: vec![
+            (Duration::ZERO, BLANK.into()),
+            (Duration::from_millis(162), lit.into()),
+        ],
+        ..Default::default()
+    };
+    // It looks every 5 ms, and the time is never too short
+    assert_eq!(time_to::<7>(&mut device), "Some(65ms)");
+
+    // What a dark display got does not count until it is on
+    device.display_is_off_until = Duration::from_millis(203);
+    assert_eq!(time_to::<7>(&mut device), "Some(105ms)");
+
+    device.display_is_off_until = Duration::ZERO;
+    assert_eq!(time_to::<8>(&mut device), "None");
 }

@@ -99,6 +99,11 @@ impl Device for Pretend {
         }))
     }
 
+    fn frame(&mut self) -> Result<Option<u32>, String> {
+        let shown = self.screens.iter().filter(|(from, _)| *from <= self.time);
+        Ok(Some(shown.count() as u32).filter(|number| *number > 0))
+    }
+
     fn log(&mut self) -> Vec<LogLine> {
         let now = self.time;
         let due = self.log.extract_if(.., |(time, _)| *time <= now);

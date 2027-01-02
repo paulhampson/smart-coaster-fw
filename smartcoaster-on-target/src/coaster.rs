@@ -145,7 +145,9 @@ impl<'a> Coaster<'a> {
     pub fn send(&mut self, command: &str) -> Result<Vec<String>, String> {
         self.check()?;
         self.files.command(self.time(), '>', command)?;
+        let repeats = self.device.repeats();
         let result = self.device.send(command);
+        self.note_repeats(repeats)?;
         let time = self.time();
         match &result {
             Ok(lines) => {
@@ -196,6 +198,37 @@ impl<'a> Coaster<'a> {
     /// Adds a line with how many screens were right.
     pub fn note_matches(&mut self) {
         self.note(format!("{} screens match their images", self.matched));
+    }
+
+    /// Sends a command, and gives the time from just before that until such a screen was read, with the display on. It
+    /// can be a little too long, but never too short. Gives nothing if that takes longer than the limit.
+    pub fn time_to_screen(
+        &mut self,
+        command: &str,
+        limit: Duration,
+        mut is_wanted: impl FnMut(&Screen) -> bool,
+    ) -> Result<Option<Duration>, String> {
+        self.check()?;
+        self.files.command(self.time(), '>', command)?;
+        let repeats = self.device.repeats();
+        let result = self.device.time_to_screen(command, limit, &mut is_wanted);
+        self.note_repeats(repeats)?;
+        if let Err(reason) = &result {
+            self.files.command(self.time(), '<', reason)?;
+        }
+        self.check()?;
+        let (_, time) = result.map_err(|reason| format!("`{command}`: {reason}"))?;
+        Ok(time)
+    }
+
+    /// USB can lose a request or its reply, and the command then seems slow. So the evidence says when that was.
+    fn note_repeats(&mut self, before: u32) -> Result<(), String> {
+        let repeats = self.device.repeats() - before;
+        if repeats > 0 {
+            let line = format!("(sent again {repeats} times, because no reply came)");
+            self.files.command(self.time(), '<', &line)?;
+        }
+        Ok(())
     }
 
     /// Waits for a screen, with the display on, until this long after the start. Keeps it, or the closest one, with the

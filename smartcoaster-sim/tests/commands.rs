@@ -453,6 +453,35 @@ fn led_get_gives_twelve_colours() {
 }
 
 #[test]
+#[req("SYS-09", "LED-03")]
+fn led_frames_counts_the_updates() {
+    let mut coaster = calibrated_coaster("led-frames");
+    let before = coaster.values("led frames");
+    coaster.advance(10.0);
+    let after = coaster.values("led frames");
+    let passed = |name: &str| number(&after[name]) - number(&before[name]);
+    assert_near("updates", passed("number"), 2400.0, 2.0);
+    assert_near("time", passed("ms"), 10_000.0, 5.0);
+    assert_eq!(passed("late"), 0.0);
+    refused(&mut coaster, "led frames 1", "unknown-command");
+}
+
+#[test]
+#[req("SYS-09")]
+fn log_read_counts_the_records_as_log_count_does() {
+    let mut coaster = calibrated_coaster("log-read");
+    coaster.send("log clear");
+    assert_eq!(coaster.get("log read"), "0");
+    coaster.send("log fill 100");
+    assert_eq!(coaster.get("log read"), "100");
+    // It can be used again, also after the history has changed
+    coaster.send("log fill 20");
+    assert_eq!(coaster.get("log read"), "120");
+    assert_eq!(coaster.get("log read"), coaster.get("log count"));
+    refused(&mut coaster, "log read 1", "unknown-command");
+}
+
+#[test]
 fn tasks_and_mem_describe_the_firmware() {
     let mut coaster = calibrated_coaster("tasks");
     let lines = coaster.send("tasks");

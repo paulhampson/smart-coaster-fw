@@ -18,7 +18,10 @@ use crate::clock::date_and_time;
 use crate::coaster::Coaster;
 use crate::diagnostics::diagnostic_screens;
 use crate::history::{history, midnight, rates};
+use crate::in_use::{load, monitoring_in_menu};
+use crate::input::{display_timeout, input};
 use crate::layouts::monitoring_layouts;
+use crate::leds::{leds, scale_fault};
 use crate::menu::every_item;
 use crate::reference::Reference;
 use crate::runner::{Outcome, Test, Tests};
@@ -99,6 +102,15 @@ pub const TESTS: &[Test] = &[
         run: monitoring_layouts,
     },
     Test {
+        id: "HT-08",
+        name: "Input",
+        requirements: &["SET-01", "DSP-02", "DSP-18", "SYS-09"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(240),
+        expected_errors: &[],
+        run: input,
+    },
+    Test {
         id: "HT-09",
         name: "Menu",
         requirements: &["SET-02", "SET-03", "SET-04", "SET-05"],
@@ -139,6 +151,42 @@ pub const TESTS: &[Test] = &[
         run: history,
     },
     Test {
+        id: "HT-13",
+        name: "Monitoring during settings",
+        requirements: &["MON-09"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(660),
+        expected_errors: &[],
+        run: monitoring_in_menu,
+    },
+    Test {
+        id: "HT-14",
+        name: "Display timeout",
+        requirements: &["DSP-10", "SET-07"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(1000),
+        expected_errors: &[],
+        run: display_timeout,
+    },
+    Test {
+        id: "HT-15",
+        name: "LEDs",
+        requirements: &["LED-01", "LED-02", "LED-03", "SYS-01", "SYS-04", "NVM-05"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(330),
+        expected_errors: &[],
+        run: leds,
+    },
+    Test {
+        id: "HT-16",
+        name: "Scale fault",
+        requirements: &["WGH-05", "DSP-17", "LED-02", "NVM-08", "SYS-09"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(90),
+        expected_errors: &["Scale reading failed"],
+        run: scale_fault,
+    },
+    Test {
         id: "HT-17",
         name: "Test mode, About and heap screens",
         requirements: &["SET-12", "SYS-02", "SYS-03"],
@@ -146,6 +194,15 @@ pub const TESTS: &[Test] = &[
         limit: Duration::from_secs(120),
         expected_errors: &[],
         run: diagnostic_screens,
+    },
+    Test {
+        id: "HT-18",
+        name: "Load",
+        requirements: &["SYS-04", "NVM-05"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(1020),
+        expected_errors: &[],
+        run: load,
     },
     Test {
         id: "RT-01",

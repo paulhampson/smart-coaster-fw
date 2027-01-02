@@ -79,6 +79,34 @@ pub struct UsbPort {
     pub name: String,
 }
 
+/// Looks for a screen. To read a whole one takes longer than to draw it, so only new ones are read.
+#[derive(Default)]
+pub struct Watch {
+    last_frame: Option<u32>,
+}
+
+impl Watch {
+    /// How often to look
+    pub const PERIOD: Duration = Duration::from_millis(5);
+
+    pub fn is_shown(
+        &mut self,
+        frame: Option<u32>,
+        screen: impl FnOnce() -> Result<Option<Screen>, String>,
+        is_wanted: &mut dyn FnMut(&Screen) -> bool,
+    ) -> Result<bool, String> {
+        if frame.is_none() || frame == self.last_frame {
+            return Ok(false);
+        }
+        let Some(screen) = screen()? else {
+            return Ok(false);
+        };
+        // The display can turn on without a new frame
+        self.last_frame = frame.filter(|_| screen.is_on);
+        Ok(screen.is_on && is_wanted(&screen))
+    }
+}
+
 pub trait Device {
     /// Restarts the coaster, with default settings, nothing injected and no fault. Its time and its log start again.
     fn start(&mut self) -> Result<(), String>;
@@ -113,6 +141,38 @@ pub trait Device {
 
     /// The screen of the application. Gives nothing if there is no whole one at the moment.
     fn screen(&mut self) -> Result<Option<Screen>, String>;
+
+    /// The number of the present frame of the application's screen, which is quicker to read than the screen. It changes
+    /// with each frame. Gives nothing if there is no whole one at the moment.
+    fn frame(&mut self) -> Result<Option<u32>, String>;
+
+    /// Sends a command, and gives its reply and the time from just before that until a wanted screen was read, with the
+    /// display on. The time can be a little too long, but never too short. It is `None` if the screen did not come within
+    /// the limit.
+    fn time_to_screen(
+        &mut self,
+        command: &str,
+        limit: Duration,
+        is_wanted: &mut dyn FnMut(&Screen) -> bool,
+    ) -> Result<(Vec<String>, Option<Duration>), String> {
+        let (start, mut watch) = (self.time(), Watch::default());
+        let reply = self.send(command)?;
+        loop {
+            let frame = self.frame()?;
+            if watch.is_shown(frame, || self.screen(), is_wanted)? {
+                return Ok((reply, Some(self.time() - start)));
+            }
+            if self.time() - start > limit {
+                return Ok((reply, None));
+            }
+            self.pause(Watch::PERIOD)?;
+        }
+    }
+
+    /// How many requests had to be sent again so far, because no reply came.
+    fn repeats(&self) -> u32 {
+        0
+    }
 
     /// What was logged since the last call.
     fn log(&mut self) -> Vec<LogLine>;

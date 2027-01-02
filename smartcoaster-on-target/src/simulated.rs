@@ -91,6 +91,15 @@ impl Device for Simulated {
         Ok(Some(Screen { pixels, is_on }))
     }
 
+    fn frame(&mut self) -> Result<Option<u32>, String> {
+        let info = self.send("display info")?.join(" ");
+        let number = info.split(' ').find_map(|pair| pair.strip_prefix("frame="));
+        let number = number.and_then(|number| number.parse().ok());
+        number
+            .map(Some)
+            .ok_or(format!("no number of the frame: {info}"))
+    }
+
     fn log(&mut self) -> Vec<LogLine> {
         let Some(coaster) = &self.coaster else {
             return Vec::new();
