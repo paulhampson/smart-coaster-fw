@@ -28,7 +28,6 @@ use crate::rtc::accessor::RtcAccessor;
 use crate::storage::historical::accessor::HistoricalLogAccessor;
 use crate::storage::historical::messaging::{HistoricalLogChannel, HistoricalLogMessage};
 use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
-use crate::storage::settings::messaging::SettingsMessage;
 use crate::storage::settings::monitor::FlashSettingsMonitor;
 use crate::storage::settings::{
     DEFAULT_DAILY_TARGET_TIME, DEFAULT_EMPTY_COASTER_LIMIT, SettingValue, SettingsAccessor,
@@ -482,12 +481,12 @@ where
         'process_log_data: loop {
             let log_or_settings_message = select(
                 log_subscriber.next_message_pure(),
-                settings_monitor.listen_for_changes_ignore_lag(),
+                settings_monitor.next_change(),
             )
             .await;
             let retrieved_log_message = match log_or_settings_message {
                 Either::First(message) => message,
-                Either::Second(SettingsMessage::Change(_)) => {
+                Either::Second(_) => {
                     settings_changed = true;
                     continue;
                 }
@@ -585,7 +584,7 @@ where
                 self.wait_for_weight_activity(&mut last_reading),
                 consumption_update_ticker.next(),
                 select(requests.clear_history.wait(), requests.send_figures.wait()),
-                settings_monitor.listen_for_changes_ignore_lag(),
+                settings_monitor.next_change(),
             )
             .await;
             match weight_update_or_consumption_tick_or_request {
@@ -674,8 +673,12 @@ where
                     self.update(0.0).await;
                 }
                 Either4::Third(Either::Second(())) => self.update(0.0).await,
-                Either4::Fourth(setting_message) => {
-                    let SettingsMessage::Change(changed_setting) = setting_message;
+                Either4::Fourth(None) => {
+                    debug!("Too many changed settings. Reading them again");
+                    empty_limit = stored_empty_limit(&settings).await;
+                    self.use_stored_mode(&settings).await;
+                }
+                Either4::Fourth(Some(changed_setting)) => {
                     trace!(
                         "Handling changed setting: {:?}",
                         Debug2Format(&changed_setting)

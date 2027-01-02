@@ -5,6 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02. The developer also reviews the code change once it is written |
+| **Follow-up** | [Follow-up 1](#follow-up-1-read-the-settings-again-when-changes-were-missed): Proposed, 2027-01-02 |
 | **Requirements** | SET-04, BOOT-09 and MON-09, whose statuses do not change |
 | **Related** | Fixes [#128](https://github.com/paulhampson/smart-coaster-fw/issues/128). Follows [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md), [DR-0046](DR-0046-restore-the-whole-days-total.md), and amendment 2 of [DR-0064](DR-0064-release-image-tests.md) |
 
@@ -156,3 +157,47 @@ failed before the wait was added. Also HT-01 to HT-04 with the test image.
 ```
 
 REQUIREMENTS.md and UI_SPECIFICATION.md do not change.
+
+## Follow-up 1: Read the settings again when changes were missed
+
+*Status: Proposed, 2027-01-02. The code is already in the same pull request, which must not be merged before this is
+approved.*
+
+**What was found.** A review of the code found that this change makes an old weakness easier to meet. The settings channel
+has room for 10 changes, and the drink monitor does not read it while it waits for a steady weight. The oldest change is
+dropped when it is full. Before, input stopped getting through at about that time, so a user could hardly make so many
+changes. Now they can: a new target, then 10 more changes while the weight is unsteady, and the coaster keeps the old
+target until a restart. The menu shows the new one. New tests on a computer confirm it for the daily target, the target
+time, the target type and the limit of the empty coaster.
+
+**Decision.** When the drink monitor has missed changes, it reads all its settings again from the store, and drops the
+changes still waiting. It already does this at the start. The store always has the newest values.
+
+**User interface.** None. The new target is used, as the menu shows.
+
+| Alternative | Why it was not adopted |
+|---|---|
+| Do nothing | The wrong target is shown and used, and nothing tells the user |
+| A longer settings channel | It fills up too, only later |
+| Read the settings channel in the reading loop too | It would need a place to keep each setting, and the store already is one |
+
+**Risk.** Unlikely, minor: reading the settings again also writes one more entry to the log, without a drink, as after any
+change of a target.
+
+**Test first.** Two CT-MON tests, which failed before the change: 15 other changes follow a new target or limit while the
+weight is unsteady. TGT-01, TGT-05, SET-15.
+
+**Changes to grounding documents**
+
+ARCHITECTURE.md, section 7.6, at the end:
+
+```diff
++- `SETTINGS_CHANNEL` drops its oldest message when it is full. The drink monitor can fall behind, for example while the
++  weight is unsteady. It then reads all its settings again.
+```
+
+VERIFICATION_PLAN.md, section 3.3, CT-MON, after "messages read while the weight is unsteady, also from the start;":
+
+```diff
++many settings changed while the weight is unsteady;
+```

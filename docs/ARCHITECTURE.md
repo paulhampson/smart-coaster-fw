@@ -897,6 +897,8 @@ sequenceDiagram
 - `save_setting` returns before the value is in flash. Reading it back gives the new value straight away.
 - There is one waiting value for each setting, and a newer one replaces it. A change is therefore never refused, however
   long the storage is busy. If a value cannot be written to flash, it is dropped and the saved one counts again.
+- `SETTINGS_CHANNEL` drops its oldest message when it is full. The drink monitor can fall behind, for example while the
+  weight is unsteady. It then reads all its settings again.
 
 ### 7.7 Setting the clock and clearing the log
 

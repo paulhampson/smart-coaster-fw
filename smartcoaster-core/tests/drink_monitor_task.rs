@@ -368,6 +368,94 @@ fn messages_are_read_from_the_start_while_the_weight_is_unsteady() {
     });
 }
 
+/// Saves a setting and tells the drink monitor, as the settings store does.
+async fn change(settings: &MemorySettings, setting_id: SettingsAccessorId, value: SettingValue) {
+    settings.save_setting(setting_id, value).await.unwrap();
+    let data = SettingData { setting_id, value };
+    let publisher = SETTINGS_CHANNEL.immediate_publisher();
+    publisher.publish_immediate(SettingsMessage::Change(data));
+}
+
+/// Changes a setting while the weight is never steady, and then others, more than the settings channel holds.
+async fn change_many_while_unsteady(
+    settings: &MemorySettings,
+    scale: &Scale,
+    setting_id: SettingsAccessorId,
+    value: SettingValue,
+) {
+    let changes = async {
+        // Until the monitor waits for a steady weight
+        wait_ms(1000).await;
+        change(settings, setting_id, value).await;
+        for brightness in 0..15 {
+            let id = SettingsAccessorId::SystemLedBrightness;
+            change(settings, id, SettingValue::SmallUInt(brightness)).await;
+            wait_ms(100).await;
+        }
+    };
+    select(changes, shake(scale, 300.0)).await;
+}
+
+#[test]
+#[req("TGT-01", "TGT-05")]
+fn no_target_is_missed_among_many_changes_while_the_weight_is_unsteady() {
+    use SettingsAccessorId as Id;
+    let three_pm = NaiveTime::from_hms_opt(15, 0, 0).unwrap();
+    let cases = [
+        // 3000 ml in 10 hours, 2000 ml in 5 hours, and the hourly target
+        (Id::MonitoringTargetDaily, SettingValue::UInt(3000), 300.0),
+        (
+            Id::MonitoringDailyTargetTime,
+            SettingValue::Time(three_pm),
+            400.0,
+        ),
+        (Id::MonitoringTargetType, SettingValue::SmallUInt(1), 125.0),
+    ];
+    let mut missed = Vec::new();
+    for (id, value, rate) in cases {
+        let (scale, sent, settings) = (scale(500.0), Sent::default(), settings());
+        run_slowly(async {
+            clean_start(&RamFlash::new(), morning()).await;
+            run_monitor(&scale, &settings, &sent, async {
+                wait_ms(START_MS).await;
+                assert_last(&sent.take(), Update::TargetRate(200.0));
+                change_many_while_unsteady(&settings, &scale, id, value).await;
+                put(&scale, 500.0).await;
+                let updates = sent.take();
+                let is_rate = |update: &&Update| matches!(update, Update::TargetRate(_));
+                if updates.iter().rfind(is_rate) != Some(&Update::TargetRate(rate)) {
+                    missed.push(id);
+                }
+            })
+            .await;
+        });
+    }
+    assert_eq!(missed, []);
+}
+
+#[test]
+#[req("SET-15")]
+fn the_empty_limit_is_not_missed_among_many_changes_while_the_weight_is_unsteady() {
+    let (scale, sent, settings) = (scale(60.0), Sent::default(), settings());
+    run_slowly(async {
+        clean_start(&RamFlash::new(), morning()).await;
+        run_monitor(&scale, &settings, &sent, async {
+            wait_ms(START_MS).await;
+            let limit = SettingsAccessorId::EmptyCoasterLimitGrams;
+            change_many_while_unsteady(&settings, &scale, limit, SettingValue::UInt(45)).await;
+            put(&scale, 60.0).await;
+            // As in `the_empty_limit_can_be_changed`: 40 g is now an empty coaster
+            put(&scale, 40.0).await;
+            scale.0.set(Err(()));
+            wait_ms(NOTICED_MS).await;
+            sent.take();
+            put(&scale, 25.0).await;
+            assert_eq!(substates(&sent.take()), [Substate::VesselRemoved]);
+        })
+        .await;
+    });
+}
+
 /// Test mode sends each weight that it shows, every 250 ms, to all the other tasks.
 #[test]
 #[req("MON-02", "MON-09")]
