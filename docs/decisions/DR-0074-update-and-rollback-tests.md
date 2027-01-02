@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved, with an [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer) |
+| **Status** | Approved, with an [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer). [Amendment 2](#amendment-2-wait-longer-for-the-old-bootloader-in-rt-04) is Proposed |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | BOOT-03, BOOT-04, BOOT-05, BOOT-06, BOOT-07, BOOT-09, BOOT-10, BOOT-12, BOOT-13, HOST-01, HOST-02, HOST-04, NVM-02. No status changes |
@@ -389,3 +389,30 @@ part of BOOT-09 about older bootloaders. The table names neither.
 -| BOOT-11 | UT-BUS, CT-RTC | RT-10, RT-11 |
 +| BOOT-11 | UT-BUS, CT-RTC | RT-07, RT-10, RT-11 |
 ```
+
+## Amendment 2: wait longer for the old bootloader in RT-04
+
+**Status:** Proposed, 2027-01-02.
+
+On the first run on a coaster, RT-04 failed before it sent anything: "no serial port with USB IDs 1209:4004 within 5 s". The
+coaster was recovered. The port did come, just after the test had given up.
+
+The 5 s are counted from the restart, so the time for which the button is held is part of them. That suits the new
+bootloader, but not the one of v2026.1.0, from which RT-04 starts:
+
+| Bootloader | Button held until update mode starts | Port after the restart |
+|---|---|---|
+| New | 2 s (BOOT-01) | 2.60 s, once in the trial |
+| v2026.1.0 | 4.55 s to 4.56 s ([DR-0043](DR-0043-time-the-button-hold-by-the-clock.md)) | 5.09 s, once in the trial. Later than 5 s in this run |
+
+**Change:** in RT-04 only, the program waits up to 8 s for the port. That leaves about 3 s after the hold, as with the new
+bootloader. All other tests, and RT-09 with its limit of 5 s from the plan, stay as they are. No other document changes.
+
+This does not hide a fault of the release: the limit is for the old bootloader, which coasters in use keep, and whose
+long hold is known (BOOT-01). A bootloader that needs longer than 8 s still fails.
+
+| Alternative | Why not |
+|---|---|
+| Keep 5 s | RT-04 would fail, or pass by chance |
+| Start update mode by writing the bootloader's state over SWD | Users hold the button. The test would leave that out |
+| Wait 8 s in every test | Would also give a release's own bootloader more time than it needs |
