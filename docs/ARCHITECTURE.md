@@ -446,7 +446,7 @@ flowchart LR
         fsa["FlashSettingsAccessor"]
         hla["HistoricalLogAccessor"]
     end
-    subgraph stores["Static stores, async mutex"]
+    subgraph stores["Static stores, each with a mutex"]
         ss["SETTINGS_STORE<br/>cache + one waiting value for each setting"]
         ls["LOG_STORE<br/>write queue (7)<br/>read queue (3)"]
         nv["NV_STORAGE<br/>sequential-storage"]
@@ -465,6 +465,10 @@ flowchart LR
 
 The accessors only touch the cache and queues. The storage task does all the flash work after start-up. The
 numbers are usable queue slots; `heapless` queues hold one less than their declared size.
+
+No task ever waits for `SETTINGS_STORE`. It is a blocking mutex, held for a moment with interrupts off, and never during
+flash work. The storage task takes a change out, writes it, and then notes the result. Meanwhile, tasks read the new value.
+`LOG_STORE` and `NV_STORAGE` are async mutexes, for which tasks can wait.
 
 ## 6. Memory and stored data
 
@@ -1211,6 +1215,9 @@ release tag of that package version.
   `publish`.
 - **Keep flash work in the storage task.** Other tasks use the accessors.
 - **Keep critical sections and blocking calls short,** particularly in high-priority tasks.
+- **Never let two high-priority tasks wait for the same async mutex.** It remembers only one waiting task, so two wake each
+  other in a loop until it is free. If a low-priority task holds it, that task never runs again, and the coaster hangs. Use
+  a blocking mutex for what several tasks share.
 - **Finish the display transfer before a planned reset.** Reset from a task at the same priority as the display task,
   because its writes block that level. A reset in the middle of a transfer can leave the display holding its data line
   low, and older bootloaders then do not start the application. The storage task is such a task. It makes the reset for

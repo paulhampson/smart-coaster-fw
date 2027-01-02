@@ -191,13 +191,6 @@ pub const WAITING: Reference = Reference {
     rows: Reference::BELOW_STATUS_BAR,
 };
 
-/// A coaster with default settings measures the noise of its scale for about 2.5 s after a start, and stores it. Storing
-/// another setting in that time can freeze, so tests wait until it is over. The wait can go once that is fixed, see
-/// https://github.com/paulhampson/smart-coaster-fw/issues/148.
-pub(crate) fn wait_until_scale_is_ready(coaster: &mut Coaster) -> Result<(), String> {
-    coaster.pause(Duration::from_secs(4))
-}
-
 /// Waits for the wait screen after a start or a restart.
 pub(crate) fn wait_until_started(coaster: &mut Coaster) -> Result<(), String> {
     coaster.wait_for_screen(&WAITING, coaster.time() + Duration::from_secs(5))

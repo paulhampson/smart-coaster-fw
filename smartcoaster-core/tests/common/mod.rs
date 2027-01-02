@@ -44,6 +44,7 @@ use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Wake;
 
 /// Runs a future to completion, moving the mock clock on by 1 µs each time it has to wait.
 ///
@@ -112,6 +113,50 @@ pub async fn with_pauses<F: Future>(pause_ms: &Cell<u64>, future: F) -> F::Outpu
         }
         wait_ms(pause_ms.get()).await;
     }
+}
+
+struct Woken(AtomicBool);
+
+impl Wake for Woken {
+    fn wake(self: Arc<Self>) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Runs two tasks as an interrupt does on the coaster: as long as one of them has something to do, no task of a lower
+/// priority runs. Gives the results once both are done, or are waiting for something else. Panics if they keep waking each
+/// other, because then the coaster would hang.
+pub fn run_in_interrupt<A: Future, B: Future>(
+    first: A,
+    second: B,
+) -> (Option<A::Output>, Option<B::Output>) {
+    let (mut first, mut second) = (pin!(first), pin!(second));
+    let woken = [(); 2].map(|_| Arc::new(Woken(AtomicBool::new(true))));
+    let wakers = woken.clone().map(Waker::from);
+    let [mut for_first, mut for_second] = wakers.each_ref().map(Context::from_waker);
+    let mut done = (None, None);
+
+    for _ in 0..100 {
+        let [is_first_woken, is_second_woken] = woken
+            .each_ref()
+            .map(|woken| woken.0.swap(false, Ordering::Relaxed));
+        if !is_first_woken && !is_second_woken {
+            return done;
+        }
+        if is_first_woken
+            && done.0.is_none()
+            && let Poll::Ready(output) = first.as_mut().poll(&mut for_first)
+        {
+            done.0 = Some(output);
+        }
+        if is_second_woken
+            && done.1.is_none()
+            && let Poll::Ready(output) = second.as_mut().poll(&mut for_second)
+        {
+            done.1 = Some(output);
+        }
+    }
+    panic!("the two tasks keep waking each other");
 }
 
 /// A small log, and the settings after it. Firmware up to v2026.1.0 had them like this on the coaster. The log is now
