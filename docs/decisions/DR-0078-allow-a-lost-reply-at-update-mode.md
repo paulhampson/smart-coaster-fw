@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | BOOT-09, NVM-01 and SET-04, which the two tests check. No status changes |
 | **Related** | Fixes [#157](https://github.com/paulhampson/smart-coaster-fw/issues/157). The newer test came with [DR-0073](DR-0073-always-read-drink-monitor-messages.md). No new dependencies |
 

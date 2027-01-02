@@ -83,7 +83,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
 | [DR-0075](DR-0075-align-the-heap.md) | Align the memory of the heap | Approved |
 | [DR-0076](DR-0076-correct-the-timer-queue.md) | Update the timer queue library, so that the screen stays quick to react | Approved |
-| [DR-0078](DR-0078-allow-a-lost-reply-at-update-mode.md) | Allow a lost reply to the click that starts update mode | Proposed |
+| [DR-0078](DR-0078-allow-a-lost-reply-at-update-mode.md) | Allow a lost reply to the click that starts update mode | Approved |
 
 ## Status
 
