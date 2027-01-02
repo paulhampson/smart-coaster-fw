@@ -3,8 +3,8 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the on-target tests HT-01 to HT-04, RT-01, RT-02, RT-03 and RT-09. The other on-target tests, the report and the
-  release gate are not built yet.
+  with the on-target tests HT-01 to HT-04, HT-07, HT-09 to HT-11, HT-17, RT-01, RT-02, RT-03 and RT-09. The other
+  on-target tests, the report and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -429,12 +429,18 @@ flowchart LR
 - **Clean-up is automatic.** Before each test the program restores a known state: default settings, no faults, inputs let
   go, the real scale. It resets the coaster with the probe, which does all of this except the settings. For those, it
   erases the settings area (8 KB at `0x10FFE000`) while the processor is halted. The history stays, so a test compares
-  totals with the one at its start. A panic in a test is caught, recorded as a failure, and the run continues.
+  totals with the one at its start. A test that sets the clock puts it back to the right time at its end, unless the
+  coaster has stopped or the time limit has passed. A panic in a test is caught, recorded as a failure, and the run
+  continues.
 - **Measured values:** a test can add lines with what it measured to the output and to the JUnit file.
 - **No old screens.** Before each reset the program overwrites `DISPLAY_MIRROR` and the marks of both logs in RAM. RAM
   keeps its contents through a reset, so a test could otherwise accept a screen from before it.
 - **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
-  off-device tests, so there is no second copy to maintain.
+  off-device tests, so there is no second copy to maintain. A test sets up the clock, the targets and the drinks that an
+  image needs, so that the whole screen matches, except for a clock that goes on by itself.
+- **Reading text:** the values on the About and heap screens, and the clock in test mode, differ with the build or from
+  second to second. No image can hold them, so the program reads the text in those rows, with the font that the screens
+  use, and compares it with the replies to commands.
 - **Two connections behind one trait.** `Coaster` works over USB serial to a real coaster, or over a pseudo-terminal to the
   simulated one. The SIM tests in section 3.5 use it in CI.
 - **Output:** the JSON report and JUnit file (section 8.2), and the evidence zip. So far, there is a folder with the
@@ -499,17 +505,17 @@ fails the test, even if its own checks pass.
 | HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change while the vessel stands on the coaster is ignored |
 | HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
 | HT-06 | Midnight | Clock set to 23:59:50; the total resets and the screen shows it within 60 s |
-| HT-07 | Monitoring layouts | Each of the five layouts matches its reference image; the choice survives a reset |
+| HT-07 | Monitoring layouts | Each of the five layouts matches its reference image, with and without a vessel and in both target modes, and once with the date and time; the choice survives a reset |
 | HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed, and each step at normal speed is on the screen within 200 ms |
-| HT-09 | Menu | Every item is reached with the encoder and matches its reference image |
-| HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset |
-| HT-11 | Date and time | Setting them through the screens changes the clock chip; time keeps running across a reset |
+| HT-09 | Menu | A press opens the menu at its first item. Every item is reached with the encoder, in both directions, and matches its reference image. Back and Exit work |
+| HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset. Cancel changes nothing. Each option and each field matches its reference image. With a timeout of 5 minutes, the display goes off after 5 minutes ± 5 s. The monitoring layout is in HT-07, and calibration in HT-03 |
+| HT-11 | Date and time | Setting them through the screens changes the clock chip, and Cancel does not; each field matches its reference image; time keeps running across a reset, to within 2 s |
 | HT-12 | History | Fill the log past its limit; the oldest records go, the rest read back; clearing asks first and defaults to "No" |
 | HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
 | HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input, which does nothing else, and when a vessel is lifted |
 | HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |
 | HT-16 | Scale fault | The error screen and LED pattern appear, and input still works |
-| HT-17 | Test mode, About and heap screens | Values match `status`, `version` and `mem`; a 2 s hold leaves test mode |
+| HT-17 | Test mode, About and heap screens | Values match `status`, `rtc get`, `version` and `mem`; a 2 s hold leaves test mode, and a 1.5 s hold does not |
 | HT-18 | Load | 15 minutes of combined drinks, menu use and log writes: every task keeps running, input reaches the screen within 500 ms, heap returns to its starting level, and stack has at least 25% spare |
 
 ### 7.2 Release image and bootloader

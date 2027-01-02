@@ -14,8 +14,14 @@
 
 //! The tests, in the order in which they run. Section 7 of the verification plan describes them.
 
-use crate::coaster::{Coaster, Reference};
+use crate::clock::date_and_time;
+use crate::coaster::Coaster;
+use crate::diagnostics::diagnostic_screens;
+use crate::layouts::monitoring_layouts;
+use crate::menu::every_item;
+use crate::reference::Reference;
 use crate::runner::{Outcome, Test, Tests};
+use crate::settings::every_setting;
 use crate::weighing::{calibration, drink_cycle, real_scale};
 use std::time::Duration;
 
@@ -60,6 +66,58 @@ pub const TESTS: &[Test] = &[
         run: drink_cycle,
     },
     Test {
+        id: "HT-07",
+        name: "Monitoring layouts",
+        requirements: &[
+            "DSP-01", "DSP-02", "DSP-03", "DSP-04", "DSP-05", "DSP-06", "DSP-07", "DSP-08",
+            "DSP-09",
+        ],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(180),
+        expected_errors: &[],
+        run: monitoring_layouts,
+    },
+    Test {
+        id: "HT-09",
+        name: "Menu",
+        requirements: &["SET-02", "SET-03", "SET-04", "SET-05"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(90),
+        expected_errors: &[],
+        run: every_item,
+    },
+    Test {
+        id: "HT-10",
+        name: "Settings",
+        requirements: &[
+            "TGT-02", "TGT-03", "SET-06", "SET-07", "SET-08", "SET-09", "SET-15", "NVM-01",
+        ],
+        needs: Tests::TestImage,
+        // Five minutes of it are for the display timeout
+        limit: Duration::from_secs(600),
+        // The empty limit matters only after a scale fault, which the test causes
+        expected_errors: &["Scale reading failed"],
+        run: every_setting,
+    },
+    Test {
+        id: "HT-11",
+        name: "Date and time",
+        requirements: &["SET-09", "TIM-01", "TIM-02", "SYS-01"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(120),
+        expected_errors: &[],
+        run: date_and_time,
+    },
+    Test {
+        id: "HT-17",
+        name: "Test mode, About and heap screens",
+        requirements: &["SET-12", "SYS-02", "SYS-03"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(120),
+        expected_errors: &[],
+        run: diagnostic_screens,
+    },
+    Test {
         id: "RT-01",
         name: "Identity",
         requirements: &["SET-12", "SYS-13"],
@@ -97,14 +155,21 @@ pub const TESTS: &[Test] = &[
     },
 ];
 
-/// The height of the bar with the date and time
-const STATUS_BAR: usize = 10;
-
 pub const WAITING: Reference = Reference {
     name: "wait",
     png: include_bytes!("../../smartcoaster-core/tests/golden/monitoring/waiting.png"),
-    rows_left_out: STATUS_BAR,
+    rows: Reference::BELOW_STATUS_BAR,
 };
+
+/// A coaster with default settings measures the noise of its scale for about 2.5 s after a start, and stores it. Two faults
+/// of the firmware can spoil a test that does much in that time, and the wait can go once they are fixed:
+///
+/// - Input is lost after about 20 messages, see https://github.com/paulhampson/smart-coaster-fw/issues/128.
+/// - Storing a setting can freeze while the scale stores one too, see
+///   https://github.com/paulhampson/smart-coaster-fw/issues/148.
+pub(crate) fn wait_until_scale_is_ready(coaster: &mut Coaster) -> Result<(), String> {
+    coaster.pause(Duration::from_secs(4))
+}
 
 /// Waits for the wait screen after a start or a restart.
 pub(crate) fn wait_until_started(coaster: &mut Coaster) -> Result<(), String> {

@@ -14,6 +14,7 @@
 
 //! SIM-OT: the on-target tests run on the simulated coaster, and notice when its firmware fails.
 
+use smartcoaster_on_target::clock::clock;
 use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::evidence::Evidence;
 use smartcoaster_on_target::release::{Release, Versions};
@@ -33,7 +34,9 @@ fn run_on_simulated_coaster(name: &str, tests: &[Test]) -> Vec<Outcome> {
     let mut coaster = Simulated::new(program, &folder.join("coaster"));
     coaster.release = Some(release());
     let evidence = Evidence::create(&folder.join("evidence")).unwrap();
-    run(tests, &mut coaster, &evidence, &mut |_| {})
+    run(tests, &mut coaster, &evidence, &mut |line| {
+        println!("{line}")
+    })
 }
 
 /// What the simulated coaster says about itself.
@@ -119,4 +122,39 @@ fn the_self_check_does_not_accept_a_failure_for_another_reason() {
     };
     let results = suite::self_check_results(&suite::SELF_CHECK.map(|test| failed(test.id)));
     assert_eq!(results, [("Error message", false), ("Panic", false)]);
+}
+
+#[test]
+fn time_goes_on_while_a_command_takes_time() {
+    let test = Test {
+        id: "T-02",
+        name: "Time",
+        requirements: &[],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(60),
+        expected_errors: &[],
+        run: |coaster| {
+            coaster.pause(Duration::from_secs(2))?;
+            let (time, start) = (coaster.time(), clock(coaster)?);
+            for command in ["btn click"; 30].into_iter().chain([
+                "btn hold 5000",
+                "enc 40",
+                "enc -50 10",
+                "enc 50 5",
+            ]) {
+                coaster.send(command)?;
+            }
+            // By the coaster's own clock, which has whole seconds
+            let passed = (clock(coaster)? - start).num_seconds() as f64;
+            let counted = (coaster.time() - time).as_secs_f64();
+            coaster.note(format!("{passed} s passed, {counted} s counted"));
+            match (passed - counted).abs() <= 1.0 {
+                true => Ok(()),
+                false => Err("the time is wrong".into()),
+            }
+        },
+    };
+    for outcome in run_on_simulated_coaster("time", &[test]) {
+        assert_eq!(outcome.problems, [""; 0], "{:?}", outcome.notes);
+    }
 }

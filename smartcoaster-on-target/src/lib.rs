@@ -17,18 +17,25 @@
 //! The tests and the runner work with any [`device::Device`], so they can be tried on the simulated coaster too.
 
 pub mod bootloader_screen;
+pub mod clock;
 pub mod coaster;
 pub mod device;
+mod diagnostics;
 pub mod evidence;
+mod layouts;
 pub mod log_memory;
 pub mod log_reader;
+mod menu;
 pub mod mirror;
 pub mod options;
 pub mod real;
+pub mod reference;
 pub mod release;
 pub mod runner;
 pub mod scale;
 pub mod screen;
+pub mod screen_text;
+mod settings;
 pub mod simulated;
 pub mod suite;
 mod weighing;

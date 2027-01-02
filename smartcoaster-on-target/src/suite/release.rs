@@ -15,8 +15,9 @@
 //! The tests of the files of a release. They need only the debug probe and USB.
 
 use super::WAITING;
-use crate::coaster::{Coaster, Reference};
+use crate::coaster::Coaster;
 use crate::device::UsbPort;
+use crate::reference::Reference;
 use std::time::Duration;
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -34,7 +35,7 @@ macro_rules! reference {
                 $file,
                 ".png"
             )),
-            rows_left_out: 0,
+            rows: Reference::WHOLE,
         }
     };
 }

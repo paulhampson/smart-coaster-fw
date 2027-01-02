@@ -72,6 +72,7 @@ changes several parts or stored data.
 | First input only wakes the display ([#18](https://github.com/paulhampson/smart-coaster-fw/issues/18)), and input wakes it on every screen. **Merged on 2027-01-01** | DSP-10 | S |
 | False scale readings ([#126](https://github.com/paulhampson/smart-coaster-fw/issues/126)) and missed vessels ([OI-0019](OPEN_ITEMS.md)) | | M |
 | Start with a blocked clock chip ([#119](https://github.com/paulhampson/smart-coaster-fw/issues/119)) | | S |
+| Storing settings can freeze ([#148](https://github.com/paulhampson/smart-coaster-fw/issues/148)) | | S |
 | Recover from a scale error everywhere | WGH-06 | M |
 | **Features** | | |
 | Short press for corrections, hold for settings | SET-02, SET-16 | M |
