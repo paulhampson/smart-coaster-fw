@@ -16,7 +16,7 @@
 
 mod common;
 
-use common::{Menu, calibrated_coaster, restart};
+use common::{Menu, calibrated_coaster, new_coaster, restart};
 use smartcoaster_test_macros::req;
 
 #[test]
@@ -49,4 +49,19 @@ fn update_mode_is_started_through_the_menu() {
     assert_eq!(coaster.state(), "Monitoring");
     assert_eq!(coaster.get("setting get display-timeout"), changed);
     assert!(coaster.send("errors").is_empty());
+}
+
+/// A new coaster first measures the noise of its scale, so the drink monitor waits longest for a steady weight. Issue #128.
+#[test]
+#[req("BOOT-09", "SET-04")]
+fn no_input_is_lost_just_after_the_first_start() {
+    let mut coaster = new_coaster("update-mode-at-start");
+    // Until the wait screen appears, input is ignored on purpose
+    coaster.advance(0.3);
+    Menu::new().open(&mut coaster, "Device & System", "Update Mode");
+    coaster.turn(1);
+    coaster.send("btn click");
+    // The coaster restarts once it has carried out this command. It may not be able to reply
+    let _ = coaster.commands.send("sim advance 1");
+    assert!(coaster.update_mode_was_started(), "{}", coaster.log());
 }

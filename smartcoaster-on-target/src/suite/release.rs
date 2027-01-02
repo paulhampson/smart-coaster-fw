@@ -146,8 +146,6 @@ pub fn enter_update_mode(coaster: &mut Coaster) -> Result {
     coaster.pause_until(Duration::from_secs(1))?;
     coaster.release_button()?;
     coaster.wait_for_screen(&WAITING, START_LIMIT)?;
-    // The application can lose input just after it starts (issue #128). Take this out when that is fixed
-    coaster.pause(Duration::from_secs(4))?;
 
     choose_update_mode(coaster)?;
     coaster.restart()?;

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-02. The developer also reviews the code change once it is written |
 | **Requirements** | SET-04, BOOT-09 and MON-09, whose statuses do not change |
 | **Related** | Fixes [#128](https://github.com/paulhampson/smart-coaster-fw/issues/128). Follows [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md), [DR-0046](DR-0046-restore-the-whole-days-total.md), and amendment 2 of [DR-0064](DR-0064-release-image-tests.md) |
 

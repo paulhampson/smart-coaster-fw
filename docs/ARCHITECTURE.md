@@ -767,8 +767,12 @@ A weight is stable when four readings in a row are within 5 g.
 Between messages the drink monitor compares each reading with the one before. It keeps the last reading when a message
 arrives, so a change at that moment is not missed.
 
-When the scale fails, the drink monitor sends the error once. It must not stop reading its messages, because a full
-`APP_CHANNEL` stops the button and encoder. So it returns to its main loop and keeps trying the scale:
+A full `APP_CHANNEL` stops the button and encoder, so the drink monitor must read it at all times. Its task therefore runs
+two loops side by side. One only reads the channel, and remembers two requests: to clear the log, and to send the figures
+again because the monitoring screen has opened. The other does all the work, and may wait for the scale, the log or
+another task. It carries out a request when it is next free. The same request twice counts once.
+
+When the scale fails, the drink monitor sends the error once. It returns to its main loop and keeps trying the scale:
 
 - Once the scale works, it waits for a stable weight and compares it with the last one. If the weight is over 10 g lower,
   but still over 10 g more than the empty coaster, the vessel was lifted and put back unseen. The loss counts as a drink.
@@ -840,8 +844,7 @@ sequenceDiagram
 The storage task cannot save settings or write to the log while it is sending entries.
 
 At the start, the drink monitor waits for the log until the entries of older firmware have been moved, which can take 15
-seconds. It keeps reading its messages in that time, because a full `APP_CHANNEL` stops the button and encoder. A request
-to clear the log, and changed settings, are dealt with when the wait is over.
+seconds. A request to clear the log, and changed settings, are dealt with when the wait is over.
 
 How the target rate is set:
 
