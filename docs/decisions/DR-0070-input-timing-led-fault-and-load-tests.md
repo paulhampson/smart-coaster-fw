@@ -6,7 +6,7 @@
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | SET-01, SET-07, DSP-02, DSP-10, DSP-17, DSP-18, MON-09, LED-01 to LED-03, WGH-05, NVM-05, NVM-08, SYS-01, SYS-04 and SYS-09. No status changes |
-| **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md) and [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md). No new dependencies |
+| **Related** | Extends [DR-0054](DR-0054-on-target-test-program.md) and [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md). The LED fault below is [#155](https://github.com/paulhampson/smart-coaster-fw/issues/155). No new dependencies |
 
 ## Context
 
