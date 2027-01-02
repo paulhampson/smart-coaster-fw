@@ -18,6 +18,7 @@ use crate::coaster::Coaster;
 use crate::menu::{EntryScreen, entry_screen, open_system_menu};
 use crate::suite::{wait_until_scale_is_ready, wait_until_started};
 use chrono::{NaiveDateTime, TimeDelta};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
 /// The date and time in the reference images, without the seconds. An image matches for the rest of this minute.
@@ -43,7 +44,8 @@ fn delta(time: Duration) -> TimeDelta {
     TimeDelta::milliseconds(time.as_millis() as i64)
 }
 
-/// Runs a test that sets the clock, and then puts the clock right again. It starts before the clock is first read.
+/// Runs a test that sets the clock, and then puts the clock right again, also if the test panics. It starts before the
+/// clock is first read.
 pub fn with_own_clock(
     coaster: &mut Coaster,
     test: impl FnOnce(&mut Coaster) -> Result<(), String>,
@@ -54,9 +56,11 @@ pub fn with_own_clock(
     // The coaster has also read its clock by then
     wait_until_scale_is_ready(coaster)?;
     let offset = clock_offset(coaster)?;
-    let result = test(coaster);
+    let result = catch_unwind(AssertUnwindSafe(|| test(coaster)));
     let now = NaiveDateTime::default() + offset + delta(coaster.time()) + DELAY;
     let put_right = set_clock(coaster, &now.format("%Y-%m-%dT%H:%M:%S").to_string());
+    // The runner reports the panic
+    let result = result.unwrap_or_else(|panic| resume_unwind(panic));
     result.and(put_right)
 }
 

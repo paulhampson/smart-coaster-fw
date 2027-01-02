@@ -333,7 +333,7 @@ fn only_the_rows_of_a_reference_are_compared() {
 }
 
 #[test]
-fn the_clock_is_put_right_after_a_test_that_passes_or_fails() {
+fn the_clock_is_put_right_after_a_test_that_passes_fails_or_panics() {
     let passes: Test = Test {
         limit: Duration::from_secs(200),
         run: |coaster| {
@@ -354,9 +354,24 @@ fn the_clock_is_put_right_after_a_test_that_passes_or_fails() {
         },
         ..passes.clone()
     };
+    let panics = Test {
+        run: |coaster| {
+            with_own_clock(coaster, |coaster| {
+                coaster.send("rtc set 2026-03-14T14:25:05")?;
+                coaster.pause(Duration::from_secs(90))?;
+                panic!("not what was expected")
+            })
+        },
+        ..passes.clone()
+    };
     for (name, test, problems) in [
         ("clock-passes", passes, vec![]),
         ("clock-fails", fails, vec!["the wrong colour"]),
+        (
+            "clock-panics",
+            panics,
+            vec!["the test panicked: not what was expected"],
+        ),
     ] {
         let mut device = Pretend::default();
         let outcome = run_one(name, test, &mut device);
