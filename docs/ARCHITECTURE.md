@@ -744,6 +744,8 @@ sequenceDiagram
   waits for the data line to fall, which shows that a new result is ready, and reads it at once. It does not use a result
   that was already waiting. This takes up to 90 ms, and readings still come 4 times a second
   ([DR-0071](decisions/DR-0071-wait-for-a-fresh-scale-reading.md)).
+- Writing flash can hold up the processor until the next update. So the driver throws a reading away, and waits for the
+  next result, if it cannot be sure that the reading ended within 60 ms of the line falling.
 - The HX711 driver waits up to 1 s for a new result, then returns an error. This is the only scale error that a coaster can
   report, because the pins of the RP2040 cannot fail. After an error, the next reading begins 250 ms later.
 - Messages wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first. So

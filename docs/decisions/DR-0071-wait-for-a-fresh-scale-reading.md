@@ -198,9 +198,9 @@ index d3e0af7..5d198e8 100644
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | WGH-01. Its status does not change |
 | **Related** | The second risk in the table above. No new dependencies |
 

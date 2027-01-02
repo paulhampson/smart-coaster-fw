@@ -18,12 +18,13 @@
 
 mod common;
 
-use common::hx711::{CONVERSION, Chip, Fault, UPDATE};
+use common::hx711::{CONVERSION, Chip, Fault, hold_up_processor};
 use common::{MemorySettings, leak, run, run_in_steps, wait_ms};
+use core::future::pending;
 use embassy_futures::join::join;
-use embassy_futures::select::select;
+use embassy_futures::select::{Either, select};
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
-use embassy_time::{Duration, Timer, with_timeout};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use smartcoaster_core::application::weighing_manager::WeighingManager;
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_core::weight::WeighingSystem;
@@ -375,16 +376,42 @@ fn error_of_a_regular_reading_does_not_fail_a_request() {
 /// Like the empty scale of the test coaster
 const RAW: i32 = -384_874;
 
-/// One raw reading that begins this long after the chip was started. The processor may be held up once in it.
-fn raw_reading(begin: Duration, hold_up: Duration) -> i32 {
-    let chip = Chip::new(RAW, 0);
-    let (clock, data) = chip.lines();
-    let mut driver = Hx711Async::new(clock, data, Hx711Gain::Gain128);
+/// When the processor is held up
+#[derive(Clone, Copy, Debug)]
+enum HoldUp {
+    Never,
+    /// From this long after the chip was started
+    From(Duration, Duration),
+    /// After this many clock pulses
+    AfterPulse(usize, Duration),
+}
+
+/// One raw reading that begins this long after the chip was started
+fn raw_reading(begin: Duration, hold_up: HoldUp) -> i32 {
     run(async {
-        driver.initialize().await.unwrap();
-        Timer::after(begin).await;
-        chip.hold_up.set(hold_up);
-        driver.get_next_reading().await.unwrap()
+        let chip = Chip::new(RAW, 0);
+        let (clock, data) = chip.lines();
+        let mut driver = Hx711Async::new(clock, data, Hx711Gain::Gain128);
+        let started = Instant::now();
+        if let HoldUp::AfterPulse(pulses, time) = hold_up {
+            chip.hold_up.set(Some((pulses, time)));
+        }
+        let other_task = async {
+            if let HoldUp::From(from, time) = hold_up {
+                Timer::at(started + from).await;
+                hold_up_processor(time);
+            }
+            pending().await
+        };
+        let reading = async {
+            driver.initialize().await.unwrap();
+            Timer::at(started + begin).await;
+            driver.get_next_reading().await.unwrap()
+        };
+        match select(reading, other_task).await {
+            Either::First(reading) => reading,
+            Either::Second(never) => never,
+        }
     })
 }
 
@@ -395,18 +422,41 @@ fn reading_is_right_whenever_it_begins() {
     let near_the_update = (update - 400..update + 200).step_by(5);
     let anywhere = (0..update).step_by(7_001);
     for begin in near_the_update.chain(anywhere) {
-        let reading = raw_reading(Duration::from_micros(begin), Duration::MIN);
+        let reading = raw_reading(Duration::from_micros(begin), HoldUp::Never);
         let before = update as i64 - begin as i64;
         assert_eq!(reading, RAW, "began {before} us before an update ended");
     }
 }
 
+/// The reading begins 15 ms before the first result is ready, so the driver has waited for a while when that comes.
 #[test]
 #[req("WGH-01")]
-fn reading_is_right_if_the_processor_is_held_up_until_the_next_update() {
-    for into_the_update in [1, UPDATE.as_micros() / 2, UPDATE.as_micros() - 1] {
-        let hold_up = CONVERSION - UPDATE + Duration::from_micros(into_the_update);
-        let reading = raw_reading(Duration::MIN, hold_up);
-        assert_eq!(reading, RAW, "{into_the_update} us into the update");
+fn reading_is_right_however_long_the_processor_is_held_up() {
+    let conversion = CONVERSION.as_micros();
+    let begin = Duration::from_micros(conversion - 15_000);
+    let mut hold_ups = Vec::new();
+
+    // From just before the result is ready, or longer before it, until near the end of the next update or any other time
+    let near_the_update = (2 * conversion - 400..2 * conversion + 200).step_by(10);
+    let anywhere = (conversion..3 * conversion).step_by(7_001);
+    for until in near_the_update.chain(anywhere) {
+        for before in [1, 4_000, 14_000] {
+            let from = conversion - before;
+            let time = Duration::from_micros(until - from);
+            hold_ups.push(HoldUp::From(Duration::from_micros(from), time));
+        }
     }
+
+    // During the reading
+    let near_the_update = (conversion - 400..conversion + 200).step_by(10);
+    let anywhere = (0..2 * conversion).step_by(7_001);
+    for time in near_the_update.chain(anywhere) {
+        for pulses in [1, 12, 24] {
+            hold_ups.push(HoldUp::AfterPulse(pulses, Duration::from_micros(time)));
+        }
+    }
+
+    let is_wrong = |hold_up: &HoldUp| raw_reading(begin, *hold_up) != RAW;
+    let wrong: Vec<_> = hold_ups.into_iter().filter(is_wrong).collect();
+    assert!(wrong.is_empty(), "false readings: {wrong:?}");
 }

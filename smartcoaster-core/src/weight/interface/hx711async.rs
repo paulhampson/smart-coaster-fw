@@ -13,7 +13,8 @@
 // this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use crate::weight::interface::AsyncStrainGaugeInterface;
-use embassy_time::{Duration, Ticker, Timer, with_timeout};
+use core::pin::pin;
+use embassy_time::{Duration, Instant, Ticker, TimeoutError, Timer, with_deadline, with_timeout};
 
 #[allow(dead_code)]
 pub enum Hx711Gain {
@@ -36,6 +37,10 @@ const POWER_MODE_CHANGE_DELAY: Duration = Duration::from_micros(60);
 const CLK_HALF_PERIOD: Duration = Duration::from_micros(1);
 /// A new result takes up to 100 ms, or 400 ms after the chip has been reset. A flash erase can hold up the answer as well.
 const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(1);
+/// While the driver waits for a result, it notes the time this often
+const NOTE_TIME_EVERY: Duration = Duration::from_millis(10);
+/// The chip replaces a result after about 90 ms, and spoils a reading that has not ended by then
+const RESULT_IS_SAFE_FOR: Duration = Duration::from_millis(60);
 const VALID_DATA_BITS: usize = 24;
 
 #[derive(Debug)]
@@ -73,18 +78,38 @@ where
         self.gain_clocks = gain.tick_count();
     }
 
-    /// Waits until the chip has just put a new result in place.
+    /// Waits until the chip has just put a new result in place. Gives a time before that, which is at most
+    /// `NOTE_TIME_EVERY` earlier unless the processor was held up.
     ///
     /// The data line is also low while an old result waits. The chip may replace that one at any moment, and spoil a reading
     /// that has just begun.
-    async fn wait_for_new_result(&mut self) -> Result<(), DataE> {
+    async fn wait_for_new_result(&mut self) -> Result<Instant, DataE> {
+        let mut noted = Instant::now();
+        // One wait for all of the time, so that it cannot miss the edge
+        let mut falling_edge = pin!(self.data_pin.wait_for_falling_edge());
         loop {
-            self.data_pin.wait_for_falling_edge().await?;
-            // It is high if the processor was held up until the chip replaced this result too
-            if self.data_pin.is_low()? {
-                return Ok(());
+            match with_timeout(NOTE_TIME_EVERY, falling_edge.as_mut()).await {
+                Ok(result) => return result.map(|()| noted),
+                Err(TimeoutError) => noted = Instant::now(),
             }
         }
+    }
+
+    /// Clocks out all bits of the result, and the pulses that set the gain
+    async fn read_bits(&mut self, clock_ticker: &mut Ticker) -> Result<i32, Error<ClkE, DataE>> {
+        let mut data: i32 = 0;
+        for _ in 0..self.gain_clocks {
+            data = data << 1;
+            self.clock_pin.set_high().map_err(Error::OutPin)?;
+            clock_ticker.next().await;
+            self.clock_pin.set_low().map_err(Error::OutPin)?;
+            let data_sample = self.data_pin.is_high().map_err(Error::InPin)?;
+            if data_sample {
+                data |= 0x1;
+            }
+            clock_ticker.next().await;
+        }
+        Ok(data)
     }
 }
 
@@ -107,24 +132,20 @@ where
             self.power_up().await?;
         }
 
-        with_timeout(ANSWER_TIME_LIMIT, self.wait_for_new_result())
-            .await
-            .map_err(|_| Error::NoAnswer)?
-            .map_err(Error::InPin)?;
-        let mut data: i32 = 0;
-
-        // Nothing may come between the wait and the first pulse
-        for _ in 0..self.gain_clocks {
-            data = data << 1;
-            self.clock_pin.set_high().map_err(Error::OutPin)?;
-            clock_ticker.next().await;
-            self.clock_pin.set_low().map_err(Error::OutPin)?;
-            let data_sample = self.data_pin.is_high().map_err(Error::InPin)?;
-            if data_sample {
-                data |= 0x1;
+        // Only the waits have the limit. To stop during the pulses could leave the clock high, which turns the chip off
+        let answer_by = Instant::now() + ANSWER_TIME_LIMIT;
+        let mut data = loop {
+            let before_result = with_deadline(answer_by, self.wait_for_new_result())
+                .await
+                .map_err(|_| Error::NoAnswer)?
+                .map_err(Error::InPin)?;
+            // Nothing may come between the wait and the first pulse
+            let data = self.read_bits(&mut clock_ticker).await?;
+            if before_result.elapsed() < RESULT_IS_SAFE_FOR {
+                break data;
             }
-            clock_ticker.next().await;
-        }
+            // The processor was held up, so the chip may have replaced the result during the reading
+        };
 
         let data_bits_to_discard = self.gain_clocks - VALID_DATA_BITS;
         data = data >> data_bits_to_discard;

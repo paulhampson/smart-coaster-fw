@@ -16,7 +16,7 @@
 
 use core::future::poll_fn;
 use core::task::Poll;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, MockDriver};
 use embedded_hal::digital::{Error, ErrorKind, ErrorType, InputPin, OutputPin};
 use embedded_hal_async::digital::Wait;
 use std::cell::Cell;
@@ -26,6 +26,9 @@ use std::rc::Rc;
 pub const CONVERSION: Duration = Duration::from_millis(100);
 /// While it replaces a result, the data line is high for this long. Measured on a coaster (DR-0071)
 pub const UPDATE: Duration = Duration::from_micros(78);
+/// How long a clock pulse of the driver takes on a coaster. The code around it takes most of that, which the mock clock
+/// does not see.
+const PULSE: Duration = Duration::from_micros(8);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Fault {
@@ -48,8 +51,8 @@ pub struct Chip {
     pub fault: Cell<Option<Fault>>,
     /// Clock pulses since it was made
     pub pulses: Cell<usize>,
-    /// Holds up the processor for this long after the next change of the data line that it waits for
-    pub hold_up: Cell<Duration>,
+    /// Holds up the processor after this many pulses, for this long
+    pub hold_up: Cell<Option<(usize, Duration)>>,
     /// Bits being sent, and how many have been
     reading: Cell<i32>,
     sent: Cell<usize>,
@@ -65,7 +68,7 @@ impl Chip {
             noise: Cell::new(noise),
             fault: Cell::default(),
             pulses: Cell::default(),
-            hold_up: Cell::new(Duration::MIN),
+            hold_up: Cell::default(),
             reading: Cell::default(),
             sent: Cell::new(0),
             result: Cell::new(0),
@@ -78,10 +81,15 @@ impl Chip {
         (Clock(self.clone()), Data(self.clone()))
     }
 
+    /// The number of the result that is in place at this time
+    fn latest_result(&self) -> u64 {
+        self.started.elapsed().as_ticks() / CONVERSION.as_ticks()
+    }
+
     /// Puts a new result in place when it is time. Gives whether there is one, and it is not being replaced.
     fn is_ready(&self) -> bool {
         let time = self.started.elapsed().as_ticks();
-        let result = time / CONVERSION.as_ticks();
+        let result = self.latest_result();
         if self.result.replace(result) != result {
             self.sent.set(0);
         }
@@ -118,21 +126,33 @@ impl Chip {
         self.sent.set(self.sent.get() + 1);
     }
 
-    /// Waits until the line has become low, or is low already if that is enough.
+    /// Waits until the line has become low, or is low already if that is enough. Like the RP2040, it also notices that the
+    /// line fell while the processor was held up.
     async fn until_low(&self, must_fall: bool) -> Result<(), PinError> {
         let mut was_high = !must_fall;
-        poll_fn(|_| match self.is_high() {
-            Ok(false) if was_high => Poll::Ready(Ok(())),
-            Ok(is_high) => {
-                was_high |= is_high;
-                Poll::Pending
+        let mut last_result = self.latest_result();
+        poll_fn(|_| {
+            let is_high = match self.is_high() {
+                Ok(is_high) => is_high,
+                Err(error) => return Poll::Ready(Err(error)),
+            };
+            if self.fault.get().is_some() {
+                // The line does not show the results
+                last_result = self.latest_result();
             }
-            Err(error) => Poll::Ready(Err(error)),
+            if was_high && !is_high || self.latest_result() != last_result {
+                return Poll::Ready(Ok(()));
+            }
+            was_high |= is_high;
+            Poll::Pending
         })
-        .await?;
-        Timer::after(self.hold_up.take()).await;
-        Ok(())
+        .await
     }
+}
+
+/// Time passes, and nothing else runs, as while flash is erased.
+pub fn hold_up_processor(time: Duration) {
+    MockDriver::get().advance(time);
 }
 
 #[derive(Debug)]
@@ -153,11 +173,18 @@ impl ErrorType for Clock {
 
 impl OutputPin for Clock {
     fn set_low(&mut self) -> Result<(), PinError> {
+        if let Some((pulses, time)) = self.0.hold_up.get()
+            && pulses == self.0.pulses.get()
+        {
+            self.0.hold_up.set(None);
+            hold_up_processor(time);
+        }
         Ok(())
     }
 
     fn set_high(&mut self) -> Result<(), PinError> {
         self.0.clock();
+        hold_up_processor(PULSE);
         Ok(())
     }
 }
