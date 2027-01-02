@@ -134,6 +134,7 @@ flowchart TD
     appsim["smartcoaster-sim<br/>simulated coaster that runs the application, for tests"]
     ot["smartcoaster-on-target<br/>tests on a real coaster"]
     tt["smartcoaster-timer-tests<br/>tests with the coaster's executor and timer queue"]
+    nc["smartcoaster-never-confirms<br/>application for the rollback test, never released"]
 
     app --> appcore
     app -- "image version" --> msgs
@@ -148,6 +149,9 @@ flowchart TD
     ot --> appcore
     ot -- "test commands" --> appsim
     tt --> appcore
+    ot -- "update messages" --> msgs
+    ot -. "runs" .-> cli
+    ot -. "installs" .-> nc
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -174,7 +178,9 @@ flash. Tests control it through a serial port, with the commands in section 4 of
 [verification plan](VERIFICATION_PLAN.md). It connects the tasks as `APP/main.rs` does, so keep the two in step.
 
 `smartcoaster-on-target` runs tests on a real coaster, through a debug probe and USB (section 6 of the verification plan).
-It shares the host's end of the test commands with `smartcoaster-sim`.
+It shares the host's end of the test commands with `smartcoaster-sim`. For the tests of updates, it runs
+`firmware-loader-cli`, and installs `smartcoaster-never-confirms`. That is an application that only counts, and never tells
+the bootloader that it has started.
 
 `smartcoaster-timer-tests` holds only tests. They run a task with the executor and the timer queue that the coaster uses.
 The tests of the other crates use a simpler timer queue, which works without that executor. Cargo can build only one of
