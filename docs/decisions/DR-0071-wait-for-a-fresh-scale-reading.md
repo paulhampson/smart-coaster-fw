@@ -193,3 +193,94 @@ index d3e0af7..5d198e8 100644
  | HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change while the vessel stands on the coaster is ignored |
  | HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
 ````
+
+## Follow-up 1: Throw away a reading if the processor was held up
+
+| | |
+|---|---|
+| **Status** | Proposed |
+| **Date proposed** | 2027-01-02 |
+| **Approved by** | |
+| **Requirements** | WGH-01. Its status does not change |
+| **Related** | The second risk in the table above. No new dependencies |
+
+**Context.** Writing flash holds up the processor. If that begins while the driver waits, and ends just before the next
+update, the line is still low but the result is old. The update then spoils the reading, as before. The check of the line
+just before the first pulse does not notice this. It is very unlikely, and was not seen in 11,639 readings. The developer
+has asked to close it now.
+
+**Decision.** The driver measures how long ago the line can have fallen, and throws the reading away if that is too long.
+
+- While it waits for the line to fall, it notes the time every 10 ms. So the last time noted before the line fell is at most
+  10 ms too early, unless the processor was held up.
+- When the reading is complete, it compares the time with the one noted. Less than 60 ms is fine: the next update comes
+  about 90 ms after the last one, so it cannot have begun.
+- Otherwise it throws the reading away and waits for the next result. The limit of 1 second covers all of this.
+
+This replaces the check of the line just before the first pulse. It also covers a processor that is held up during the
+reading.
+
+```mermaid
+flowchart LR
+    w["Wait for the line to fall,<br/>note the time every 10 ms"] --> r["Read"] --> q{"Less than 60 ms<br/>since the last<br/>time noted?"}
+    q -- yes --> u["Use the reading"]
+    q -- no --> w
+```
+
+**User interface.** None.
+
+**What was tried.** The fake HX711 in the tests could not show this fault. Its pulses took no time, and holding up the
+processor did not stop the timers. With both corrected, a trial gave this:
+
+| | Present driver | Trial driver |
+|---|---|---|
+| Held up until 80 to 270 µs before the end of the next update | False reading | Right |
+| Held up for other times up to 200 ms | Right | Right |
+| Held up after the first pulse, for 99.7 ms or longer | False reading | Right |
+| Held up after the first pulse, the 12th or the 24th, for other times up to 200 ms | Not fully tried | Right |
+
+**Alternatives considered.**
+
+| Alternative | Benefits | Why it was not adopted |
+|---|---|---|
+| Leave it as it is | No change | The developer has asked to close it |
+| Do not write flash while the scale is read | No reading is thrown away | The storage and scale tasks must then wait for each other, also during long erases |
+| Note the time in an interrupt when the line falls | Exact | Interrupts are off while flash is written, so the time would be late too |
+| Read twice and compare | Simple | Two readings that differ do not show which one is right |
+
+**Consequences and risks.**
+
+- After a long hold-up, a reading comes up to 90 ms later. HT-02 checks that there are still 4 a second while settings are
+  saved all the time. If there are not, the limits above must change, and this follow-up comes back for approval.
+- The processor wakes up to 9 times more for each reading. That is little work.
+- An HX711 that makes a result more often than every 60 ms would not be safe. The chip on the coaster is set for 10 a second.
+- If the processor is held up for more than 60 µs while the clock line is high, the chip resets. That is a different fault.
+  HT-02 watches for it, and this does not change it.
+
+**Verification.** The test is written first, and must fail on the present driver.
+
+| Test | Requirement |
+|---|---|
+| CT-WGH, new: a reading is right however long the processor is held up, before or during it. It covers more than the test with a processor that is held up until the next update, and replaces it | WGH-01 |
+| The fake HX711: a pulse takes 8 µs, and nothing runs while the processor is held up. All tests that use it must pass | WGH-01 |
+| On the test coaster, with the final build: all on-target tests, and HT-02 six more times. No false readings, and at least 4 a second | WGH-01 |
+
+**Will not be tested:** this fault on a coaster, because the moment cannot be chosen from outside.
+
+**Changes to grounding documents.** Applied after approval.
+
+````diff
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@
+   waits for the data line to fall, which shows that a new result is ready, and reads it at once. It does not use a result
+   that was already waiting. This takes up to 90 ms, and readings still come 4 times a second
+   ([DR-0071](decisions/DR-0071-wait-for-a-fresh-scale-reading.md)).
++- Writing flash can hold up the processor until the next update. So the driver throws a reading away, and waits for the
++  next result, if it cannot be sure that the reading ended within 60 ms of the line falling.
+--- a/docs/VERIFICATION_PLAN.md
++++ b/docs/VERIFICATION_PLAN.md
+@@
+-a reading that begins at any moment of the chip's cycle;
++a reading that begins at any moment of the chip's cycle, or is held up for any time;
+````
