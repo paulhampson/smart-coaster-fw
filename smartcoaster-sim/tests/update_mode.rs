@@ -17,7 +17,19 @@
 mod common;
 
 use common::{Menu, calibrated_coaster, new_coaster, restart};
+use smartcoaster_sim::{Coaster, Failure};
 use smartcoaster_test_macros::req;
+
+/// Clicks on "Yes", and gives the coaster time to start update mode. It then restarts, and the connection can close before
+/// a reply arrives (DR-0078).
+#[track_caller]
+fn start_update_mode(coaster: &mut Coaster) {
+    match coaster.commands.send("btn click") {
+        Ok(_) | Err(Failure::Closed) => {}
+        Err(failure) => panic!("{failure:?} during the click. Log:\n{}", coaster.log()),
+    }
+    let _ = coaster.commands.send("sim advance 1");
+}
 
 #[test]
 #[req("BOOT-09", "NVM-01")]
@@ -41,9 +53,7 @@ fn update_mode_is_started_through_the_menu() {
     assert_ne!(changed, before);
     menu.select(&mut coaster, "Update Mode");
     coaster.turn(1);
-    coaster.send("btn click");
-    // The coaster restarts once it has carried out this command. It may not be able to reply
-    let _ = coaster.commands.send("sim advance 1");
+    start_update_mode(&mut coaster);
     restart(&mut coaster);
     assert!(coaster.update_mode_was_started());
     assert_eq!(coaster.state(), "Monitoring");
@@ -60,8 +70,6 @@ fn no_input_is_lost_just_after_the_first_start() {
     coaster.advance(0.3);
     Menu::new().open(&mut coaster, "Device & System", "Update Mode");
     coaster.turn(1);
-    coaster.send("btn click");
-    // The coaster restarts once it has carried out this command. It may not be able to reply
-    let _ = coaster.commands.send("sim advance 1");
+    start_update_mode(&mut coaster);
     assert!(coaster.update_mode_was_started(), "{}", coaster.log());
 }

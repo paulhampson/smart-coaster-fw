@@ -34,7 +34,7 @@ pub enum Error<StrainGaugeE> {
 
 type Readings = Vec<f32, STABILISATION_MEASUREMENTS>;
 
-/// Removes readings that are far from the others. The converter now and then gives one that is quite wrong, such as -1.
+/// Removes readings that are far from the others. One that is disturbed can be quite wrong, such as -1.
 ///
 /// Far is more than 8 times the usual distance from the middle reading, and more than 8 steps.
 fn remove_false_readings(readings: &mut Readings) {

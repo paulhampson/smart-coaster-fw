@@ -78,9 +78,12 @@ Newest last. IDs always increase and are never reused.
 | [DR-0067](DR-0067-start-without-the-clock-chip.md) | Free the clock chip's data line at start-up, and limit how long a clock transfer can take | Approved |
 | [DR-0068](DR-0068-feature-roadmap.md) | Plan features as six themed releases, starting with totals you can trust | Approved |
 | [DR-0069](DR-0069-screen-menu-and-settings-tests.md) | Test the screens, menu, settings and clock on a real coaster | Approved |
+| [DR-0071](DR-0071-wait-for-a-fresh-scale-reading.md) | Read the scale only when a new result has just arrived | Approved |
 | [DR-0072](DR-0072-rates-midnight-and-history-tests.md) | Test the rates, midnight and the history on a real coaster | Approved |
 | [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
+| [DR-0075](DR-0075-align-the-heap.md) | Align the memory of the heap | Approved |
 | [DR-0076](DR-0076-correct-the-timer-queue.md) | Update the timer queue library, so that the screen stays quick to react | Approved |
+| [DR-0078](DR-0078-allow-a-lost-reply-at-update-mode.md) | Allow a lost reply to the click that starts update mode | Approved |
 
 ## Status
 
