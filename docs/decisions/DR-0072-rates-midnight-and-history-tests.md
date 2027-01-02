@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved, with an amendment that is **proposed, not approved yet**: [clear the history in the executor of the storage task](#amendment-clear-the-history-in-the-executor-of-the-storage-task) |
 | **Date proposed** | 2027-01-01 |
 | **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | MON-05 to MON-08, TGT-01, TGT-04 to TGT-06, NVM-03, NVM-04 and SET-10. No status changes |
@@ -266,3 +266,60 @@ index d3e0af7..cbc39f1 100644
  | HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input, which does nothing else, and when a vessel is lifted |
  | HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |
 ````
+
+## Amendment: clear the history in the executor of the storage task
+
+*Status: Proposed on 2027-01-02. Not approved yet.*
+
+**What was found.** In a run of all 12 tests on the test coaster, HT-06 failed because the coaster had logged
+`Display flush failed`. What HT-06 itself checks was right. The error came while the test command `log clear` ran.
+
+This record moved `log fill` out of the high-priority tasks, but not `log clear`. That command looks at all 512 sectors of
+the history, which takes about 0.5 s even when they are empty. In that time only the other high-priority tasks get a turn.
+A write to the display that is under way is held up, and fails after its limit of 50 ms.
+
+Trials on the test coaster turned the encoder while the history was cleared, and counted the clears with a failed display
+write:
+
+| | `log clear` as it is now | With this change (prototype) |
+|---|---|---|
+| First trial | 4 of 120 | 0 of 120 |
+| Second trial | 5 of 300 | 0 of 300 |
+| Second trial, the same steps without a clear | 0 of 300 | 0 of 300 |
+
+If the change made no difference, a result of 9 to 0 would come up about once in 500 times.
+
+**This is not a fault that users can meet.** Released firmware has no test commands, and the menu clears the history in
+the storage task.
+
+**Decision.** `log clear` runs in the executor of the storage task, in the small task of the test image that already does
+the writing for `log fill`. The command answers when the history is empty, as now. Its name, its reply and the three
+tests do not change.
+
+**User interface.** Nothing changes on the coaster, in the web page or in the output of the tools.
+
+| Alternative | Why it was not adopted |
+|---|---|
+| Do nothing, and run the tests again when it happens | Tests that clear the history would fail now and then, for no fault of the firmware |
+| Let the tests accept this error | A real fault of the display would be hidden too |
+| A longer limit for writes to the display | It would change the released firmware to suit a test command |
+| Short waits between the sectors, in the high-priority tasks | The loop is shared with the released firmware, which clears the error log with it. Each piece of work with the flash would still hold up the display |
+| Clear it as the menu does, with an entry in the storage task's queue | The queue does not tell the command when the clear has ended, or if it failed. HT-12 already tests the menu's way |
+
+**Consequences.** `log clear` takes about 0.6 s instead of 0.5 s on an empty history. The release firmware, stored data and
+the update protocol do not change.
+
+**Risks.** A rate of less than about 1% could be left and not show in 420 clears. If the error comes back, the test still
+fails and says so. `log count` also still runs in the high-priority tasks. The verification plan says so, and no on-target
+test uses it.
+
+**Test first:** a test of the command on its own, while the storage task's executor gets no turn. `log clear` must not touch
+the storage and must not answer until that executor runs. It fails today, because the command does the work itself. Then
+all other tests, and all 12 tests on the test coaster with the final build.
+
+**Changes to grounding documents,** applied after approval, in the table of commands in VERIFICATION_PLAN.md:
+
+```diff
+-| `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold |
++| `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold. The executor of the storage task does the clearing, so the display goes on |
+```
