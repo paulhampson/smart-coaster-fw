@@ -101,8 +101,6 @@ fn wait_for_previous_application(coaster: &mut Coaster) -> Result {
 /// The menu shows a stored setting, and does not offer update mode, which the old bootloader cannot start from there.
 fn check_menu(coaster: &mut Coaster) -> Result {
     coaster.see(&WAITING, START_LIMIT)?;
-    // The application can lose input just after it starts (issue #128). Take this out when that is fixed
-    coaster.pause(Duration::from_secs(4))?;
     coaster.click()?;
     coaster.see(&MENU[0], SCREEN_LIMIT)?;
     coaster.turn(true)?;

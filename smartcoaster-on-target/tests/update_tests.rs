@@ -71,6 +71,8 @@ struct Behaviour {
     stored: Stored,
     brightness: &'static [u8],
     hides_update_mode: bool,
+    /// The application takes no input for this long after it has started
+    loses_input: Duration,
     /// The bootloader starts again after a reset
     forgets_progress: bool,
     installation: Duration,
@@ -101,6 +103,7 @@ impl Default for Behaviour {
             stored: Stored::Everything,
             brightness: golden!("menu/device-led-brightness-high"),
             hides_update_mode: true,
+            loses_input: Duration::ZERO,
             forgets_progress: false,
             installation: INSTALLATION,
             starts_after_resets: true,
@@ -300,6 +303,10 @@ impl Pretend {
             && (self.resets_of_installation == 0 || self.does.starts_after_resets);
         self.runs == Runs::Application && is_right && self.since_start() >= START
     }
+
+    fn loses_input(&self) -> bool {
+        self.since_start() < START + self.does.loses_input
+    }
 }
 
 impl Device for Pretend {
@@ -338,6 +345,9 @@ impl Device for Pretend {
     }
 
     fn press_button(&mut self) -> Result<(), String> {
+        if self.loses_input() {
+            return Ok(());
+        }
         self.shown = match self.shown {
             Shown::Waiting => Shown::Menu(0),
             Shown::Menu(1) => Shown::DeviceMenu(0),
@@ -354,6 +364,9 @@ impl Device for Pretend {
     fn expect_restart(&mut self) {}
 
     fn turn(&mut self, _: bool) -> Result<(), String> {
+        if self.loses_input() {
+            return Ok(());
+        }
         self.shown = match self.shown {
             Shown::Menu(item) => Shown::Menu(item + 1),
             Shown::DeviceMenu(item) => Shown::DeviceMenu(item + 1),
@@ -608,6 +621,14 @@ fn an_update_from_the_previous_release_is_checked() {
                     ..d()
                 },
                 "no device-back-old-bootloader",
+            ),
+            (
+                "loses-input",
+                Behaviour {
+                    loses_input: Duration::from_millis(3500),
+                    ..d()
+                },
+                "no drink-monitoring screen within 1 s",
             ),
         ],
     );
