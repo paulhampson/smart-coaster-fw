@@ -143,12 +143,13 @@ fn redraws_go_on_after_input_at_any_time() {
     while !run_for(executor, &panel, Duration::from_millis(1)) {}
     run_for(executor, &panel, Duration::from_millis(50));
 
-    // The second of two steps comes in the pause after a redraw, so it waits for a timer
+    // The second of two steps comes in the pause after a redraw, so it waits for a timer. The time allowed for it ends
+    // well before the next regular redraw, which would show it too
     application.publish_immediate(TURN);
     let redraw = run_for(executor, &panel, Duration::from_millis(5));
     assert!(redraw, "the first step is not drawn at once");
     let before = panel.frame();
     application.publish_immediate(TURN);
-    run_for(executor, &panel, Duration::from_millis(200));
+    run_for(executor, &panel, Duration::from_millis(60));
     assert!(panel.frame() != before, "the step is not on the screen");
 }
