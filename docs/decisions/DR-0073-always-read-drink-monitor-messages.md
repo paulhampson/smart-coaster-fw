@@ -5,7 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02. The developer also reviews the code change once it is written |
-| **Follow-up** | [Follow-up 1](#follow-up-1-read-the-settings-again-when-changes-were-missed): Proposed, 2027-01-02 |
+| **Follow-up** | [Follow-up 1](#follow-up-1-read-the-settings-again-when-changes-were-missed): Approved |
 | **Requirements** | SET-04, BOOT-09 and MON-09, whose statuses do not change |
 | **Related** | Fixes [#128](https://github.com/paulhampson/smart-coaster-fw/issues/128). Follows [DR-0037](DR-0037-keep-reading-messages-after-a-scale-error.md), [DR-0046](DR-0046-restore-the-whole-days-total.md), and amendment 2 of [DR-0064](DR-0064-release-image-tests.md) |
 
@@ -160,8 +160,7 @@ REQUIREMENTS.md and UI_SPECIFICATION.md do not change.
 
 ## Follow-up 1: Read the settings again when changes were missed
 
-*Status: Proposed, 2027-01-02. The code is already in the same pull request, which must not be merged before this is
-approved.*
+*Status: Approved by Paul Hampson, 2027-01-02. Proposed on the same day.*
 
 **What was found.** A review of the code found that this change makes an old weakness easier to meet. The settings channel
 has room for 10 changes, and the drink monitor does not read it while it waits for a steady weight. The oldest change is

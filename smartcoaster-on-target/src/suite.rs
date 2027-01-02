@@ -161,12 +161,9 @@ pub const WAITING: Reference = Reference {
     rows: Reference::BELOW_STATUS_BAR,
 };
 
-/// A coaster with default settings measures the noise of its scale for about 2.5 s after a start, and stores it. Two faults
-/// of the firmware can spoil a test that does much in that time, and the wait can go once they are fixed:
-///
-/// - Input is lost after about 20 messages, see https://github.com/paulhampson/smart-coaster-fw/issues/128.
-/// - Storing a setting can freeze while the scale stores one too, see
-///   https://github.com/paulhampson/smart-coaster-fw/issues/148.
+/// A coaster with default settings measures the noise of its scale for about 2.5 s after a start, and stores it. Storing
+/// another setting in that time can freeze, so tests wait until it is over. The wait can go once that is fixed, see
+/// https://github.com/paulhampson/smart-coaster-fw/issues/148.
 pub(crate) fn wait_until_scale_is_ready(coaster: &mut Coaster) -> Result<(), String> {
     coaster.pause(Duration::from_secs(4))
 }
