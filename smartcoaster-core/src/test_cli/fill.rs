@@ -24,14 +24,24 @@ use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 
 #[derive(Clone, Copy)]
-struct Request {
-    number: u32,
-    records: u32,
-    last: NaiveDateTime,
+enum Work {
+    /// Write records of no consumption, one minute apart
+    Fill {
+        records: u32,
+        last: NaiveDateTime,
+    },
+    Clear,
 }
 
-/// Writes the records of `log fill`. Writing many of them holds up the other tasks of its executor, so it must not run in
-/// the one that carries out the commands. That one has the scale and the LEDs too.
+#[derive(Clone, Copy)]
+struct Request {
+    number: u32,
+    work: Work,
+}
+
+/// Does the work of `log fill` and `log clear`. Both hold up the other tasks of their executor, and all those of a lower
+/// priority, so they must not run in the one that carries out the commands. That one has the scale and the LEDs too, and
+/// a higher priority than the display.
 pub struct LogFiller {
     requests: AtomicU32,
     request: Signal<CriticalSectionRawMutex, Request>,
@@ -50,14 +60,19 @@ impl LogFiller {
 
     /// Has records of no consumption written, one minute apart, and waits for it.
     pub(super) async fn fill(&self, records: u32, last: NaiveDateTime) -> Result<(), StorageError> {
+        self.request(Work::Fill { records, last }).await
+    }
+
+    /// Has all records removed, and waits for it.
+    pub(super) async fn clear(&self) -> Result<(), StorageError> {
+        self.request(Work::Clear).await
+    }
+
+    async fn request(&self, work: Work) -> Result<(), StorageError> {
         // Only one task asks
         let number = self.requests.load(Ordering::Relaxed).wrapping_add(1);
         self.requests.store(number, Ordering::Relaxed);
-        self.request.signal(Request {
-            number,
-            records,
-            last,
-        });
+        self.request.signal(Request { number, work });
         loop {
             // An earlier request can end now, if the computer did not wait for it
             let (done, result) = self.done.wait().await;
@@ -75,7 +90,10 @@ impl LogFiller {
     ) -> ! {
         loop {
             let request = self.request.wait().await;
-            let result = write(request, storage, log).await;
+            let result = match request.work {
+                Work::Fill { records, last } => write(records, last, storage, log).await,
+                Work::Clear => storage.lock().await.clear_log_data(log).await,
+            };
             self.done.signal((request.number, result));
         }
     }
@@ -88,12 +106,13 @@ impl Default for LogFiller {
 }
 
 async fn write(
-    request: Request,
+    records: u32,
+    last: NaiveDateTime,
     storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>,
     log: &StoredLogConfig,
 ) -> Result<(), StorageError> {
-    for minutes_before in (0..request.records).rev() {
-        let time = request.last - TimeDelta::minutes(minutes_before.into());
+    for minutes_before in (0..records).rev() {
+        let time = last - TimeDelta::minutes(minutes_before.into());
         let record = DrinkMonitorLogData::default();
         let mut queue = LOG_STORE.lock().await;
         queue.queue_write(log, time, record, false)?;

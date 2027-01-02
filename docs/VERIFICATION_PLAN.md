@@ -291,7 +291,7 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
 | `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
-| `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold |
+| `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold. The executor of the storage task does the clearing, so the display goes on |
 | `errors` | List the entries of the error log, the newest first |
 | `log fill <n> [ISO date-time]` | Write `n` generated records without a drink, one minute apart. The last one has this time, or the present time if it is left out. The executor of the storage task writes them, so the scale, LEDs and input go on |
 | `display info` | Frame number, display on or off, contrast |

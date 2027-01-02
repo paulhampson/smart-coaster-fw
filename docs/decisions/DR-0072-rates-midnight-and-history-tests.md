@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved, with an amendment that is **proposed, not approved yet**: [clear the history in the executor of the storage task](#amendment-clear-the-history-in-the-executor-of-the-storage-task) |
+| **Status** | Approved, with an amendment that is also approved: [clear the history in the executor of the storage task](#amendment-clear-the-history-in-the-executor-of-the-storage-task) |
 | **Date proposed** | 2027-01-01 |
 | **Approved by** | Paul Hampson, 2027-01-01 |
 | **Requirements** | MON-05 to MON-08, TGT-01, TGT-04 to TGT-06, NVM-03, NVM-04 and SET-10. No status changes |
@@ -269,7 +269,7 @@ index d3e0af7..cbc39f1 100644
 
 ## Amendment: clear the history in the executor of the storage task
 
-*Status: Proposed on 2027-01-02. Not approved yet.*
+*Status: Approved by Paul Hampson, 2027-01-02. Proposed on the same day.*
 
 **What was found.** In a run of all 12 tests on the test coaster, HT-06 failed because the coaster had logged
 `Display flush failed`. What HT-06 itself checks was right. The error came while the test command `log clear` ran.

@@ -381,8 +381,7 @@ where
             }
             ["setting", "set", name, value] => self.set_setting(name, value).await,
             ["log", "clear"] => {
-                let mut storage = self.storage.lock().await;
-                let cleared = storage.clear_log_data(&self.log).await;
+                let cleared = self.filler.clear().await;
                 cleared.map_err(|_| STORAGE)
             }
             ["log", "fill", count] => {
