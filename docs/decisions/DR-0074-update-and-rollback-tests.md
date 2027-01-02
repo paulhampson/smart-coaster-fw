@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved |
+| **Status** | Approved. One [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer) is proposed |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | BOOT-03, BOOT-04, BOOT-05, BOOT-06, BOOT-07, BOOT-09, BOOT-10, BOOT-12, BOOT-13, HOST-01, HOST-02, HOST-04, NVM-02. No status changes |
@@ -347,3 +347,45 @@ index 4837bd5..9e6c97d 100644
  | `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
  
 ````
+
+## Amendment: empty the bootloader's log during a transfer
+
+**Status:** Proposed, 2027-01-02.
+
+Writing the tests showed two things that the changes above leave out.
+
+**1. The bootloader's log.** The bootloader logs two messages for each of about 1,000 parts of an image. Its log buffer has
+1 KB, and what does not fit is lost. The plan says that the program never writes to this log, so nothing empties the
+buffer. The program would then report a log that is not whole, and every test with a transfer would fail.
+
+The program will mark what it has read as read, but only while the command-line tool runs. The reason for the old rule
+stays valid: the application uses the same RAM afterwards. The bootloader waits at least 0.1 s between its last message to
+the tool and the start of the application, and the program stops writing within about 0.03 s. It also stops before it resets
+the coaster.
+
+| Alternative | Why not |
+|---|---|
+| Accept a log that is not whole during a transfer | An error of the bootloader could be lost |
+| Log less in the bootloader, or give it a larger buffer | Changes the bootloader only for a test |
+
+**Risk:** the test computer is held up for more than 0.1 s at that moment, and the write changes 4 bytes of the
+application's RAM. Unlikely. It could fail a test, but not harm the coaster, and only after an image was refused: a new
+image takes 55 s to install first.
+
+**2. Section 9 of the plan.** RT-07 shows BOOT-11, that the coaster starts the application after any reset. RT-04 shows the
+part of BOOT-09 about older bootloaders. The table names neither.
+
+```diff
+--- a/docs/VERIFICATION_PLAN.md
++++ b/docs/VERIFICATION_PLAN.md
+-  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and never writes to it, because
+-  the application uses the same RAM afterwards. The last few milliseconds of the bootloader's log can be missed.
++  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and does not write to it, because
++  the application uses the same RAM afterwards. The one exception is while the command-line tool sends an image: the
++  program then empties the buffer, which would be full after a few parts. The last few milliseconds of the bootloader's log
++  can be missed.
+-| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03 |
++| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03, RT-04 |
+-| BOOT-11 | UT-BUS, CT-RTC | RT-10, RT-11 |
++| BOOT-11 | UT-BUS, CT-RTC | RT-07, RT-10, RT-11 |
+```
