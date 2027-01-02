@@ -81,6 +81,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0072](DR-0072-rates-midnight-and-history-tests.md) | Test the rates, midnight and the history on a real coaster | Approved |
 | [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
 | [DR-0076](DR-0076-correct-the-timer-queue.md) | Update the timer queue library, so that the screen stays quick to react | Approved |
+| [DR-0077](DR-0077-settings-store-that-nothing-waits-for.md) | Share the settings in a way that no task ever waits for | Proposed |
 
 ## Status
 
