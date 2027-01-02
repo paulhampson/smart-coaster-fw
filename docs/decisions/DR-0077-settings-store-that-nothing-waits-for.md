@@ -5,6 +5,7 @@
 | **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
+| **Amendment** | [Amendment 1](#amendment-1-look-for-the-settings-every-200-ms-as-before): Proposed. Waiting for the project owner |
 | **Requirements** | NVM-01 and NVM-05, whose statuses do not change |
 | **Related** | Fixes [#148](https://github.com/paulhampson/smart-coaster-fw/issues/148). Follows [DR-0069](DR-0069-screen-menu-and-settings-tests.md), whose tests wait 4 s because of this bug, and [DR-0073](DR-0073-always-read-drink-monitor-messages.md) |
 
@@ -171,3 +172,34 @@ moved;":
 ```
 
 REQUIREMENTS.md and UI_SPECIFICATION.md do not change.
+
+## Amendment 1: Look for the settings every 200 ms, as before
+
+*Status: Proposed 2027-01-02. Waiting for the project owner.*
+
+**What was found.** The record says that a task that needs a setting at the start looks every 5 ms whether the settings
+have been read. That makes the tasks start up to 200 ms sooner than today. Two tests on the simulated coaster then fail,
+because everything after the start happens at a slightly different moment:
+
+| Test | What happened |
+|---|---|
+| A day of drinks | Two of its pictures show another number. At 22:00 it is 135 ml instead of 134 ml, because the figure was worked out at another second of the same minute |
+| Input just after the first start | The coaster started update mode, as it should, but before it had answered the command that pressed the button |
+
+Neither shows a fault of the coaster. But this change is not meant to alter the start.
+
+**Decision.** A task looks every 200 ms, as it does today. This replaces the sentence about 5 ms in
+[the decision](#decision). No test and no picture changes. In a trial, both tests and all tests of `smartcoaster-core`
+passed.
+
+**User interface.** None.
+
+| Alternative | Why it was not adopted |
+|---|---|
+| Keep 5 ms, and change the two tests and the pictures | It alters the start and the tests for no benefit to this fix |
+| 200 ms until the storage task begins to read the settings, then 5 ms | The same as today in every case, but more code for a few milliseconds of reading |
+
+**Risk.** Unlikely, minor: a task that looks while the settings are being read waits up to 200 ms longer than today. The
+on-target tests check that the wait screen appears within 5 s.
+
+**Changes to grounding documents.** None.
