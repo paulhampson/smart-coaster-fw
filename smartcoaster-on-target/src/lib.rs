@@ -33,6 +33,7 @@ pub mod options;
 pub mod real;
 pub mod records;
 pub mod reference;
+pub mod relay;
 pub mod release;
 pub mod runner;
 pub mod scale;
@@ -40,7 +41,10 @@ pub mod screen;
 pub mod screen_text;
 mod settings;
 pub mod simulated;
+pub mod stored;
 pub mod suite;
+pub mod tool;
+pub mod update;
 mod weighing;
 
 #[path = "../../smartcoaster-core/tests/common/png.rs"]

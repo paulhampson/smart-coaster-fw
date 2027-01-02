@@ -3424,16 +3424,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "smartcoaster-never-confirms"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+]
+
+[[package]]
 name = "smartcoaster-on-target"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "defmt-decoder",
+ "embassy-sync",
  "embedded-graphics",
+ "embedded-storage-async",
  "object 0.39.1",
  "probe-rs",
  "serialport",
  "smartcoaster-core",
+ "smartcoaster-messages",
  "smartcoaster-sim",
  "smartcoaster-test-macros",
 ]

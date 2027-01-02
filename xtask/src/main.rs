@@ -513,35 +513,64 @@ fn run_test_image_build() -> Result<(), String> {
 }
 
 fn build_on_target_program() -> Result<(), String> {
-    let status = Command::new("cargo")
+    let add_target = format!("It needs `rustup target add {ON_TARGET_COMPUTER}`");
+    let mut build = Command::new("cargo");
+    build
         .args(["build", "--profile", "sim"])
         .args(["--package", "smartcoaster-on-target"])
-        .args(["--target", ON_TARGET_COMPUTER])
-        .status()
-        .map_err(|e| format!("Failed to run cargo build: {}", e))?;
-    if !status.success() {
-        return Err(format!(
-            "Build failed. It needs `rustup target add {ON_TARGET_COMPUTER}`"
-        ));
-    }
+        .args(["--target", ON_TARGET_COMPUTER]);
+    run_build(build, "the on-target test program").map_err(|e| format!("{e}. {add_target}"))?;
     println!("✓ Built target/{ON_TARGET_COMPUTER}/sim/smartcoaster-on-target");
+
+    let mut build = release_build("firmware-loader-cli", ON_TARGET_COMPUTER);
+    // libudev is a system library, which this computer does not have for the other one
+    build.arg("--no-default-features");
+    run_build(build, "firmware-loader-cli")?;
+    println!("✓ Built target/{ON_TARGET_COMPUTER}/release/firmware-loader-cli");
+
+    build_never_confirms()?;
+    println!("✓ Built {NEVER_CONFIRMS_PATH}");
     Ok(())
+}
+
+const LOADER_PATH: &str = "target/release/firmware-loader-cli";
+const NEVER_CONFIRMS_PATH: &str = "target/thumbv6m-none-eabi/release/smartcoaster-never-confirms";
+
+/// For the computer that this runs on.
+fn build_loader() -> Result<(), String> {
+    let mut build = Command::new("cargo");
+    build.args(["build", "--release", "--package", "firmware-loader-cli"]);
+    run_build(build, "firmware-loader-cli")
+}
+
+fn build_never_confirms() -> Result<(), String> {
+    run_cargo_build("smartcoaster-never-confirms", "thumbv6m-none-eabi")
 }
 
 type FirmwareBuild = fn() -> Result<(), String>;
 
-/// The firmware files that the test program needs and was not given: its option for the file, and the file.
+/// The files that the test program needs and was not given: its option for the file, and the file.
 fn missing_images(args: &[String]) -> Vec<(&'static str, (&'static str, FirmwareBuild))> {
     let has = |option: &str| args.iter().any(|arg| arg == option);
-    if has("--list") || has("--help") || has("--release") {
+    if has("--list") || has("--help") {
         return Vec::new();
     }
     let build_bootloader: FirmwareBuild =
         || run_build(bootloader_build_for_tests(), "smartcoaster-bootloader");
-    let images = [
-        ("--bootloader", (BOOTLOADER_CODE.elf_path, build_bootloader)),
-        ("--image", (TEST_IMAGE_CODE.elf_path, run_test_image_build)),
-    ];
+    let images: [(_, (_, FirmwareBuild)); 2] = if has("--release") {
+        [
+            ("--loader", (LOADER_PATH, build_loader)),
+            (
+                "--never-confirms",
+                (NEVER_CONFIRMS_PATH, build_never_confirms),
+            ),
+        ]
+    } else {
+        [
+            ("--bootloader", (BOOTLOADER_CODE.elf_path, build_bootloader)),
+            ("--image", (TEST_IMAGE_CODE.elf_path, run_test_image_build)),
+        ]
+    };
     let images = images.into_iter();
     images.filter(|(option, _)| !has(option)).collect()
 }
@@ -830,7 +859,7 @@ fn print_usage() {
          \tapplication             Build/flash/run/attach the application\n\
          \ttest-image              Build the application with the test commands. Never release it\n\
          \tfirmware-loader-cli     Build/run the firmware-loader-cli (x86_64)\n\
-         \ton-target               Build the on-target test program for 64-bit ARM Linux, such as a Raspberry Pi\n\
+         \ton-target               Build the on-target test program, and the files it needs, for 64-bit ARM Linux, such as a Raspberry Pi\n\
          \tboth                    Build/flash both (bootloader and application, default if target not specified for build/flash)\n\
          \n\
          Examples:\n\
@@ -852,7 +881,7 @@ fn print_usage() {
          \tcargo xtask size --update                            # Accept the current static RAM as the baseline\n\
          \tcargo xtask test-code application                    # Check that a release has no test commands, after building\n\
          \tcargo xtask on-target                                # Build the firmware and run all tests on the coaster\n\
-         \tcargo xtask on-target --release <folder>             # Run the tests of a release on its files\n\
+         \tcargo xtask on-target --release <folder> --previous <folder>  # Test the files of a release on the coaster\n\
          \tcargo xtask on-target --help                         # Show the options for tests on the coaster\n\
          \nWASM/WEB EXAMPLES:\n\
          \tcargo xtask wasm                                     # Build WASM (dev mode)\n\
@@ -1014,7 +1043,12 @@ mod tests {
             assert_eq!(missing_firmware(&["on-target", option]), [""; 0]);
         }
         let release = ["on-target", "--release", "files"];
-        assert_eq!(missing_firmware(&release), [""; 0]);
+        let for_updates = ["--loader", "--never-confirms"];
+        assert_eq!(missing_firmware(&release), for_updates);
+        let given = [&release[..], &["--loader", "tool"]].concat();
+        assert_eq!(missing_firmware(&given), ["--never-confirms"]);
+        let help = [&release[..], &["--help"]].concat();
+        assert_eq!(missing_firmware(&help), [""; 0]);
     }
 
     #[test]

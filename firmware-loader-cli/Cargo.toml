@@ -4,8 +4,13 @@ version = "0.3.999-dev"
 edition = "2024"
 publish = false
 
+[features]
+default = ["libudev"]
+# Tells more about the serial ports, and needs a system library. The build for the on-target tests is without it
+libudev = ["serialport/libudev"]
+
 [dependencies]
-serialport = "4.10.1"
+serialport = { version = "4.10.1", default-features = false }
 log = "0.4"
 env_logger = "0.11"
 indicatif = "0.17"

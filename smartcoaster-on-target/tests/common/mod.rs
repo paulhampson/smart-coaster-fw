@@ -19,8 +19,12 @@
     reason = "each test program uses a different part of this module"
 )]
 
+pub mod stored;
+
 use smartcoaster_on_target::device::{Device, Image, LogLine, Screen, UsbPort};
 use smartcoaster_on_target::release::Release;
+use smartcoaster_on_target::tool::{Announced, ToolResult};
+use smartcoaster_on_target::update::{Images, Installed, Updates};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -38,6 +42,8 @@ pub struct Pretend {
     /// What it shows from a time on
     pub screens: Vec<(Duration, Vec<u8>)>,
     pub cannot_start: bool,
+    pub recoveries: usize,
+    pub cannot_recover: bool,
     /// The application's log is empty or was not found. What is in `log` comes from the bootloader
     pub is_silent: bool,
     /// Until this time, the display gets its pixels but does not show them
@@ -143,6 +149,52 @@ impl Device for Pretend {
 
     fn release(&self) -> Option<&Release> {
         None
+    }
+
+    fn updates(&mut self) -> Result<&mut dyn Updates, String> {
+        Ok(self)
+    }
+}
+
+impl Updates for Pretend {
+    fn recover(&mut self) -> Result<(), String> {
+        self.recoveries += 1;
+        if self.cannot_recover {
+            return Err("the flash is broken".into());
+        }
+        Ok(())
+    }
+
+    fn install(&mut self, _: Installed, _: Option<(u32, Vec<u8>)>) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn images(&self) -> &Images {
+        unimplemented!()
+    }
+
+    fn restart_and_read(&mut self, _: &[(u32, usize)]) -> Result<Vec<Vec<u8>>, String> {
+        unimplemented!()
+    }
+
+    fn previous_application_runs(&mut self) -> Result<bool, String> {
+        unimplemented!()
+    }
+
+    fn never_confirms_count(&mut self) -> Result<Option<u32>, String> {
+        unimplemented!()
+    }
+
+    fn start_tool(&mut self, _: &str, _: &[u8], _: Announced) -> Result<(), String> {
+        unimplemented!()
+    }
+
+    fn tool_result(&mut self) -> Result<Option<ToolResult>, String> {
+        unimplemented!()
+    }
+
+    fn stop_tool(&mut self) {
+        unimplemented!()
     }
 }
 

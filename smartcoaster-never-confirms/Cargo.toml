@@ -1,0 +1,10 @@
+[package]
+name = "smartcoaster-never-confirms"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "An application that never confirms that it started. Only for the rollback test, never released"
+
+[dependencies]
+cortex-m = { version = "0.7.6", features = ["inline-asm"] }
+cortex-m-rt = "0.7"

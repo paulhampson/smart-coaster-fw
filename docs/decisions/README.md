@@ -80,6 +80,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0069](DR-0069-screen-menu-and-settings-tests.md) | Test the screens, menu, settings and clock on a real coaster | Approved |
 | [DR-0072](DR-0072-rates-midnight-and-history-tests.md) | Test the rates, midnight and the history on a real coaster | Approved |
 | [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
+| [DR-0074](DR-0074-update-and-rollback-tests.md) | Test updates, interrupted installation and rollback on a coaster, and recover it after each test | Approved |
 | [DR-0076](DR-0076-correct-the-timer-queue.md) | Update the timer queue library, so that the screen stays quick to react | Approved |
 
 ## Status

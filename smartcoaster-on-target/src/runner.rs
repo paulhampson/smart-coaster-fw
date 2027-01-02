@@ -17,9 +17,10 @@
 use crate::coaster::Coaster;
 use crate::device::Device;
 use crate::evidence::Evidence;
+use crate::suite::WAITING;
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The firmware that a test needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +29,32 @@ pub enum Tests {
     TestImage,
     /// The files of a release
     Release,
+    /// The files of a release, and these. The test replaces the firmware, so the coaster is recovered after it
+    Update(&'static [UpdateFile]),
+}
+
+/// A file for the tests of updates that is not part of the release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateFile {
+    /// Those of the release before
+    Previous,
+    /// The command-line tool
+    Loader,
+    /// The application that never confirms that it started
+    NeverConfirms,
+}
+
+impl UpdateFile {
+    pub const ALL: [Self; 3] = [Self::Previous, Self::Loader, Self::NeverConfirms];
+
+    /// The option that gives it.
+    pub fn option(self) -> &'static str {
+        match self {
+            Self::Previous => "--previous",
+            Self::Loader => "--loader",
+            Self::NeverConfirms => "--never-confirms",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -69,14 +96,37 @@ pub fn run(
     report: &mut dyn FnMut(&str),
 ) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
+    let mut is_lost = false;
     for test in tests {
-        let outcome = run_one(test, device, evidence).unwrap_or_else(|problem| Outcome {
+        let failed = |problem: &str, time| Outcome {
             id: test.id,
             name: test.name,
-            time: device.time(),
-            problems: vec![problem],
+            time,
+            problems: vec![problem.into()],
             notes: Vec::new(),
-        });
+        };
+        if is_lost {
+            report(&format!("{} {}: {NOT_RUN}", test.id, test.name));
+            outcomes.push(failed(NOT_RUN, Duration::ZERO));
+            continue;
+        }
+        let outcome = run_one(test, device, evidence, test.id);
+        let mut outcome = outcome.unwrap_or_else(|problem| failed(&problem, device.time()));
+        if matches!(test.needs, Tests::Update(_)) {
+            let started = Instant::now();
+            match recover(test, device, evidence) {
+                Ok(()) => {
+                    let seconds = started.elapsed().as_secs();
+                    let note = format!("the coaster was recovered in {seconds} s");
+                    outcome.notes.push(note);
+                }
+                Err(reason) => {
+                    is_lost = true;
+                    let problem = format!("the coaster was not recovered: {reason}");
+                    outcome.problems.push(problem);
+                }
+            }
+        }
         let result = if outcome.passed() { "passed" } else { "FAILED" };
         let time = outcome.time.as_secs_f64();
         report(&format!(
@@ -91,9 +141,34 @@ pub fn run(
     outcomes
 }
 
+const NOT_RUN: &str = "not run, because the coaster was not recovered";
+
+/// Puts the release back after a test that replaced the firmware, whatever state the coaster is in, and sees it start.
+fn recover(test: &Test, device: &mut dyn Device, evidence: &Evidence) -> Result<(), String> {
+    device.updates()?.recover()?;
+    let starts = Test {
+        limit: Duration::from_secs(10),
+        expected_errors: &[],
+        run: |coaster| coaster.see(&WAITING, Duration::from_secs(5)),
+        ..test.clone()
+    };
+    let folder = format!("{}-recovery", test.id);
+    let outcome = run_one(&starts, device, evidence, &folder)?;
+    if outcome.passed() {
+        Ok(())
+    } else {
+        Err(outcome.problems.join("; "))
+    }
+}
+
 /// Fails if the test could not start.
-fn run_one(test: &Test, device: &mut dyn Device, evidence: &Evidence) -> Result<Outcome, String> {
-    let files = evidence.test(test.id)?;
+fn run_one(
+    test: &Test,
+    device: &mut dyn Device,
+    evidence: &Evidence,
+    folder: &str,
+) -> Result<Outcome, String> {
+    let files = evidence.test(folder)?;
     let started = device.start();
     started.map_err(|reason| format!("the coaster did not start: {reason}"))?;
     let mut coaster = Coaster::new(device, files, test);

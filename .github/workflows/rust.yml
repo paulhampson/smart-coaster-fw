@@ -64,7 +64,7 @@ jobs:
       - name: Lint host crates
         run: >
           cargo clippy --workspace --exclude smartcoaster-application --exclude smartcoaster-bootloader
-          --all-targets -- -D warnings
+          --exclude smartcoaster-never-confirms --all-targets -- -D warnings
       # The web page bindings are compiled only for this target, so the host lint does not see them
       - name: Add the WebAssembly target
         run: rustup target add wasm32-unknown-unknown
@@ -78,6 +78,8 @@ jobs:
           cargo clippy --package smartcoaster-application --features test-cli --target thumbv6m-none-eabi -- -D warnings
       - name: Lint bootloader
         run: cargo clippy --package smartcoaster-bootloader --target thumbv6m-none-eabi -- -D warnings
+      - name: Lint the application for the rollback test
+        run: cargo clippy --package smartcoaster-never-confirms --target thumbv6m-none-eabi -- -D warnings
       - name: Test the size, requirement coverage and version checks
         run: cargo test --package xtask
       - name: Check that every requirement has a test
@@ -145,13 +147,16 @@ jobs:
         run: cargo test --no-fail-fast --profile sim --package smartcoaster-sim
       - name: Test the on-target test program
         run: cargo test --no-fail-fast --profile sim --package smartcoaster-on-target
-      - name: Build the on-target test program for ARM Linux
+      - name: Build the on-target test program for ARM Linux, and the files it needs
         run: rustup target add aarch64-unknown-linux-musl && cargo xtask build on-target
-      - name: Upload the on-target test program
+      - name: Upload the on-target test program, and the files it needs
         uses: actions/upload-artifact@v4
         with:
           name: smartcoaster-on-target-arm64
-          path: target/aarch64-unknown-linux-musl/sim/smartcoaster-on-target
+          path: |
+            target/aarch64-unknown-linux-musl/sim/smartcoaster-on-target
+            target/aarch64-unknown-linux-musl/release/firmware-loader-cli
+            target/thumbv6m-none-eabi/release/smartcoaster-never-confirms
           if-no-files-found: error
       - name: Upload screens that differ from their reference images
         if: failure()

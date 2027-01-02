@@ -15,6 +15,7 @@
 //! The options of the program, and the list of tests.
 
 use smartcoaster_on_target::options::{Action, Options};
+use smartcoaster_on_target::runner::UpdateFile;
 use smartcoaster_on_target::suite;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -60,7 +61,7 @@ const COMMIT: &str = "92e4150d0c75f104b26a91e937ae77331cb98634";
 
 #[test]
 fn a_release_needs_its_folder_and_the_whole_commit() {
-    let options = parse(&format!("--release files --commit {COMMIT}")).unwrap();
+    let options = parse(&format!("--release files --commit {COMMIT} --only RT-01")).unwrap();
     let release = options.release.unwrap();
     assert_eq!(release.folder, Path::new("files"));
     assert_eq!(release.commit, COMMIT);
@@ -105,7 +106,13 @@ fn each_kind_of_firmware_gets_its_own_tests() {
             "HT-11", "HT-12", "HT-17"
         ]
     );
-    assert_eq!(ids(&release), ["RT-01", "RT-02", "RT-03", "RT-09"]);
+    let files = "--previous old --loader tool --never-confirms fixture";
+    assert_eq!(
+        ids(&format!("{release} {files}")),
+        [
+            "RT-01", "RT-02", "RT-03", "RT-04", "RT-05", "RT-06", "RT-07", "RT-08", "RT-09"
+        ]
+    );
     assert_eq!(ids(&format!("{release} --only RT-03")), ["RT-03"]);
     assert_eq!(ids(&format!("{built} --self-check")).len(), 2);
 
@@ -118,6 +125,40 @@ fn each_kind_of_firmware_gets_its_own_tests() {
         error(format!("{release} --only HT-01")),
         "HT-01 cannot be used with --release"
     );
+}
+
+#[test]
+fn the_tests_of_updates_need_more_files() {
+    let release = format!("--release files --commit {COMMIT}");
+    let error = |args: &str| parse(&format!("{release} {args}")).unwrap_err();
+    assert_eq!(
+        error("--loader tool --never-confirms fixture"),
+        "RT-04 and RT-07 need --previous"
+    );
+    assert_eq!(
+        error("--previous old --never-confirms fixture"),
+        "RT-04, RT-05, RT-06, RT-07 and RT-08 need --loader"
+    );
+    assert_eq!(
+        error("--previous old --loader tool"),
+        "RT-05 and RT-08 need --never-confirms"
+    );
+    assert_eq!(error("--only RT-06 --previous old"), "RT-06 needs --loader");
+
+    let options = parse(&format!("{release} --only RT-06 --loader tool")).unwrap();
+    assert_eq!(
+        options.update_file(UpdateFile::Loader),
+        Some(Path::new("tool"))
+    );
+    assert_eq!(options.update_file(UpdateFile::Previous), None);
+
+    for option in ["--previous", "--loader", "--never-confirms"] {
+        let args = format!("--image app --bootloader boot {option} file");
+        assert_eq!(
+            parse(&args).unwrap_err(),
+            format!("{option} needs --release")
+        );
+    }
 }
 
 /// Section 9 of the plan says which on-target tests show a requirement.

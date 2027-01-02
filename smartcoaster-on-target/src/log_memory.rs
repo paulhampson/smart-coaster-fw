@@ -75,10 +75,18 @@ impl Block {
     }
 }
 
+/// Whether there is a log at this address, with something in it. Any version of the firmware writes some at each start.
+pub fn has_written_log(memory: &mut impl Memory, address: u32) -> Result<bool, String> {
+    let block = Block::read(memory, address)?;
+    Ok(block.is_some_and(|block| block.write != block.read))
+}
+
 /// The log of one image. The bootloader and the application each have their own.
 pub struct LogBuffer {
     address: u32,
     read_only: bool,
+    /// Although it is `read_only`
+    is_emptied: bool,
     /// Where to read next, once the log was found
     position: Option<u32>,
     reported_full: bool,
@@ -90,17 +98,24 @@ impl LogBuffer {
         Self {
             address,
             read_only: false,
+            is_emptied: false,
             position: None,
             reported_full: false,
         }
     }
 
-    /// Never writes. For the bootloader, because the application uses the same memory a moment later.
+    /// Does not write, except after [`Self::empty`]. For the bootloader, because the application uses the same memory a moment later.
     pub fn read_only(address: u32) -> Self {
         Self {
             read_only: true,
             ..Self::new(address)
         }
+    }
+
+    /// Whether a log that is otherwise only read is emptied too, for while the bootloader logs more than there is room for.
+    /// It must end before the application starts.
+    pub fn empty(&mut self, is_emptied: bool) {
+        self.is_emptied = is_emptied;
     }
 
     /// Before a restart that is asked for, so that it is not reported.
@@ -157,7 +172,7 @@ impl LogBuffer {
             self.forget();
             return Ok((!self.read_only).then_some(Event::Restarted));
         }
-        if !self.read_only {
+        if !self.read_only || self.is_emptied {
             memory.write(self.address + READ_POSITION, block.write)?;
         }
         self.position = Some(block.write);

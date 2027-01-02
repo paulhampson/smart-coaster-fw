@@ -15,6 +15,7 @@
 //! What the tests need from a coaster, real or simulated.
 
 use crate::release::Release;
+use crate::update::Updates;
 use std::time::Duration;
 
 /// What a line of the log means for the test that is running.
@@ -131,4 +132,9 @@ pub trait Device {
 
     /// What the files that are tested should be. Nothing if they are not those of a release.
     fn release(&self) -> Option<&Release>;
+
+    /// For the tests that replace the firmware. Only a coaster with the files for them can do that.
+    fn updates(&mut self) -> Result<&mut dyn Updates, String> {
+        Err("this coaster cannot be updated".into())
+    }
 }

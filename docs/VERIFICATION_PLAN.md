@@ -3,8 +3,8 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the on-target tests HT-01 to HT-07, HT-09 to HT-12, HT-17, RT-01, RT-02, RT-03 and RT-09. The other on-target
-  tests, the report and the release gate are not built yet.
+  with the on-target tests HT-01 to HT-07, HT-09 to HT-12, HT-17 and RT-01 to RT-09. The other on-target tests, the
+  report and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -418,8 +418,10 @@ flowchart LR
 - **Send each write at once.** `probe-rs` holds back writes until the next read. The program calls `flush()` after each
   write to an input, or a press can start late and last no time at all.
 - **The log is read all the time.** A thread reads it every few milliseconds. It makes the application wait when the log
-  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and never writes to it, because
-  the application uses the same RAM afterwards. The last few milliseconds of the bootloader's log can be missed.
+  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and does not write to it, because
+  the application uses the same RAM afterwards. The one exception is while the command-line tool sends an image: the
+  program then empties the buffer, which would be full after a few parts. The last few milliseconds of the bootloader's log
+  can be missed.
 - **What fails a test, besides its own checks:** an error-level message that the test does not expect, a panic, a hard
   fault, a restart that the test did not ask for, and a log that is damaged or incomplete, that can no longer be read, or
   that has no message of the application.
@@ -460,6 +462,17 @@ flowchart LR
   give addresses and the texts of the log, and must be from the same build. `--commit <hash>` gives the commit that the
   files must be from. The expected versions come from the source of the test program. Without `--release`, the HT tests
   run.
+- **Files for RT-04 to RT-08:** `--loader <file>` is the command-line tool. `--never-confirms <file>` is the ELF file of
+  the fixture application (section 7.2). `--previous <folder>` has the files of the previous release. The program knows
+  their SHA-256, and refuses others. `cargo xtask on-target` builds the first two. `cargo xtask build on-target` builds
+  them for the Raspberry Pi.
+- **Recovery:** RT-04 to RT-08 replace the firmware. After each of them, whether it passed, failed or panicked, the
+  program stops the command-line tool, flashes the release files again, compares them, erases the settings, history and
+  state sector, and waits for the wait screen. If that does not work, the test fails and no other test is started. A run
+  that is cut off leaves the coaster as it was at that moment. The next run starts by flashing it, which needs only SWD.
+- **Reading flash:** only while the processor is halted at the first instruction of the bootloader. Flash can be read
+  there, and nothing writes to it. The program resets the coaster to get there. In the boot ROM, flash reads as zeros, and
+  while the application runs it may be writing (OI-0018).
 - **Selecting tests:** `--only HT-04` runs one test. Such a report is a trial, which the gate refuses.
 
 ### 6.2 Operating the release image over SWD
@@ -530,16 +543,19 @@ These use the exact files to be released, controlled only by SWD and USB.
 | RT-01 | Identity | SHA-256 of each file matches `SHA256SUMS`; the About screen shows the package version, the versions of the application and bootloader, the commit with no local changes, the release tag and the licence |
 | RT-02 | Start-up and use | Starts to the wait screen; every 30 s for 5 minutes, the menu opens, scrolls over its first page and closes, and each screen matches its reference; no panic |
 | RT-03 | Enter update mode | Holding the button enters it after 2 s ± 0.2 s, and it stays; releasing after 1 s starts the application; choosing it in the menu enters it, and a reset then starts the application; screens match their references |
-| RT-04 | Update over USB | Flash the previous release, set some settings and history, then update with `firmware-loader-cli`. The new version runs and the data is kept. With the bootloader of v2026.1.0, the menu does not offer update mode |
-| RT-05 | Damaged or too large image | A wrong hash is refused, the tool reports failure, and the old application still runs. An image announced as one byte over 2 MB is refused before any chunk |
+| RT-04 | Update over USB | Flash the previous release, both bootloader and application, with settings and history in the format that it uses, and start it. Then update with `firmware-loader-cli`. The new application is installed and runs, and the settings and history are kept. With the bootloader of v2026.1.0, the menu does not offer update mode |
+| RT-05 | Damaged or too large image | A wrong hash is refused, the tool reports failure, and the old application still runs. An image announced as one byte over 2 MB is refused before any chunk. The test changes the announced hash or size on its way from the tool to the coaster |
 | RT-06 | Interrupted transfer | Reset part-way through; the old application still runs and a second attempt succeeds. Stop the tool part-way through; a second attempt succeeds without a reset |
-| RT-07 | Interrupted installation | Reset at 10 points during the swap; the coaster always ends with a working application |
-| RT-08 | Rollback | Install a test application that never confirms it started; after the next reset the previous version runs |
+| RT-07 | Interrupted installation | Reset at 10 points during the swap of one update from the previous application. The stored progress shows that each reset was during the swap. The new application is then installed without a wrong byte, and runs |
+| RT-08 | Rollback | Install a test application that never confirms it started, and see it run. After the next reset the previous version is installed again and runs, also after one more reset |
 | RT-09 | USB identity | In update mode the coaster appears within 5 s as a serial device with the expected IDs and names, and its port opens. Before that, no such device is there |
 | RT-10 | Display holds its data line | Over SWD, work the display pins by hand until the display holds SDA low, then reset. The application starts and the screen is right. With SDA pulled low while the application runs, the other tasks keep running |
 | RT-11 | Clock chip holds its data line | Over SWD, work the clock's pins by hand until the clock chip holds SDA low, then reset. The application starts and the time is right. With SDA held low while the application runs, the other tasks keep running, and the time comes back when it is let go |
 
-RT-08 needs a small fixture application, kept in the repository and never released.
+RT-08 uses a small fixture application, `smartcoaster-never-confirms`. It is kept in the repository and never released.
+
+An SWD reset does not turn off the flash chip, which finishes the erase or write that it has started. RT-06 and RT-07
+therefore do not test a sector that is only partly erased or written, as a real power cut can leave it.
 
 ## 8. CI and the release gate
 
@@ -562,7 +578,7 @@ flowchart LR
 | `unit and component` | UT, CT, UI, XFR | Same | 5 min |
 | `system` | SIM, CLI, and the tests of the on-target test program | Same | 10 min |
 | `web` | WEB | Same | 5 min |
-| `build` | ST-2, then ST-3 and ST-4 on the files it built; stores the release files and the test image | Same | As today |
+| `build` | ST-2, then ST-3 and ST-4 on the files it built; stores the release files, the test image and the other files for the on-target tests | Same | As today |
 | `release` | Creates the draft, as today, and adds `SHA256SUMS` covering the release files. The test image is added with step 2 of section 8.2 | `v*` tag, after all the jobs above | 1 min |
 | `publish` | Checks the on-target report, then publishes the draft | Started by hand for a tag | 2 min |
 
@@ -765,9 +781,9 @@ the pull request that builds it.
 | BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
-| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03 |
+| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03, RT-04 |
 | BOOT-10 | XFR | RT-05 |
-| BOOT-11 | UT-BUS, CT-RTC | RT-10, RT-11 |
+| BOOT-11 | UT-BUS, CT-RTC | RT-07, RT-10, RT-11 |
 | BOOT-12 | XFR, WEB | RT-06 |
 | BOOT-13 | UT-MSG, UT-HOST, XFR, CLI | RT-04 |
 
