@@ -42,8 +42,8 @@ use smartcoaster_core::hmi::screens::settings_screens::about::BuildInfo;
 use smartcoaster_core::rtc::accessor::RtcAccessor;
 use smartcoaster_core::storage::storage_manager::StorageManagerSequentialStorage;
 use smartcoaster_core::test_cli::{
-    Channels, CommandInterface, Drive, Hardware, LastRequest, LedMirror, Line, LogFiller, Memory,
-    Observer, ReadingLog, StackUse, WeightControl,
+    Channels, CommandInterface, Drive, Hardware, LastRequest, LedFrames, LedMirror, Line,
+    LogCounter, LogFiller, Memory, Observer, ReadingLog, StackUse, WeightControl,
 };
 
 static WEIGHT_CONTROL: WeightControl = WeightControl::new();
@@ -51,6 +51,7 @@ static READINGS: ReadingLog = ReadingLog::new();
 static FILLER: LogFiller = LogFiller::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static LEDS: LedMirror<LED_COUNT> = LedMirror::new();
+static LOG_COUNTER: LogCounter = LogCounter::new();
 static OBSERVER: Observer = Observer::new();
 static RESET: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
@@ -112,6 +113,10 @@ impl Hardware for Coaster {
         LEDS.colours()
     }
 
+    fn led_frames(&self) -> LedFrames {
+        LEDS.frames()
+    }
+
     fn memory(&self) -> Memory {
         Memory {
             heap_used: HEAP.used(),
@@ -168,12 +173,19 @@ pub fn spawn(spawner: SendSpawner, usb: Peri<'static, USB>, build_info: &'static
 pub fn spawn_low_priority(spawner: Spawner) {
     spawner.must_spawn(reset_task());
     spawner.must_spawn(fill_task());
+    spawner.must_spawn(log_counter_task());
 }
 
 #[embassy_executor::task]
 async fn fill_task() {
     let log = Logs::ConsumptionLog.get_config();
     FILLER.run(&NV_STORAGE, &log).await;
+}
+
+#[embassy_executor::task]
+async fn log_counter_task() {
+    let log = Logs::ConsumptionLog.get_config();
+    LOG_COUNTER.run(&NV_STORAGE, &log).await;
 }
 
 #[embassy_executor::task]
@@ -206,6 +218,7 @@ async fn command_task(usb: Peri<'static, USB>, build_info: &'static BuildInfo) {
             weight: &WEIGHT_CONTROL,
             readings: &READINGS,
             filler: &FILLER,
+            log_counter: &LOG_COUNTER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {

@@ -107,9 +107,9 @@ pub fn expect_substate(coaster: &mut Coaster, wanted: &str, when: &str) -> Resul
 /// Like the empty scale of the test coaster.
 pub const EMPTY: i32 = -384_800;
 /// With 500 g on it.
-const LOADED: i32 = EMPTY - 104_900;
+pub(crate) const LOADED: i32 = EMPTY - 104_900;
 /// In counts, up or down. Near to what the real scale has.
-const NOISE: u32 = 60;
+pub(crate) const NOISE: u32 = 60;
 
 /// Stores a calibration like that of the test coaster, in which every 1/16 g is a whole number. Restarts the coaster, with
 /// nothing on its scale.
@@ -201,20 +201,31 @@ fn let_midnight_pass(coaster: &mut Coaster) -> Result<(), String> {
     Ok(())
 }
 
-fn total(coaster: &mut Coaster) -> Result<f64, String> {
+pub(crate) fn total(coaster: &mut Coaster) -> Result<f64, String> {
     let total = coaster.value("status", "total")?;
     total.parse().map_err(|_| format!("the total is {total}"))
+}
+
+/// Stores a calibration, and puts an empty scale in place of the real one.
+pub(crate) fn start_weighing(coaster: &mut Coaster) -> Result<(), String> {
+    // Fine steps, so that rounding hardly changes the amounts
+    use_calibration(coaster, EMPTY, 5)?;
+    coaster.send("weight set 0")?;
+    coaster.send(&format!("weight noise {NOISE}"))?;
+    coaster.pause(Duration::from_secs(5))
+}
+
+/// Gives the time for a changed weight to become steady, and expects this state.
+pub(crate) fn put(coaster: &mut Coaster, grams: u32, substate: &str) -> Result<(), String> {
+    put_on(coaster, grams.into())?;
+    expect_substate(coaster, substate, &format!("{grams} g on the coaster"))
 }
 
 /// HT-04. A weight is given only once, because the coaster must not miss it.
 pub fn drink_cycle(coaster: &mut Coaster) -> Result<(), String> {
     wait_until_started(coaster)?;
     let_midnight_pass(coaster)?;
-    // Fine steps, so that rounding hardly changes the amounts
-    use_calibration(coaster, EMPTY, 5)?;
-    coaster.send("weight set 0")?;
-    coaster.send(&format!("weight noise {NOISE}"))?;
-    coaster.pause(Duration::from_secs(5))?;
+    start_weighing(coaster)?;
 
     // The history of earlier tests is still there. This is before the first step, which must not count as a drink
     let start = total(coaster)?;

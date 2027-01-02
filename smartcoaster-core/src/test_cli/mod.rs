@@ -18,6 +18,7 @@
 mod commands;
 mod fill;
 mod inject;
+mod log_counter;
 mod observe;
 mod packets;
 mod protocol;
@@ -29,7 +30,8 @@ pub use commands::{
 };
 pub use fill::LogFiller;
 pub use inject::{TestClock, TestGauge, WeightControl};
-pub use observe::{LedMirror, RecordedLeds, TaskWatch};
+pub use log_counter::LogCounter;
+pub use observe::{LedFrames, LedMirror, RecordedLeds, TaskWatch};
 pub use packets::{Closed, PACKET_SIZE, PacketConnection, PacketReader, PacketWriter, PortControl};
 pub use protocol::{
     Connection, MAX_REPLY, MAX_REQUEST, Reply, RequestReader, format_request, parse_reply,

@@ -404,6 +404,10 @@ impl Device for Pretend {
         }
     }
 
+    fn frame(&mut self) -> Result<Option<u32>, String> {
+        unimplemented!()
+    }
+
     fn log(&mut self) -> Vec<LogLine> {
         if std::mem::take(&mut self.restarted) {
             return vec![LogLine::fault("the coaster restarted")];

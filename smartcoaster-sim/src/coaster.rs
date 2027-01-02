@@ -51,8 +51,9 @@ use smartcoaster_core::storage::storage_manager::{
 };
 use smartcoaster_core::storage::storage_task::process_waiting;
 use smartcoaster_core::test_cli::{
-    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, LogFiller, Memory,
-    Observer, ReadingLog, TestClock, TestGauge, WeightControl,
+    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, LedFrames, LedMirror,
+    Line, LogCounter, LogFiller, Memory, Observer, ReadingLog, RecordedLeds, TestClock, TestGauge,
+    WeightControl,
 };
 use smartcoaster_core::weight::messaging::{
     WeighingSystemOverChannel, WeightChannel, WeightRequestChannel,
@@ -81,6 +82,8 @@ static WEIGHT_CONTROL: WeightControl = WeightControl::new();
 static READINGS: ReadingLog = ReadingLog::new();
 static FILLER: LogFiller = LogFiller::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
+static LEDS: LedMirror<LED_COUNT> = LedMirror::new();
+static LOG_COUNTER: LogCounter = LogCounter::new();
 static OBSERVER: Observer = Observer::new();
 
 /// Fixed, so that the About screen is always the same.
@@ -106,7 +109,6 @@ struct Simulated {
     clk: Pin,
     dt: Pin,
     button: Pin,
-    leds: LedRing,
     last_runs: LastRuns,
     resetting: Rc<Cell<bool>>,
 }
@@ -134,7 +136,11 @@ impl Hardware for Simulated {
     }
 
     fn leds(&self) -> [RGB8; LED_COUNT] {
-        self.leds.0.get()
+        LEDS.colours()
+    }
+
+    fn led_frames(&self) -> LedFrames {
+        LEDS.frames()
     }
 
     fn memory(&self) -> Memory {
@@ -196,7 +202,6 @@ impl Coaster {
         let clock = ClockChip::new(time);
 
         let (clk, dt, button) = (Pin::default(), Pin::default(), Pin::default());
-        let leds = LedRing::default();
         let mut scheduler = Scheduler::new(heap::use_coasters);
         let starting_update_mode = Rc::new(Cell::new(false));
         spawn_tasks(
@@ -204,7 +209,6 @@ impl Coaster {
             &flash,
             &clock,
             [&clk, &dt, &button],
-            &leds,
             starting_update_mode.clone(),
         );
         let resetting = Rc::new(Cell::new(false));
@@ -212,7 +216,6 @@ impl Coaster {
             clk,
             dt,
             button,
-            leds,
             last_runs: scheduler.last_runs.clone(),
             resetting: resetting.clone(),
         };
@@ -224,6 +227,7 @@ impl Coaster {
             weight: &WEIGHT_CONTROL,
             readings: &READINGS,
             filler: &FILLER,
+            log_counter: &LOG_COUNTER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {
@@ -273,7 +277,6 @@ fn spawn_tasks(
     flash: &Flash,
     clock: &ClockChip,
     [clk, dt, button]: [&Pin; 3],
-    leds: &LedRing,
     starting_update_mode: Rc<Cell<bool>>,
 ) {
     // In the application, these run in the high-priority executor
@@ -285,11 +288,14 @@ fn spawn_tasks(
         hmi_input_handler(input, button, &mut encoder).await;
     });
 
-    let leds = leds.clone();
     let application = APP_CHANNEL.subscriber().unwrap();
     let drink_monitor = DRINK_MONITOR_CHANNEL.subscriber().unwrap();
     scheduler.spawn("led", async move {
         let settings = FlashSettingsAccessor;
+        let leds = RecordedLeds {
+            leds: LedRing,
+            mirror: &LEDS,
+        };
         let control = LedController::<LED_COUNT, _, _>::new(leds, settings).await;
         LedManager::new(control, application, drink_monitor)
             .run()
@@ -352,9 +358,12 @@ fn spawn_tasks(
         };
         // On the coaster, this is another task of the same executor
         let log = log_config();
-        let (mut process, mut fill) = (pin!(process), pin!(FILLER.run(&STORAGE, &log)));
+        let mut process = pin!(process);
+        let mut fill = pin!(FILLER.run(&STORAGE, &log));
+        let mut count = pin!(LOG_COUNTER.run(&STORAGE, &log));
         poll_fn(|context| {
             let _ = fill.as_mut().poll(context);
+            let _ = count.as_mut().poll(context);
             process.as_mut().poll(context)
         })
         .await

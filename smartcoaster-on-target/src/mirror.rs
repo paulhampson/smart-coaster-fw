@@ -25,11 +25,14 @@ const PIXELS: usize = 6;
 /// Any odd number means that a frame is only partly written
 pub const PARTLY_WRITTEN: u32 = 1;
 
+/// The number of a whole frame. It is 0 until the first one.
+pub fn frame(counter: u32) -> Option<u32> {
+    (counter != 0 && counter.is_multiple_of(2)).then_some(counter)
+}
+
 /// `counter_after` is the counter, read again after the words. Gives nothing if there is no whole frame.
 pub fn screen(words: &[u32; WORDS], counter_after: u32) -> Option<Screen> {
-    let number = words[0];
-    // The number is 0 until the first frame
-    if number == 0 || number % 2 == 1 || number != counter_after {
+    if frame(words[0])? != counter_after {
         return None;
     }
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();

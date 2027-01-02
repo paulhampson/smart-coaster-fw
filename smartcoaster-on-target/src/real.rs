@@ -15,7 +15,7 @@
 //! A real coaster, with a debug probe on its SWD pins and a USB cable.
 
 use crate::bootloader_screen::TASK_DATA;
-use crate::device::{Device, Image, Kind, LogLine, Screen, UsbPort};
+use crate::device::{Device, Image, Kind, LogLine, Screen, UsbPort, Watch};
 use crate::log_memory::{Event, ID_WORDS, LogBuffer, Memory};
 use crate::log_reader::{Found, LogReader};
 use crate::mirror;
@@ -416,6 +416,8 @@ pub struct RealCoaster {
     is_done: Arc<AtomicBool>,
     log_thread: Option<JoinHandle<()>>,
     commands: Option<Commands>,
+    /// On connections that are closed by now
+    earlier_repeats: u32,
     started: Instant,
     /// What was logged before a restart, and not given yet
     earlier_log: Vec<LogLine>,
@@ -485,6 +487,7 @@ impl RealCoaster {
             is_done,
             log_thread: Some(log_thread),
             commands: None,
+            earlier_repeats: 0,
             started: Instant::now(),
             earlier_log: Vec::new(),
             encoder: None,
@@ -497,6 +500,7 @@ impl RealCoaster {
 
     /// Gives the time at which the firmware could start to run.
     fn start_firmware(&mut self, is_button_pressed: bool) -> Result<Instant, String> {
+        self.earlier_repeats = self.repeats();
         self.commands = None;
         self.encoder = None;
         for decoder in &mut self.decoders {
@@ -662,6 +666,54 @@ impl Device for RealCoaster {
 
     fn screen(&mut self) -> Result<Option<Screen>, String> {
         lock(&self.swd).screen()
+    }
+
+    fn frame(&mut self) -> Result<Option<u32>, String> {
+        let mut swd = lock(&self.swd);
+        let address = swd.mirror;
+        swd.read(address).map(mirror::frame)
+    }
+
+    /// The screen is read over SWD, so this does not wait for the reply, which can be lost and sent again.
+    fn time_to_screen(
+        &mut self,
+        command: &str,
+        limit: Duration,
+        is_wanted: &mut dyn FnMut(&Screen) -> bool,
+    ) -> Result<(Vec<String>, Option<Duration>), String> {
+        let swd = self.swd.clone();
+        let commands = self.connect()?;
+        let start = Instant::now();
+        thread::scope(|scope| {
+            let sender = scope.spawn(|| commands.send(command).map_err(describe));
+            let mut look = || {
+                let mut watch = Watch::default();
+                loop {
+                    let mut swd = lock(&swd);
+                    let address = swd.mirror;
+                    let frame = mirror::frame(swd.read(address)?);
+                    if watch.is_shown(frame, || swd.screen(), is_wanted)? {
+                        return Ok(Some(start.elapsed()));
+                    }
+                    drop(swd);
+                    if start.elapsed() > limit {
+                        return Ok(None);
+                    }
+                    thread::sleep(Watch::PERIOD);
+                }
+            };
+            let time: Result<_, String> = look();
+            let reply = sender.join().map_err(|_| "the command panicked")?;
+            Ok((reply?, time?))
+        })
+    }
+
+    fn repeats(&self) -> u32 {
+        self.earlier_repeats
+            + self
+                .commands
+                .as_ref()
+                .map_or(0, |commands| commands.repeats)
     }
 
     fn log(&mut self) -> Vec<LogLine> {

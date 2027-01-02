@@ -193,13 +193,11 @@ impl DateTimeAccess for ClockChip {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct LedRing(pub Rc<Cell<[RGB8; LED_COUNT]>>);
+/// LEDs that accept everything. The recorder in front of them keeps the colours.
+pub struct LedRing;
 
 impl LedOutput<LED_COUNT> for LedRing {
-    async fn write(&mut self, colours: &[RGB8; LED_COUNT]) {
-        self.0.set(*colours);
-    }
+    async fn write(&mut self, _: &[RGB8; LED_COUNT]) {}
 }
 
 /// A display that accepts everything. The recorder in front of it keeps the picture.
