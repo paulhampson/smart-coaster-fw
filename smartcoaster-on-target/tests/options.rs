@@ -98,7 +98,12 @@ fn each_kind_of_firmware_gets_its_own_tests() {
         "--image app --bootloader boot",
         format!("--release files --commit {COMMIT}"),
     );
-    assert_eq!(ids(built), ["HT-01", "HT-02", "HT-03", "HT-04"]);
+    assert_eq!(
+        ids(built),
+        [
+            "HT-01", "HT-02", "HT-03", "HT-04", "HT-07", "HT-09", "HT-10", "HT-11", "HT-17"
+        ]
+    );
     assert_eq!(ids(&release), ["RT-01", "RT-02", "RT-03", "RT-09"]);
     assert_eq!(ids(&format!("{release} --only RT-03")), ["RT-03"]);
     assert_eq!(ids(&format!("{built} --self-check")).len(), 2);

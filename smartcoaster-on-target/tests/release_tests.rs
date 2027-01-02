@@ -17,9 +17,9 @@
 mod common;
 
 use common::{BLANK, new_folder};
-use smartcoaster_on_target::coaster::Reference;
 use smartcoaster_on_target::device::{Device, Image, LogLine, Screen, UsbPort};
 use smartcoaster_on_target::evidence::Evidence;
+use smartcoaster_on_target::reference::Reference;
 use smartcoaster_on_target::release::{Release, Versions};
 use smartcoaster_on_target::runner::{Outcome, run};
 use smartcoaster_on_target::suite;
@@ -60,7 +60,7 @@ fn pixels(png: &'static [u8]) -> Vec<u8> {
     let reference = Reference {
         name: "",
         png,
-        rows_left_out: 0,
+        rows: Reference::WHOLE,
     };
     reference.screen()
 }

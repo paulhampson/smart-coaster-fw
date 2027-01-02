@@ -79,7 +79,9 @@ impl Device for Simulated {
 
     fn send(&mut self, command: &str) -> Result<Vec<String>, String> {
         let coaster = self.coaster.as_mut().ok_or("it was not started")?;
-        coaster.commands.send(command).map_err(describe)
+        let reply = coaster.commands.send(command).map_err(describe)?;
+        self.time += time_taken(command);
+        Ok(reply)
     }
 
     fn screen(&mut self) -> Result<Option<Screen>, String> {
@@ -154,6 +156,24 @@ impl Device for Simulated {
 
     fn release(&self) -> Option<&Release> {
         self.release.as_ref()
+    }
+}
+
+/// How far a command moves the clock of the simulated coaster, which does not say so itself. It stands still in others.
+fn time_taken(command: &str) -> Duration {
+    /// After the button is let go, and for a click also before that
+    const CLICK: Duration = Duration::from_millis(50);
+    const STEPS_PER_SECOND: u32 = 10;
+    let words: Vec<_> = command.split(' ').collect();
+    match words[..] {
+        ["btn", "click"] => 2 * CLICK,
+        ["btn", "hold", time] => Duration::from_millis(time.parse().unwrap_or(0)) + CLICK,
+        ["enc", steps, ref speed @ ..] => {
+            let steps = steps.parse::<i32>().map_or(0, i32::unsigned_abs);
+            let speed = speed.first().and_then(|speed| speed.parse().ok());
+            Duration::from_secs(1) * steps / speed.unwrap_or(STEPS_PER_SECOND)
+        }
+        _ => Duration::ZERO,
     }
 }
 

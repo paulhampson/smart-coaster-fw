@@ -17,9 +17,11 @@
 mod common;
 
 use common::{BLANK, Pretend, new_folder};
+use smartcoaster_on_target::clock::with_own_clock;
 use smartcoaster_on_target::coaster::Coaster;
 use smartcoaster_on_target::device::{Kind, LogLine};
 use smartcoaster_on_target::evidence::Evidence;
+use smartcoaster_on_target::reference::Reference;
 use smartcoaster_on_target::runner::{Outcome, Test, Tests, run};
 use smartcoaster_on_target::suite;
 use std::path::Path;
@@ -297,4 +299,71 @@ fn a_restart_during_a_test_does_not_extend_its_time_limit() {
     let outcome = run_one("restarts", test, &mut device);
     assert_eq!(outcome.problems, ["the test took longer than 5 s"]);
     assert_eq!((device.starts, device.restarts), (1, 6));
+}
+
+#[test]
+fn only_the_rows_of_a_reference_are_compared() {
+    const TOP: usize = 10;
+    const BOTTOM: usize = 40;
+    let test = Test {
+        run: |coaster| {
+            let reference = Reference {
+                rows: TOP..BOTTOM,
+                ..suite::WAITING
+            };
+            coaster.wait_for_screen(&reference, Duration::from_secs(1))
+        },
+        ..PASSES
+    };
+    for (row, is_compared) in [
+        (TOP - 1, false),
+        (TOP, true),
+        (BOTTOM - 1, true),
+        (BOTTOM, false),
+    ] {
+        let mut screen = waiting();
+        screen[128 * row] ^= 1;
+        let mut device = Pretend {
+            screens: vec![(Duration::ZERO, screen)],
+            ..Default::default()
+        };
+        let outcome = run_one(&format!("row-{row}"), test.clone(), &mut device);
+        assert_eq!(outcome.passed(), !is_compared, "row {row}");
+    }
+}
+
+#[test]
+fn the_clock_is_put_right_after_a_test_that_passes_or_fails() {
+    let passes: Test = Test {
+        limit: Duration::from_secs(200),
+        run: |coaster| {
+            with_own_clock(coaster, |coaster| {
+                coaster.send("rtc set 2026-03-14T14:25:05")?;
+                coaster.pause(Duration::from_secs(90))
+            })
+        },
+        ..PASSES
+    };
+    let fails = Test {
+        run: |coaster| {
+            with_own_clock(coaster, |coaster| {
+                coaster.send("rtc set 2026-03-14T14:25:05")?;
+                coaster.pause(Duration::from_secs(90))?;
+                Err("the wrong colour".into())
+            })
+        },
+        ..passes.clone()
+    };
+    for (name, test, problems) in [
+        ("clock-passes", passes, vec![]),
+        ("clock-fails", fails, vec!["the wrong colour"]),
+    ] {
+        let mut device = Pretend::default();
+        let outcome = run_one(name, test, &mut device);
+        assert_eq!(outcome.problems, problems);
+        // From 23:59:00, 90 s later and a little more for the time that the commands take
+        let last = device.sent.last().unwrap();
+        let expected = ["rtc set 2027-01-02T00:00:31", "rtc set 2027-01-02T00:00:32"];
+        assert!(expected.contains(&last.as_str()), "{last}");
+    }
 }

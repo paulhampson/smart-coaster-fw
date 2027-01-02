@@ -17,10 +17,12 @@
 use crate::bootloader_screen;
 use crate::device::{Device, Image, Kind, Screen, UsbPort};
 use crate::evidence::TestFiles;
+use crate::reference::Reference;
 use crate::release::Release;
 use crate::runner::{Outcome, Test};
-use crate::screen_png::{difference, from_png};
+use crate::screen_png::difference;
 use smartcoaster_core::hmi::display_recorder::WIDTH;
+use std::ops::Range;
 use std::time::Duration;
 
 /// How often the log and the screen are looked at.
@@ -28,21 +30,6 @@ const STEP: Duration = Duration::from_millis(20);
 
 /// What a call gives after the test has to stop. The reason is in the problems already.
 const STOPPED: &str = "the test was stopped";
-
-/// A screen that a test waits for.
-pub struct Reference {
-    pub name: &'static str,
-    pub png: &'static [u8],
-    /// Rows at the top that are not compared, because the time is in them
-    pub rows_left_out: usize,
-}
-
-impl Reference {
-    /// 1 for each lit pixel, from left to right, then down.
-    pub fn screen(&self) -> Vec<u8> {
-        from_png(self.png).unwrap_or_else(|| panic!("the image of {} is damaged", self.name))
-    }
-}
 
 /// What was on the screen, and what was wanted.
 struct Look {
@@ -73,6 +60,8 @@ pub struct Coaster<'a> {
     test: &'a Test,
     problems: Vec<String>,
     notes: Vec<String>,
+    /// How many screens were the same as their reference images
+    matched: usize,
     is_stopped: bool,
     /// Which image runs, as far as the test has seen. Its log must have a message
     running: Image,
@@ -88,6 +77,7 @@ impl<'a> Coaster<'a> {
             test,
             problems: Vec::new(),
             notes: Vec::new(),
+            matched: 0,
             is_stopped: false,
             running: Image::Application,
             earlier: Duration::ZERO,
@@ -164,27 +154,44 @@ impl<'a> Coaster<'a> {
         result.map_err(|reason| format!("`{command}`: {reason}"))
     }
 
-    /// Keeps the present screen with the evidence.
-    pub fn save_screen(&mut self, name: &str) -> Result<(), String> {
+    /// The present screen, once there is a whole one.
+    pub fn screen(&mut self) -> Result<Screen, String> {
         loop {
             if let Some(screen) = self.device.screen()? {
-                return self.files.screen(name, &screen.pixels);
+                return Ok(screen);
             }
             self.pause(STEP)?;
         }
+    }
+
+    /// Keeps the present screen with the evidence.
+    pub fn save_screen(&mut self, name: &str) -> Result<(), String> {
+        let screen = self.screen()?;
+        self.files.screen(name, &screen.pixels)
+    }
+
+    /// Uses the button or the encoder, and waits for the screen that must follow.
+    pub fn step(&mut self, command: &str, screen: &Reference) -> Result<(), String> {
+        self.send(command)?;
+        self.see(screen, Duration::from_secs(5))
+    }
+
+    /// Adds a line with how many screens were right.
+    pub fn note_matches(&mut self) {
+        self.note(format!("{} screens match their images", self.matched));
     }
 
     /// Waits for a screen, with the display on, until this long after the start. Keeps it, or the closest one, with the
     /// evidence.
     pub fn wait_for_screen(&mut self, wanted: &Reference, end: Duration) -> Result<(), String> {
         let screens = [wanted.screen()];
-        self.wait_for_one_of(wanted.name, &screens, wanted.rows_left_out, end, end)
+        self.wait_for_one_of(wanted.name, &screens, wanted.rows.clone(), end, end)
     }
 
     /// Like [`Self::wait_for_screen`], until this long from now.
     pub fn see(&mut self, wanted: &Reference, limit: Duration) -> Result<(), String> {
         let (screens, end) = ([wanted.screen()], self.time() + limit);
-        self.wait_for_one_of(wanted.name, &screens, wanted.rows_left_out, end, limit)
+        self.wait_for_one_of(wanted.name, &screens, wanted.rows.clone(), end, limit)
     }
 
     /// Like [`Self::see`], for any of these screens.
@@ -194,24 +201,26 @@ impl<'a> Coaster<'a> {
         screens: &[Vec<u8>],
         limit: Duration,
     ) -> Result<(), String> {
-        self.wait_for_one_of(name, screens, 0, self.time() + limit, limit)
+        self.wait_for_one_of(name, screens, Reference::WHOLE, self.time() + limit, limit)
     }
 
     fn wait_for_one_of(
         &mut self,
         name: &str,
         wanted: &[Vec<u8>],
-        rows_left_out: usize,
+        rows: Range<usize>,
         end: Duration,
         limit: Duration,
     ) -> Result<(), String> {
-        let left_out = rows_left_out * WIDTH;
+        let compared = rows.start * WIDTH..rows.end * WIDTH;
         self.wait(name, end, limit, |device| {
             let Some(screen) = device.screen()? else {
                 return Ok(None);
             };
             let different = |expected: &Vec<u8>| {
-                let pairs = screen.pixels.iter().zip(expected).skip(left_out);
+                let pairs = screen.pixels[compared.clone()]
+                    .iter()
+                    .zip(&expected[compared.clone()]);
                 pairs.filter(|(a, e)| a != e).count()
             };
             let closest = wanted
@@ -279,6 +288,7 @@ impl<'a> Coaster<'a> {
             }
             if let Some(look) = look {
                 if look.count == 0 && look.screen.is_on {
+                    self.matched += 1;
                     return self.files.screen(name, &look.screen.pixels);
                 }
                 if closest

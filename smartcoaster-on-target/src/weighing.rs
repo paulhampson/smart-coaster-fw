@@ -14,10 +14,13 @@
 
 //! The tests of the scale, its calibration and a drink cycle.
 
-use crate::coaster::{Coaster, Reference};
+use crate::clock::clock;
+use crate::coaster::Coaster;
+use crate::menu::open_system_menu;
+use crate::reference::reference;
 use crate::scale::{GRAMS_PER_COUNT, Reading, check, middle};
 use crate::suite::wait_until_started;
-use chrono::{NaiveDateTime, TimeDelta};
+use chrono::TimeDelta;
 use std::time::Duration;
 
 /// HT-02
@@ -85,7 +88,7 @@ fn use_calibration(coaster: &mut Coaster, empty: i32, noise_bits: u32) -> Result
     wait_until_started(coaster)
 }
 
-fn expect_substate(coaster: &mut Coaster, wanted: &str, when: &str) -> Result<(), String> {
+pub fn expect_substate(coaster: &mut Coaster, wanted: &str, when: &str) -> Result<(), String> {
     let substate = coaster.value("status", "substate")?;
     if substate != wanted {
         return Err(format!("{when}: the state is {substate} and not {wanted}"));
@@ -100,51 +103,32 @@ const LOADED: i32 = EMPTY - 104_900;
 /// In counts, up or down. Near to what the real scale has.
 const NOISE: u32 = 60;
 
-macro_rules! reference {
-    ($folder:literal, $name:literal) => {
-        Reference {
-            name: $name,
-            png: include_bytes!(concat!(
-                "../../smartcoaster-core/tests/golden/",
-                $folder,
-                "/",
-                $name,
-                ".png"
-            )),
-            rows_left_out: 0,
-        }
-    };
+/// Stores a calibration like that of the test coaster, in which every 1/16 g is a whole number. Restarts the coaster, with
+/// nothing on its scale.
+pub fn use_exact_calibration(coaster: &mut Coaster) -> Result<(), String> {
+    const NOISE_BITS: u32 = 4;
+    let tare = EMPTY >> NOISE_BITS;
+    for value in [
+        format!("tare {tare}"),
+        "gradient -0.0625".into(),
+        format!("noise-bits {NOISE_BITS}"),
+    ] {
+        coaster.send(&format!("setting set {value}"))?;
+    }
+    coaster.restart()?;
+    wait_until_started(coaster)?;
+    put_on(coaster, 0.0)
 }
 
-/// Uses the button or the encoder, and waits for the screen that must follow.
-fn step(coaster: &mut Coaster, command: &str, screen: &Reference) -> Result<(), String> {
-    coaster.send(command)?;
-    coaster.wait_for_screen(screen, coaster.time() + Duration::from_secs(5))
-}
-
-/// Opens the menu that has the calibration and test mode.
-fn open_system_menu(coaster: &mut Coaster) -> Result<(), String> {
-    // After a start, a press only counts once the coaster has seen that the button is not held
-    coaster.pause(Duration::from_millis(100))?;
-    step(
-        coaster,
-        "btn click",
-        &reference!("menu", "settings-drink-monitoring"),
-    )?;
-    step(
-        coaster,
-        "enc 1",
-        &reference!("menu", "settings-device-and-system"),
-    )?;
-    coaster.send("btn click")?;
-    // Its first item shows a setting. The next step checks that the menu is open
-    coaster.pause(Duration::from_millis(500))
+/// Changes the weight on a calibrated coaster, and waits until it is steady.
+pub fn put_on(coaster: &mut Coaster, grams: f64) -> Result<(), String> {
+    coaster.send(&format!("weight set {grams}"))?;
+    coaster.pause(Duration::from_secs(3))
 }
 
 /// Opens test mode from the menu, and gives the weight with 500 g on the scale.
 fn weigh(coaster: &mut Coaster, steps: i32) -> Result<f64, String> {
-    step(
-        coaster,
+    coaster.step(
         &format!("enc {steps}"),
         &reference!("menu", "device-test-mode"),
     )?;
@@ -173,27 +157,15 @@ pub fn calibration(coaster: &mut Coaster) -> Result<(), String> {
     coaster.send(&format!("weight raw {EMPTY}"))?;
     coaster.send(&format!("weight noise {NOISE}"))?;
     open_system_menu(coaster)?;
-    step(coaster, "enc 4", &reference!("menu", "device-calibration"))?;
-    step(
-        coaster,
-        "btn click",
-        &reference!("settings", "calibration-empty"),
-    )?;
-    step(
-        coaster,
-        "btn click",
-        &reference!("settings", "calibration-wait"),
-    )?;
+    coaster.step("enc 4", &reference!("menu", "device-calibration"))?;
+    coaster.step("btn click", &reference!("settings", "calibration-empty"))?;
+    coaster.step("btn click", &reference!("settings", "calibration-wait"))?;
     // It takes 40 readings
     let end = coaster.time() + Duration::from_secs(15);
     coaster.wait_for_screen(&reference!("settings", "calibration-add-mass"), end)?;
     coaster.send(&format!("weight raw {LOADED}"))?;
     coaster.pause(Duration::from_secs(1))?;
-    step(
-        coaster,
-        "btn click",
-        &reference!("settings", "calibration-complete"),
-    )?;
+    coaster.step("btn click", &reference!("settings", "calibration-complete"))?;
     let end = coaster.time() + Duration::from_secs(10);
     coaster.wait_for_screen(&reference!("menu", "device-calibration"), end)?;
     let before = weigh(coaster, 2)?;
@@ -212,8 +184,7 @@ pub fn calibration(coaster: &mut Coaster) -> Result<(), String> {
 
 /// The day's total starts again at midnight, so it must not come during the test.
 fn let_midnight_pass(coaster: &mut Coaster) -> Result<(), String> {
-    let now = coaster.send("rtc get")?.join(" ");
-    let now: NaiveDateTime = now.parse().map_err(|_| format!("the clock gives {now}"))?;
+    let now = clock(coaster)?;
     let in_two_minutes = now + TimeDelta::minutes(2);
     if in_two_minutes.date() != now.date() {
         // The total starts again within a minute after midnight

@@ -74,6 +74,8 @@ impl Device for Pretend {
             "status" => Ok(vec![
                 "state=Monitoring substate=WaitingForActivity layout=1".into(),
             ]),
+            "rtc get" => Ok(vec!["2027-01-01T23:59:00".into()]),
+            _ if command.starts_with("rtc set ") => Ok(Vec::new()),
             _ => Err("refused: unknown-command".into()),
         }
     }
