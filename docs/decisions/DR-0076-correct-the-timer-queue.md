@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | DSP-18 |
 | **Related** | Issue [#153](https://github.com/paulhampson/smart-coaster-fw/issues/153). Dependency review: [embassy-time-queue-utils](../dependency-review/embassy-time-queue-utils.md). [DR-0053](DR-0053-faster-screen-redraw.md) added the wait that sets the fault off. Architecture, sections 3.1 and 10. Verification plan, sections 3.3 and 8.1 |
 

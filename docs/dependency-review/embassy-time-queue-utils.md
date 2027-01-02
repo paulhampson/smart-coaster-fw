@@ -6,8 +6,8 @@
 | **Kind** | Firmware crate, and development dependency |
 | **Used by** | `embassy-rp` and `embassy-time`, in both firmware images. New: named directly by the tests in `smartcoaster-timer-tests` |
 | **Date reviewed** | 2027-01-02 |
-| **Result** | Proposed: adopt |
-| **Approved by** | |
+| **Result** | Adopt |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Decision record** | [DR-0076](../decisions/DR-0076-correct-the-timer-queue.md) |
 
 ## Why it is needed

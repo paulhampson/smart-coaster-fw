@@ -3482,6 +3482,21 @@ name = "smartcoaster-test-macros"
 version = "0.1.0"
 
 [[package]]
+name = "smartcoaster-timer-tests"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-executor",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-time-driver",
+ "embassy-time-queue-utils",
+ "sh1106",
+ "smartcoaster-core",
+ "smartcoaster-test-macros",
+]
+
+[[package]]
 name = "ssmarshal"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
