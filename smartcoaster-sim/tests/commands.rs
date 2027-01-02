@@ -391,6 +391,25 @@ fn log_commands_read_fill_and_clear_the_history() {
         minutes,
         ["2026-03-14T07:58", "2026-03-14T07:59", "2026-03-14T08:00"]
     );
+    // The last record can have another time
+    coaster.send("log fill 3 2026-03-01T00:01:00");
+    let times = coaster.send("log dump 3");
+    let minutes: Vec<_> = times.iter().map(|line| &line[5..24]).collect();
+    assert_eq!(
+        minutes,
+        [
+            "2026-02-28T23:59:00",
+            "2026-03-01T00:00:00",
+            "2026-03-01T00:01:00"
+        ]
+    );
+    for wrong in [
+        "log fill x",
+        "log fill 3 yesterday",
+        "log fill x 2026-03-01T00:01:00",
+    ] {
+        refused(&mut coaster, wrong, "bad-argument");
+    }
     // A full log drops the oldest records
     coaster.send("log fill 43600");
     let count = number(&coaster.get("log count"));
@@ -398,6 +417,8 @@ fn log_commands_read_fill_and_clear_the_history() {
         (43_436.0..=43_520.0).contains(&count),
         "the log holds {count}"
     );
+    // More than it can hold
+    assert_eq!(coaster.send("log dump 100000").len() as f64, count);
     refused(&mut coaster, "log dump all", "bad-argument");
 }
 

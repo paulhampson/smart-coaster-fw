@@ -42,6 +42,10 @@ pub struct Pretend {
     pub is_silent: bool,
     /// Until this time, the display gets its pixels but does not show them
     pub display_is_off_until: Duration,
+    /// What it gives for `rtc get`, from a time on. Without any, it is a minute before midnight
+    pub clock: Vec<(Duration, &'static str)>,
+    /// How many lines it gives for `log dump`
+    pub records: usize,
 }
 
 impl Device for Pretend {
@@ -74,8 +78,14 @@ impl Device for Pretend {
             "status" => Ok(vec![
                 "state=Monitoring substate=WaitingForActivity layout=1".into(),
             ]),
-            "rtc get" => Ok(vec!["2027-01-01T23:59:00".into()]),
             _ if command.starts_with("rtc set ") => Ok(Vec::new()),
+            "rtc get" => {
+                let given = self.clock.iter().rev();
+                let mut given = given.filter(|(from, _)| *from <= self.time);
+                let now = given.next().map_or("2027-01-01T23:59:00", |(_, now)| *now);
+                Ok(vec![now.into()])
+            }
+            "log dump" => Ok((0..self.records).map(|n| format!("record {n}")).collect()),
             _ => Err("refused: unknown-command".into()),
         }
     }

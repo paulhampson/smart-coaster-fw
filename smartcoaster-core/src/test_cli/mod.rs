@@ -16,6 +16,7 @@
 //! plan describes it in section 4. The simulated coaster and the test image use the same code. It is never in a release.
 
 mod commands;
+mod fill;
 mod inject;
 mod observe;
 mod packets;
@@ -26,6 +27,7 @@ mod status;
 pub use commands::{
     Channels, CommandInterface, Drive, Hardware, LastRequest, Line, Memory, StackUse, layout_number,
 };
+pub use fill::LogFiller;
 pub use inject::{TestClock, TestGauge, WeightControl};
 pub use observe::{LedMirror, RecordedLeds, TaskWatch};
 pub use packets::{Closed, PACKET_SIZE, PacketConnection, PacketReader, PacketWriter, PortControl};

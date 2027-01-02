@@ -51,8 +51,8 @@ use smartcoaster_core::storage::storage_manager::{
 };
 use smartcoaster_core::storage::storage_task::process_waiting;
 use smartcoaster_core::test_cli::{
-    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, Memory, Observer,
-    ReadingLog, TestClock, TestGauge, WeightControl,
+    Channels, CommandInterface, Connection, Drive, Hardware, LastRequest, Line, LogFiller, Memory,
+    Observer, ReadingLog, TestClock, TestGauge, WeightControl,
 };
 use smartcoaster_core::weight::messaging::{
     WeighingSystemOverChannel, WeightChannel, WeightRequestChannel,
@@ -60,7 +60,9 @@ use smartcoaster_core::weight::messaging::{
 use smartcoaster_core::weight::weight::WeightScale;
 use std::cell::Cell;
 use std::convert::Infallible;
+use std::future::{Future, poll_fn};
 use std::path::Path;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 
@@ -77,6 +79,7 @@ static DRINK_MONITOR_CHANNEL: DrinkMonitorChannel = PubSubChannel::new();
 
 static WEIGHT_CONTROL: WeightControl = WeightControl::new();
 static READINGS: ReadingLog = ReadingLog::new();
+static FILLER: LogFiller = LogFiller::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
 
@@ -220,6 +223,7 @@ impl Coaster {
             display: &DISPLAY_MIRROR,
             weight: &WEIGHT_CONTROL,
             readings: &READINGS,
+            filler: &FILLER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {
@@ -336,14 +340,24 @@ fn spawn_tasks(
         finished.expect("an interrupted clear can be finished");
         let moved = move_former_log(&STORAGE, &former_log, &log_config()).await;
         moved.expect("the former log can be moved");
-        loop {
-            Timer::after(Duration::from_millis(200)).await;
-            process_waiting(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG, || {
-                starting_update_mode.set(true);
-                Ok::<_, Infallible>(())
-            })
-            .await;
-        }
+        let process = async {
+            loop {
+                Timer::after(Duration::from_millis(200)).await;
+                process_waiting(&STORAGE, &layout::ERROR_LOG, &ERROR_LOG, || {
+                    starting_update_mode.set(true);
+                    Ok::<_, Infallible>(())
+                })
+                .await;
+            }
+        };
+        // On the coaster, this is another task of the same executor
+        let log = log_config();
+        let (mut process, mut fill) = (pin!(process), pin!(FILLER.run(&STORAGE, &log)));
+        poll_fn(|context| {
+            let _ = fill.as_mut().poll(context);
+            process.as_mut().poll(context)
+        })
+        .await
     });
 
     let application = APP_CHANNEL.subscriber().unwrap();

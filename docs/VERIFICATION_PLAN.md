@@ -3,8 +3,8 @@
 How the firmware, host tools and web page are verified against [REQUIREMENTS.md](REQUIREMENTS.md).
 
 - **Status:** partly built. The off-device layers run in CI. The test image and the on-target test program are built too,
-  with the on-target tests HT-01 to HT-04, HT-07, HT-09 to HT-11, HT-17, RT-01, RT-02, RT-03 and RT-09. The other
-  on-target tests, the report and the release gate are not built yet.
+  with the on-target tests HT-01 to HT-07, HT-09 to HT-12, HT-17, RT-01, RT-02, RT-03 and RT-09. The other on-target
+  tests, the report and the release gate are not built yet.
 - **Off device:** four layers of automated tests that run in CI on every pull request.
 - **On target:** automated tests on a real coaster, connected by SWD and USB. A person starts them, and they produce a
   test report. A firmware release is published only if a CI check accepts that report.
@@ -261,7 +261,8 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 
 - Requests are at most 128 characters and reply lines at most 160. The host waits for the
   final line before sending the next request.
-- If no final line arrives within 1 second, the host sends the same line again. If the same request
+- If nothing arrives for 1 second, the host sends the same line again. Commands that read or write the
+  history can take longer, so on a real coaster the host waits up to 60 seconds for those. If the same request
   arrives twice, the coaster repeats the final line and does not carry out the command again. A command that only reads
   is carried out again, because its reply can be too long to store. USB does not lose characters while interrupts are off
   for a flash erase, but replies are delayed, and one can be lost if the connection drops.
@@ -290,9 +291,9 @@ a CRC-16 of the line, up to the space before the `*`. It is CRC-16/IBM-3740, in 
 | `fault scale\|rtc on\|off` | Make the scale or clock driver return errors |
 | `rtc get\|set <ISO date-time>` | Read or set the clock chip |
 | `setting get\|set <name> [value]` | Read or write a stored setting: `led-brightness`, `display-brightness`, `display-timeout`, `layout`, `empty-limit`, `target-type`, `target-daily`, `target-hourly`, `target-time`, `tare`, `gradient` or `noise-bits` |
-| `log count\|dump <n>\|clear` | Inspect or clear the consumption history |
+| `log count\|dump <n>\|clear` | Inspect or clear the consumption history. On a real coaster with a full history, `count` holds up the other tasks for about 3 s, which shows as a scale error. `dump` does not, if `n` is more than the history can hold. The executor of the storage task does the clearing, so the display goes on |
 | `errors` | List the entries of the error log, the newest first |
-| `log fill <n>` | Write `n` generated records, to test a full log quickly |
+| `log fill <n> [ISO date-time]` | Write `n` generated records without a drink, one minute apart. The last one has this time, or the present time if it is left out. The executor of the storage task writes them, so the scale, LEDs and input go on |
 | `display info` | Frame number, display on or off, contrast |
 | `display dump` | Send the current frame (section 5) |
 | `led get` | The last 12 colours sent to the LEDs |
@@ -430,10 +431,11 @@ flowchart LR
 - **Clean-up is automatic.** Before each test the program restores a known state: default settings, no faults, inputs let
   go, the real scale. It resets the coaster with the probe, which does all of this except the settings. For those, it
   erases the settings area (8 KB at `0x10FFE000`) while the processor is halted. The history stays, so a test compares
-  totals with the one at its start. A test that sets the clock puts it back to the right time at its end, unless the
-  coaster has stopped or the time limit has passed. A panic in a test is caught, recorded as a failure, and the run
-  continues.
+  totals with the one at its start, or clears the history. A test that sets the clock puts it back to the right time at
+  its end, unless the coaster has stopped or the time limit has passed. A panic in a test is caught, recorded as a
+  failure, and the run continues.
 - **Measured values:** a test can add lines with what it measured to the output and to the JUnit file.
+- **Long replies:** `commands.txt` keeps only the first and last lines of a reply of more than 200 lines.
 - **No old screens.** Before each reset the program overwrites `DISPLAY_MIRROR` and the marks of both logs in RAM. RAM
   keeps its contents through a reset, so a test could otherwise accept a screen from before it.
 - **Shared code.** Message, log and settings types, reference images and image comparison come from the same crates as the
@@ -504,14 +506,14 @@ fails the test, even if its own checks pass.
 | HT-02 | Real scale | For 60 s at rest, then 60 s in which settings are saved all the time: readings arrive at least 4 times per second; with no load they stay within 2.5 g of the middle one, except for at most 1% false readings, more than 10 g away; no driver errors; the scale's clock line is never high for more than 60 µs |
 | HT-03 | Calibration | Following the screens with injected loads gives a 500 g reading within 1 g, and it survives a reset |
 | HT-04 | Drink cycle | Place 400 g, lift, replace at 250 g: total rises by 150 ml. Refill leaves it unchanged. A 9 g change while the vessel stands on the coaster is ignored |
-| HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test |
-| HT-06 | Midnight | Clock set to 23:59:50; the total resets and the screen shows it within 60 s |
+| HT-05 | Rates and targets | Day average, last-hour figure and both target types match values calculated by the test, with the clock moved on between drinks. A new target counts at once. The total and last-hour figure survive a reset |
+| HT-06 | Midnight | Clock set to 23:59:50; the total resets, and the screen shows it within 60 s of midnight, with 2 s more for the clock's whole seconds and the drawing. The first drink of the new day counts alone, also after a reset |
 | HT-07 | Monitoring layouts | Each of the five layouts matches its reference image, with and without a vessel and in both target modes, and once with the date and time; the choice survives a reset |
 | HT-08 | Input | 200 encoder steps in each direction and 100 presses, at normal and fast speeds: none lost at normal speed, no panic at any speed, and each step at normal speed is on the screen within 200 ms |
 | HT-09 | Menu | A press opens the menu at its first item. Every item is reached with the encoder, in both directions, and matches its reference image. Back and Exit work |
 | HT-10 | Settings | Every setting is changed through the screens, takes effect, and survives a reset. Cancel changes nothing. Each option and each field matches its reference image. With a timeout of 5 minutes, the display goes off after 5 minutes ± 5 s. The monitoring layout is in HT-07, and calibration in HT-03 |
 | HT-11 | Date and time | Setting them through the screens changes the clock chip, and Cancel does not; each field matches its reference image; time keeps running across a reset, to within 2 s |
-| HT-12 | History | Fill the log past its limit; the oldest records go, the rest read back; clearing asks first and defaults to "No" |
+| HT-12 | History | Fill the log past its limit; the oldest records go, and the rest read back with none missing, for at least 28 days. There is a record of each minute while it fills, and one of a drink. Clearing asks first and defaults to "No"; after "Yes" the records and the total are gone |
 | HT-13 | Monitoring during settings | 10 minutes in the menu with drinks injected; totals are right and input still works |
 | HT-14 | Display timeout | With a 5-minute timeout the monitoring screen blanks at 5 minutes ± 5 s, and wakes on input, which does nothing else, and when a vessel is lifted |
 | HT-15 | LEDs | The colours sent match the state and thresholds, to within one step; 240 ± 24 updates per second, including during a 60-second log read |

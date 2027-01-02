@@ -17,17 +17,25 @@
 use crate::coaster::Coaster;
 use crate::menu::{EntryScreen, entry_screen, open_system_menu};
 use crate::suite::{wait_until_scale_is_ready, wait_until_started};
-use chrono::{NaiveDateTime, TimeDelta};
+use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
 
 /// The date and time in the reference images, without the seconds. An image matches for the rest of this minute.
 pub const TIME_IN_IMAGES: &str = "2026-03-14T14:25:05";
 
-/// What the clock gives.
+/// What the clock gives. In the first second after a start, this waits until the coaster has read it.
 pub fn clock(coaster: &mut Coaster) -> Result<NaiveDateTime, String> {
-    let now = coaster.send("rtc get")?.join(" ");
-    now.parse().map_err(|_| format!("the clock gives {now}"))
+    let end = coaster.time() + Duration::from_secs(3);
+    while coaster.time() < end {
+        let now = coaster.send("rtc get")?.join(" ");
+        let now: NaiveDateTime = now.parse().map_err(|_| format!("the clock gives {now}"))?;
+        if now.date() != NaiveDate::default() {
+            return Ok(now);
+        }
+        coaster.pause(Duration::from_millis(100))?;
+    }
+    Err("the coaster does not know the time".into())
 }
 
 pub fn set_clock(coaster: &mut Coaster, time: &str) -> Result<(), String> {

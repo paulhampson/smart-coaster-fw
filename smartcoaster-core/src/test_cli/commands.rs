@@ -14,6 +14,7 @@
 
 //! Carries out the commands.
 
+use super::fill::LogFiller;
 use super::inject::WeightControl;
 use super::protocol::{Connection, MAX_REPLY, MAX_REQUEST, parse_request, reply_line};
 use super::readings::{KEPT_READINGS, ReadingLog};
@@ -29,7 +30,6 @@ use crate::hmi::screens::settings_menu::monitoring_options::MonitoringTargetPeri
 use crate::hmi::screens::settings_screens::about::BuildInfo;
 use crate::rtc::accessor::{RtcAccessor, set_date_time};
 use crate::storage::error_log::{ERROR_LOG, ErrorEnd};
-use crate::storage::historical::manager::{LOG_STORE, process_log_queues};
 use crate::storage::historical::{LogEncodeDecode, RetrievedLogEntry};
 use crate::storage::settings::accessor::{FlashSettingsAccessor, is_save_waiting};
 use crate::storage::settings::messaging::SETTINGS_CHANNEL;
@@ -65,6 +65,9 @@ const MAX_COUNTS: f32 = 8_388_607.0;
 
 /// The converter has no more bits than this to discard
 const MAX_NOISE_BITS: u8 = 24;
+
+/// In bytes of the log. A record takes more than this
+const SMALLEST_RECORD: usize = 32;
 
 const BAD_ARGUMENT: &str = "bad-argument";
 const TOO_LONG: &str = "too-long";
@@ -167,6 +170,7 @@ pub struct CommandInterface<H, S: 'static> {
     pub display: &'static DisplayMirror,
     pub weight: &'static WeightControl,
     pub readings: &'static ReadingLog,
+    pub filler: &'static LogFiller,
     pub clock_fault: &'static AtomicBool,
     pub observer: &'static Observer,
     pub channels: Channels,
@@ -377,13 +381,16 @@ where
             }
             ["setting", "set", name, value] => self.set_setting(name, value).await,
             ["log", "clear"] => {
-                let mut storage = self.storage.lock().await;
-                let cleared = storage.clear_log_data(&self.log).await;
+                let cleared = self.filler.clear().await;
                 cleared.map_err(|_| STORAGE)
             }
             ["log", "fill", count] => {
-                self.fill_log(count.parse().map_err(|_| BAD_ARGUMENT)?)
-                    .await
+                let now = self.clock.get_date_time();
+                self.fill_log(count, now).await
+            }
+            ["log", "fill", count, last] => {
+                let last = last.parse().map_err(|_| BAD_ARGUMENT)?;
+                self.fill_log(count, last).await
             }
             ["reset"] => Ok(()),
             // Shows that the computer notices a panic
@@ -611,7 +618,13 @@ where
 
     /// The newest records, with the oldest of them first. If any cannot be decoded, the others are sent, then an error.
     async fn dump_log(&self, wanted: usize, replies: &mut Replies<'_, impl Connection>) -> Outcome {
-        let mut to_skip = self.log_count().await?.saturating_sub(wanted);
+        // Counting holds up the other tasks, for seconds if the log is full
+        let can_be_all = wanted >= self.log.storage_range.len() / SMALLEST_RECORD;
+        let mut to_skip = if can_be_all {
+            0
+        } else {
+            self.log_count().await?.saturating_sub(wanted)
+        };
         let mut outcome = Ok(());
         let send = async |record: &LogRecord| {
             if to_skip > 0 {
@@ -684,20 +697,11 @@ where
         }
     }
 
-    /// Adds records of no consumption, one minute apart, the last of them now.
-    async fn fill_log(&mut self, count: u32) -> Outcome {
-        let now = self.clock.get_date_time();
-        for minutes_ago in (0..count).rev() {
-            let time = now - TimeDelta::minutes(minutes_ago.into());
-            let record = DrinkMonitorLogData::default();
-            let queued = LOG_STORE
-                .lock()
-                .await
-                .queue_write(&self.log, time, record, false);
-            queued.map_err(|_| STORAGE)?;
-            process_log_queues(self.storage).await;
-        }
-        Ok(())
+    /// Adds records of no consumption, one minute apart.
+    async fn fill_log(&self, count: &str, last: NaiveDateTime) -> Outcome {
+        let count = count.parse().map_err(|_| BAD_ARGUMENT)?;
+        let filled = self.filler.fill(count, last).await;
+        filled.map_err(|_| STORAGE)
     }
 
     async fn dump_display(&self, replies: &mut Replies<'_, impl Connection>) -> Outcome {

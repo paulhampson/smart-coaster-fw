@@ -19,7 +19,7 @@ use smartcoaster_sim::{Commands, Failure};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Longer than the host waits before it sends a request again.
 const GAP: Duration = Duration::from_millis(1500);
@@ -95,4 +95,19 @@ fn a_damaged_line_makes_the_host_ask_again() {
     });
     let whole = Ok::<_, Failure>(["a", "b"].map(String::from).to_vec());
     assert_eq!(commands.send("log dump 2"), whole);
+}
+
+#[test]
+fn a_port_that_takes_no_more_data_is_not_a_closed_connection() {
+    // Nobody reads at the other end, as when the coaster is busy
+    let (_coaster, host) = TTYPort::pair().unwrap();
+    let mut commands = Commands::open(Path::new(&host.name().unwrap())).unwrap();
+    commands.time_limit = Duration::from_secs(2);
+    // One byte at a time, because a write of more blocks if only a part of it fits
+    while {
+        let begun = Instant::now();
+        assert_eq!(commands.write("x"), Ok(()));
+        begun.elapsed() < Duration::from_millis(90)
+    } {}
+    assert_eq!(commands.send("log count"), Err(Failure::TimedOut));
 }

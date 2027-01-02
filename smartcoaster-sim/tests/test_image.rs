@@ -39,8 +39,8 @@ use smartcoaster_core::storage::storage_manager::{
 };
 use smartcoaster_core::test_cli::{
     Channels, Closed, CommandInterface, Connection, Drive, Hardware, LastRequest, LedMirror, Line,
-    MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketReader, PacketWriter,
-    PortControl, ReadingLog, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
+    LogFiller, MAX_REQUEST, Memory, Observer, PACKET_SIZE, PacketConnection, PacketReader,
+    PacketWriter, PortControl, ReadingLog, RecordedLeds, Reply, RequestReader, StackUse, TaskWatch,
     WeightControl, parse_reply,
 };
 use smartcoaster_core::weight::messaging::{WeightChannel, WeightRequestChannel};
@@ -85,6 +85,7 @@ type Storage = StorageManagerSequentialStorage<NoFlash>;
 static STORAGE: Mutex<CriticalSectionRawMutex, Storage> = Mutex::new(Storage::new());
 static DISPLAY: DisplayMirror = DisplayMirror::new();
 static WEIGHT: WeightControl = WeightControl::new();
+static FILLER: LogFiller = LogFiller::new();
 static READINGS: ReadingLog = ReadingLog::new();
 static CLOCK_FAULT: AtomicBool = AtomicBool::new(false);
 static OBSERVER: Observer = Observer::new();
@@ -194,6 +195,7 @@ impl Commands {
             display: &DISPLAY,
             weight: &WEIGHT,
             readings: &READINGS,
+            filler: &FILLER,
             clock_fault: &CLOCK_FAULT,
             observer: &OBSERVER,
             channels: Channels {
@@ -314,6 +316,37 @@ fn status_answers_when_the_storage_does_not() {
     assert_eq!(result, Ok(()));
     assert!(data[0].ends_with(" layout=-"), "{data:?}");
     assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+/// On the coaster, the command interface has a higher priority than the display. Going through the history would hold up
+/// a write to the display for too long.
+#[test]
+#[req("SYS-09")]
+fn the_history_is_cleared_in_the_executor_of_the_storage_task() {
+    let _turn = take_turn();
+    let mut commands = Commands::new([false, false]);
+    let log = StoredLogConfig {
+        storage_range: Range::default(),
+        allow_overwrite_old: true,
+    };
+    let mut sent = Sent::default();
+    let mut clear = Box::pin(commands.0.handle("1 log clear", &mut sent));
+    let mut storage_executor = pin!(FILLER.run(&STORAGE, &log));
+    let mut context = Context::from_waker(Waker::noop());
+
+    for _ in 0..100 {
+        assert!(
+            clear.as_mut().poll(&mut context).is_pending(),
+            "the command did the work itself"
+        );
+        MockDriver::get().advance(Duration::from_millis(1));
+    }
+    assert!(storage_executor.as_mut().poll(&mut context).is_pending());
+    assert!(clear.as_mut().poll(&mut context).is_ready());
+    drop(clear);
+    // The storage is not set up in this test. Its error shows that the clear was tried, and reaches the computer
+    let (_, reply) = parse_reply(sent.0.trim_end()).expect("a whole line");
+    assert!(matches!(reply, Reply::Failed("storage")), "{}", sent.0);
 }
 
 #[test]

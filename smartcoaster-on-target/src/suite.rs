@@ -17,6 +17,7 @@
 use crate::clock::date_and_time;
 use crate::coaster::Coaster;
 use crate::diagnostics::diagnostic_screens;
+use crate::history::{history, midnight, rates};
 use crate::layouts::monitoring_layouts;
 use crate::menu::every_item;
 use crate::reference::Reference;
@@ -66,6 +67,26 @@ pub const TESTS: &[Test] = &[
         run: drink_cycle,
     },
     Test {
+        id: "HT-05",
+        name: "Rates and targets",
+        requirements: &[
+            "MON-06", "MON-07", "MON-08", "TGT-01", "TGT-04", "TGT-05", "TGT-06",
+        ],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(200),
+        expected_errors: &[],
+        run: rates,
+    },
+    Test {
+        id: "HT-06",
+        name: "Midnight",
+        requirements: &["MON-05"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(180),
+        expected_errors: &[],
+        run: midnight,
+    },
+    Test {
         id: "HT-07",
         name: "Monitoring layouts",
         requirements: &[
@@ -107,6 +128,15 @@ pub const TESTS: &[Test] = &[
         limit: Duration::from_secs(120),
         expected_errors: &[],
         run: date_and_time,
+    },
+    Test {
+        id: "HT-12",
+        name: "History",
+        requirements: &["NVM-03", "NVM-04", "SET-10"],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(1000),
+        expected_errors: &[],
+        run: history,
     },
     Test {
         id: "HT-17",

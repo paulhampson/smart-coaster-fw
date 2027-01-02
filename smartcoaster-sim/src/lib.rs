@@ -25,8 +25,8 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// How long to wait for the final line before sending the request again.
-const SEND_AGAIN: Duration = Duration::from_secs(1);
+/// How long the coaster may send nothing before a request is sent again.
+pub const SEND_AGAIN: Duration = Duration::from_secs(1);
 /// A simulated hour takes a second or two.
 const TIME_LIMIT: Duration = Duration::from_secs(120);
 
@@ -37,6 +37,8 @@ pub struct Commands {
     received: Vec<u8>,
     /// How long a command may take in all.
     pub time_limit: Duration,
+    /// How long the coaster may send nothing before the request is sent again.
+    pub send_again: Duration,
 }
 
 #[derive(Debug, PartialEq)]
@@ -58,6 +60,7 @@ impl Commands {
             sequence: 0,
             received: Vec::new(),
             time_limit: TIME_LIMIT,
+            send_again: SEND_AGAIN,
         })
     }
 
@@ -88,8 +91,11 @@ impl Commands {
 
     /// Sends text as it is. For requests that are not as they should be.
     pub fn write(&mut self, text: &str) -> Result<(), Failure> {
-        let sent = self.port.write_all(text.as_bytes());
-        sent.map_err(|_| Failure::Closed)
+        match self.port.write_all(text.as_bytes()) {
+            // The coaster is still busy, and has no room for it. `send` tries again
+            Err(e) if e.kind() == ErrorKind::TimedOut => Ok(()),
+            sent => sent.map_err(|_| Failure::Closed),
+        }
     }
 
     /// Reads until the final line of the reply, and adds its data lines to `data`. Gives nothing if the final line does
@@ -101,7 +107,7 @@ impl Commands {
         damaged: &mut bool,
     ) -> Result<Option<Result<(), Failure>>, Failure> {
         let mut last_received = Instant::now();
-        while last_received.elapsed() < SEND_AGAIN {
+        while last_received.elapsed() < self.send_again {
             let Some(line) = self.line()? else { continue };
             last_received = Instant::now();
             match parse_reply(&line) {
