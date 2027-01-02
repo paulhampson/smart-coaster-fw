@@ -68,6 +68,31 @@ fn every_on_target_test_passes() {
     }
 }
 
+/// A real coaster keeps its history from one test to the next.
+#[test]
+fn the_led_test_passes_just_after_a_drink_in_another_test() {
+    fn run_of(id: &str, coaster: &mut Coaster) -> Result<(), String> {
+        let test = suite::TESTS.iter().find(|test| test.id == id);
+        (test.expect("there is a test with this ID").run)(coaster)
+    }
+    let test = Test {
+        id: "T-03",
+        name: "A drink, then the LEDs",
+        requirements: &[],
+        needs: Tests::TestImage,
+        limit: Duration::from_secs(400),
+        expected_errors: &[],
+        run: |coaster| {
+            run_of("HT-04", coaster)?;
+            coaster.restart()?;
+            run_of("HT-15", coaster)
+        },
+    };
+    for outcome in run_on_simulated_coaster("drink-then-leds", &[test]) {
+        assert_eq!(outcome.problems, [""; 0], "{:?}", outcome.notes);
+    }
+}
+
 #[test]
 fn a_restart_keeps_the_settings_and_the_next_test_starts_without_them() {
     fn stored(coaster: &mut Coaster) -> Result<String, String> {

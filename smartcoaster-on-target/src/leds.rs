@@ -14,6 +14,7 @@
 
 //! HT-15 and HT-16: what the LEDs show, and a scale that does not answer.
 
+use crate::clock::{set_clock, with_own_clock};
 use crate::coaster::Coaster;
 use crate::led_patterns::{Colour, Pattern, Ring, parse_ring, turns};
 use crate::limits::{Frames, led_rates};
@@ -176,13 +177,22 @@ fn check_rate(
 /// HT-15
 pub fn leds(coaster: &mut Coaster) -> Result<(), String> {
     const RECORDS: u32 = 200;
+    /// More than an hour from the times that other tests set
+    const NOTHING_DRUNK: &str = "2026-04-01T12:00:00";
     wait_until_started(coaster)?;
-    wait_until_scale_is_ready(coaster)?;
-    for setting in ["led-brightness 255", "target-type 1", "target-hourly 50"] {
-        coaster.send(&format!("setting set {setting}"))?;
-    }
-    start_weighing(coaster)?;
-    check_thresholds(coaster)?;
+    with_own_clock(coaster, |coaster| {
+        for setting in ["led-brightness 255", "target-type 1", "target-hourly 50"] {
+            coaster.send(&format!("setting set {setting}"))?;
+        }
+        // Before the restart, so that drinks of other tests are not in the last hour
+        set_clock(coaster, NOTHING_DRUNK)?;
+        start_weighing(coaster)?;
+        let drunk = coaster.value("status", "last-hour")?;
+        if drunk != "0.0" {
+            return Err(format!("{drunk} ml were drunk in the last hour, not 0"));
+        }
+        check_thresholds(coaster)
+    })?;
     check_other_states(coaster)?;
 
     check_rate(coaster, "monitoring", 20, None)?;

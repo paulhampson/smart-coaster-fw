@@ -20,7 +20,7 @@ mod usb;
 use crate::storage::log_config::Logs;
 use crate::storage::storage_manager::{BlockingAsyncPartition, NV_STORAGE};
 use crate::{
-    APP_CHANNEL, DISPLAY_MIRROR, DRINK_MONITOR_CHANNEL, HEAP, HEAP_SIZE, HMI_CHANNEL, LED_COUNT,
+    APP_CHANNEL, DISPLAY_MIRROR, DRINK_MONITOR_CHANNEL, HEAP, HMI_CHANNEL, LED_COUNT,
     UI_ACTION_CHANNEL, WEIGHT_CHANNEL, WEIGHT_REQUEST_CHANNEL,
 };
 use core::alloc::{GlobalAlloc, Layout};
@@ -121,7 +121,8 @@ impl Hardware for Coaster {
         Memory {
             heap_used: HEAP.used(),
             heap_peak: MEASURED_HEAP.peak.load(Ordering::Relaxed),
-            heap_size: HEAP_SIZE,
+            // A little less than `HEAP_SIZE` if the linker puts the heap at an address that is not a multiple of 4
+            heap_size: HEAP.used() + HEAP.free(),
             stack: Some(stack_use()),
         }
     }
