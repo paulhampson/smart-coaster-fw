@@ -418,8 +418,10 @@ flowchart LR
 - **Send each write at once.** `probe-rs` holds back writes until the next read. The program calls `flush()` after each
   write to an input, or a press can start late and last no time at all.
 - **The log is read all the time.** A thread reads it every few milliseconds. It makes the application wait when the log
-  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and never writes to it, because
-  the application uses the same RAM afterwards. The last few milliseconds of the bootloader's log can be missed.
+  buffer (1 KB) is full, so that no message is lost. It only looks at the bootloader's log and does not write to it, because
+  the application uses the same RAM afterwards. The one exception is while the command-line tool sends an image: the
+  program then empties the buffer, which would be full after a few parts. The last few milliseconds of the bootloader's log
+  can be missed.
 - **What fails a test, besides its own checks:** an error-level message that the test does not expect, a panic, a hard
   fault, a restart that the test did not ask for, and a log that is damaged or incomplete, that can no longer be read, or
   that has no message of the application.
@@ -779,9 +781,9 @@ the pull request that builds it.
 | BOOT-05 | UT-HOST, XFR | RT-05 |
 | BOOT-06 | XFR | RT-08 |
 | BOOT-07 | UT-MSG, UT-HOST, XFR, ST-2 | RT-04 |
-| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03 |
+| BOOT-09 | UI-MENU, UI-SET, CT-APP, CT-STO, XFR, SIM-SET | RT-03, RT-04 |
 | BOOT-10 | XFR | RT-05 |
-| BOOT-11 | UT-BUS, CT-RTC | RT-10, RT-11 |
+| BOOT-11 | UT-BUS, CT-RTC | RT-07, RT-10, RT-11 |
 | BOOT-12 | XFR, WEB | RT-06 |
 | BOOT-13 | UT-MSG, UT-HOST, XFR, CLI | RT-04 |
 

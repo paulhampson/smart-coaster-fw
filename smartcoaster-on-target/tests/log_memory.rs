@@ -181,3 +181,22 @@ fn a_log_with_something_in_it_shows_that_the_firmware_runs() {
     assert_eq!(has_written_log(&mut ram, BLOCK), Ok(true));
     assert_eq!(ram.written, [0; 0]);
 }
+
+#[test]
+fn the_log_of_the_bootloader_is_emptied_only_while_that_is_asked_for() {
+    let mut ram = Ram::default();
+    ram.start();
+    let mut log = LogBuffer::read_only(BLOCK);
+    log.empty(true);
+    for part in ["0123456789", "abcdefghij", "ABCDEFGHIJ"] {
+        ram.log(part);
+        assert_eq!(log.poll(&mut ram), Ok(bytes(part)));
+    }
+    assert!(ram.written.iter().all(|address| *address == READ));
+    assert_eq!(ram.written.len(), 3);
+
+    log.empty(false);
+    ram.log("xyz");
+    assert_eq!(log.poll(&mut ram), Ok(bytes("xyz")));
+    assert_eq!(ram.written.len(), 3);
+}

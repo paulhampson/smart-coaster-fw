@@ -219,6 +219,13 @@ struct Swd {
 }
 
 impl Swd {
+    /// For while the command-line tool runs. The bootloader then logs more than its buffer holds, and waits at least 0.1 s
+    /// after its last message to the tool before the application starts and uses that memory.
+    fn empty_bootloader_log(&mut self, is_emptied: bool) {
+        let [(_, bootloader), _] = &mut self.logs;
+        bootloader.empty(is_emptied);
+    }
+
     /// Stops the coaster where nothing writes to flash, whatever it runs.
     fn halt(&mut self) -> Result<(), String> {
         self.reader.stop();
@@ -307,6 +314,7 @@ impl Swd {
         for (_, log) in &mut self.logs {
             log.forget();
         }
+        self.empty_bootloader_log(false);
         self.reader.stop();
 
         let mut core = self.session.core(0).map_err(text)?;
@@ -935,6 +943,7 @@ impl Updates for RealCoaster {
         let loader = loader.ok_or("the command-line tool is missing")?;
         // The one before must let go of the port
         self.tool = None;
+        lock(&self.swd).empty_bootloader_log(true);
         self.tool = Some(Tool::start(loader, port, image, announced)?);
         if announced == Announced::Right {
             // The application that runs next is the one in this image
@@ -947,11 +956,16 @@ impl Updates for RealCoaster {
 
     fn tool_result(&mut self) -> Result<Option<ToolResult>, String> {
         let tool = self.tool.as_mut();
-        tool.ok_or("the tool was not started")?.result()
+        let result = tool.ok_or("the tool was not started")?.result();
+        if !matches!(result, Ok(None)) {
+            lock(&self.swd).empty_bootloader_log(false);
+        }
+        result
     }
 
     fn stop_tool(&mut self) {
         self.tool = None;
+        lock(&self.swd).empty_bootloader_log(false);
     }
 }
 

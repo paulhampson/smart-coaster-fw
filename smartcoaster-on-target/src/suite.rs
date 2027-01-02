@@ -179,7 +179,7 @@ pub const TESTS: &[Test] = &[
         id: "RT-04",
         name: "Update over USB",
         requirements: &[
-            "BOOT-03", "BOOT-04", "BOOT-07", "BOOT-13", "HOST-01", "HOST-02", "NVM-02",
+            "BOOT-03", "BOOT-04", "BOOT-07", "BOOT-09", "BOOT-13", "HOST-01", "HOST-02", "NVM-02",
         ],
         needs: Tests::Update(&[UpdateFile::Previous, UpdateFile::Loader]),
         limit: Duration::from_secs(400),
@@ -207,7 +207,7 @@ pub const TESTS: &[Test] = &[
     Test {
         id: "RT-07",
         name: "Interrupted installation",
-        requirements: &[],
+        requirements: &["BOOT-11"],
         needs: Tests::Update(&[UpdateFile::Previous, UpdateFile::Loader]),
         limit: Duration::from_secs(300),
         expected_errors: &[],

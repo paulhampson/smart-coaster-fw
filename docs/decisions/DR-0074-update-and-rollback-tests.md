@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Approved. One [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer) is proposed |
+| **Status** | Approved, with an [amendment](#amendment-empty-the-bootloaders-log-during-a-transfer) |
 | **Date proposed** | 2027-01-02 |
 | **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | BOOT-03, BOOT-04, BOOT-05, BOOT-06, BOOT-07, BOOT-09, BOOT-10, BOOT-12, BOOT-13, HOST-01, HOST-02, HOST-04, NVM-02. No status changes |
@@ -350,7 +350,7 @@ index 4837bd5..9e6c97d 100644
 
 ## Amendment: empty the bootloader's log during a transfer
 
-**Status:** Proposed, 2027-01-02.
+**Status:** Approved by Paul Hampson, 2027-01-02.
 
 Writing the tests showed two things that the changes above leave out.
 
