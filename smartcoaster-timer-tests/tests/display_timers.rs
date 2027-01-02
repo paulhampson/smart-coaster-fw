@@ -139,6 +139,10 @@ fn redraws_go_on_after_input_at_any_time() {
         assert!(redraw, "no regular redraw");
     }
 
+    // Just after a regular redraw and the pause that follows it
+    while !run_for(executor, &panel, Duration::from_millis(1)) {}
+    run_for(executor, &panel, Duration::from_millis(50));
+
     // The second of two steps comes in the pause after a redraw, so it waits for a timer
     application.publish_immediate(TURN);
     let redraw = run_for(executor, &panel, Duration::from_millis(5));
