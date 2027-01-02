@@ -90,12 +90,15 @@ fn noise_has_a_limit() {
             ["at rest: reading 59 is 3.1 g from the middle, more than 2.5 g"]
         );
         assert_eq!(problems(noise(FAR)).len(), 1, "not yet a false reading");
-        assert_eq!(problems(noise(FAR + 2)), [""; 0], "one false reading");
+        assert_eq!(
+            problems(noise(FAR + 2)),
+            ["at rest: 1 of 241 readings are false"]
+        );
     }
 }
 
 #[test]
-fn at_most_one_in_a_hundred_readings_may_be_false() {
+fn no_reading_may_be_false() {
     let falses = |count: usize| {
         move |r: &mut Vec<Reading>| {
             r[20..20 + count]
@@ -103,10 +106,13 @@ fn at_most_one_in_a_hundred_readings_may_be_false() {
                 .for_each(|r| r.counts = Some(-1));
         }
     };
-    assert_eq!(problems(falses(2)), [""; 0]);
+    assert_eq!(
+        problems(falses(1)),
+        ["at rest: 1 of 241 readings are false"]
+    );
     assert_eq!(
         problems(falses(3)),
-        ["at rest: 3 of 241 readings are false, more than 1%"]
+        ["at rest: 3 of 241 readings are false"]
     );
 }
 

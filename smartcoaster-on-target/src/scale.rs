@@ -25,8 +25,6 @@ const LATE_MS: u32 = 100;
 const NOISE_GRAMS: f64 = 2.5;
 /// The drink monitor acts on a change of more than this.
 const FALSE_GRAMS: f64 = 10.0;
-/// Until https://github.com/paulhampson/smart-coaster-fw/issues/126 is fixed. Then there must be none.
-const FALSE_PERCENT: usize = 1;
 /// The chip resets when its clock line is high for longer.
 const HIGH_US: u32 = 60;
 
@@ -118,10 +116,8 @@ pub fn check(name: &str, readings: &[Reading]) -> (Vec<String>, String) {
         }
     }
     let count = readings.len();
-    if false_readings * 100 > count * FALSE_PERCENT {
-        problems.push(format!(
-            "{false_readings} of {count} readings are false, more than {FALSE_PERCENT}%"
-        ));
+    if false_readings > 0 {
+        problems.push(format!("{false_readings} of {count} readings are false"));
     }
 
     let rate = f64::from(periods) / seconds;

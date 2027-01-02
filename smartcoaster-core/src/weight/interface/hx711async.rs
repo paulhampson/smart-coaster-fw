@@ -34,7 +34,7 @@ impl Hx711Gain {
 
 const POWER_MODE_CHANGE_DELAY: Duration = Duration::from_micros(60);
 const CLK_HALF_PERIOD: Duration = Duration::from_micros(1);
-/// A conversion takes 100 ms, or 400 ms after the chip has been reset. A flash erase can hold up the answer as well.
+/// A new result takes up to 100 ms, or 400 ms after the chip has been reset. A flash erase can hold up the answer as well.
 const ANSWER_TIME_LIMIT: Duration = Duration::from_secs(1);
 const VALID_DATA_BITS: usize = 24;
 
@@ -72,6 +72,20 @@ where
     pub fn set_gain(&mut self, gain: Hx711Gain) {
         self.gain_clocks = gain.tick_count();
     }
+
+    /// Waits until the chip has just put a new result in place.
+    ///
+    /// The data line is also low while an old result waits. The chip may replace that one at any moment, and spoil a reading
+    /// that has just begun.
+    async fn wait_for_new_result(&mut self) -> Result<(), DataE> {
+        loop {
+            self.data_pin.wait_for_falling_edge().await?;
+            // It is high if the processor was held up until the chip replaced this result too
+            if self.data_pin.is_low()? {
+                return Ok(());
+            }
+        }
+    }
 }
 
 impl<CLK, DATA, ClkE, DataE> AsyncStrainGaugeInterface for Hx711Async<CLK, DATA>
@@ -93,14 +107,13 @@ where
             self.power_up().await?;
         }
 
-        // DOUT goes low when conversion is ready
-        with_timeout(ANSWER_TIME_LIMIT, self.data_pin.wait_for_low())
+        with_timeout(ANSWER_TIME_LIMIT, self.wait_for_new_result())
             .await
             .map_err(|_| Error::NoAnswer)?
             .map_err(Error::InPin)?;
         let mut data: i32 = 0;
 
-        clock_ticker.next().await;
+        // Nothing may come between the wait and the first pulse
         for _ in 0..self.gain_clocks {
             data = data << 1;
             self.clock_pin.set_high().map_err(Error::OutPin)?;

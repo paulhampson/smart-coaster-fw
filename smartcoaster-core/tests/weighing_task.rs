@@ -18,15 +18,16 @@
 
 mod common;
 
-use common::hx711::{Chip, Fault};
-use common::{MemorySettings, leak, run_in_steps, wait_ms};
+use common::hx711::{CONVERSION, Chip, Fault, UPDATE};
+use common::{MemorySettings, leak, run, run_in_steps, wait_ms};
 use embassy_futures::join::join;
 use embassy_futures::select::select;
 use embassy_sync::pubsub::{PubSubChannel, WaitResult};
-use embassy_time::{Duration, with_timeout};
+use embassy_time::{Duration, Timer, with_timeout};
 use smartcoaster_core::application::weighing_manager::WeighingManager;
 use smartcoaster_core::storage::settings::{SettingValue, SettingsAccessorId};
 use smartcoaster_core::weight::WeighingSystem;
+use smartcoaster_core::weight::interface::AsyncStrainGaugeInterface;
 use smartcoaster_core::weight::interface::hx711async::{Hx711Async, Hx711Gain};
 use smartcoaster_core::weight::messaging::{
     WeighingError, WeighingSystemOverChannel, WeightChannel, WeightChannelSubscriber,
@@ -259,6 +260,22 @@ fn scale_that_stops_answering_is_an_error() {
 
 #[test]
 #[req("WGH-05")]
+fn data_line_that_is_stuck_low_is_an_error() {
+    let chip = Chip::new(WITH_500_G, NOISE);
+    with_scale(&chip, &calibrated(), async |_, mut events| {
+        wait_ms(1000 + BETWEEN_READINGS_MS).await;
+        assert_weights(&sent(&mut events), 500.0);
+
+        chip.fault.set(Some(Fault::StuckLow));
+        wait_ms(1500).await;
+        let error = Event::RequestFailed(WeighingError::MeasurementFailed);
+        let sent = sent(&mut events);
+        assert!(sent.contains(&error), "{sent:?}");
+    });
+}
+
+#[test]
+#[req("WGH-05")]
 fn old_error_does_not_fail_a_new_request() {
     let chip = Chip::new(EMPTY, NOISE);
     with_scale(&chip, &calibrated(), async |mut user, mut events| {
@@ -353,4 +370,43 @@ fn error_of_a_regular_reading_does_not_fail_a_request() {
         assert_eq!(sent(&mut events).first(), Some(&error));
         assert_eq!(result, Ok(()), "failed because of a regular reading");
     });
+}
+
+/// Like the empty scale of the test coaster
+const RAW: i32 = -384_874;
+
+/// One raw reading that begins this long after the chip was started. The processor may be held up once in it.
+fn raw_reading(begin: Duration, hold_up: Duration) -> i32 {
+    let chip = Chip::new(RAW, 0);
+    let (clock, data) = chip.lines();
+    let mut driver = Hx711Async::new(clock, data, Hx711Gain::Gain128);
+    run(async {
+        driver.initialize().await.unwrap();
+        Timer::after(begin).await;
+        chip.hold_up.set(hold_up);
+        driver.get_next_reading().await.unwrap()
+    })
+}
+
+#[test]
+#[req("WGH-01")]
+fn reading_is_right_whenever_it_begins() {
+    let update = 2 * CONVERSION.as_micros();
+    let near_the_update = (update - 400..update + 200).step_by(5);
+    let anywhere = (0..update).step_by(7_001);
+    for begin in near_the_update.chain(anywhere) {
+        let reading = raw_reading(Duration::from_micros(begin), Duration::MIN);
+        let before = update as i64 - begin as i64;
+        assert_eq!(reading, RAW, "began {before} us before an update ended");
+    }
+}
+
+#[test]
+#[req("WGH-01")]
+fn reading_is_right_if_the_processor_is_held_up_until_the_next_update() {
+    for into_the_update in [1, UPDATE.as_micros() / 2, UPDATE.as_micros() - 1] {
+        let hold_up = CONVERSION - UPDATE + Duration::from_micros(into_the_update);
+        let reading = raw_reading(Duration::MIN, hold_up);
+        assert_eq!(reading, RAW, "{into_the_update} us into the update");
+    }
 }

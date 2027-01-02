@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-01 |
-| **Approved by** | *Waiting for approval* |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | WGH-01 and WGH-05. No status changes |
 | **Related** | Fixes [#126](https://github.com/paulhampson/smart-coaster-fw/issues/126). Follows [DR-0051](DR-0051-report-a-scale-that-stops-answering.md) and [DR-0065](DR-0065-scale-calibration-and-drink-cycle-tests.md). No new dependencies |
 

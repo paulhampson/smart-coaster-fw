@@ -736,11 +736,15 @@ sequenceDiagram
   were saved before, they are saved as soon as they are measured.
 - A calibration with more than 5 g for each step cannot be used, because the drink monitor looks for changes of 10 g. This
   is how a missing mass is found. The request then fails, and the old calibration is kept.
-- Each of the three measurements leaves out readings that are far from the others. The scale gives a false one now and then.
+- Each of the three measurements leaves out readings that are far from the others, in case one is disturbed.
 - The saved values are checked at start-up. If they cannot be used, the scale counts as not calibrated. Firmware before
   [DR-0038](decisions/DR-0038-refuse-bad-calibration-measurements.md) could save numbers of bits such as 192. Only the
   lowest 5 bits of the number count, as they did in that firmware.
-- The HX711 driver waits up to 1 s for a conversion, then returns an error. This is the only scale error that a coaster can
+- The HX711 replaces its result about 11 times a second, and spoils a reading that begins just before that. So the driver
+  waits for the data line to fall, which shows that a new result is ready, and reads it at once. It does not use a result
+  that was already waiting. This takes up to 90 ms, and readings still come 4 times a second
+  ([DR-0071](decisions/DR-0071-wait-for-a-fresh-scale-reading.md)).
+- The HX711 driver waits up to 1 s for a new result, then returns an error. This is the only scale error that a coaster can
   report, because the pins of the RP2040 cannot fail. After an error, the next reading begins 250 ms later.
 - Messages wait in `WEIGHT_CHANNEL` until they are read. A task that has not read for a while gets the last 10 first. So
   `WeighingSystemOverChannel` discards what is waiting before it sends a request, and test mode does so when it opens.
