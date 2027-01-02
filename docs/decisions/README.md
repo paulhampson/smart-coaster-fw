@@ -81,7 +81,7 @@ Newest last. IDs always increase and are never reused.
 | [DR-0071](DR-0071-wait-for-a-fresh-scale-reading.md) | Read the scale only when a new result has just arrived | Approved |
 | [DR-0072](DR-0072-rates-midnight-and-history-tests.md) | Test the rates, midnight and the history on a real coaster | Approved |
 | [DR-0073](DR-0073-always-read-drink-monitor-messages.md) | Keep the drink monitor reading its messages at all times | Accepted |
-| [DR-0075](DR-0075-align-the-heap.md) | Align the memory of the heap | Proposed |
+| [DR-0075](DR-0075-align-the-heap.md) | Align the memory of the heap | Approved |
 | [DR-0076](DR-0076-correct-the-timer-queue.md) | Update the timer queue library, so that the screen stays quick to react | Approved |
 
 ## Status

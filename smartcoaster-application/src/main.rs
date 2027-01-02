@@ -270,7 +270,11 @@ fn main() -> ! {
     {
         use core::mem::MaybeUninit;
 
-        static mut HEAP_MEM: [MaybeUninit<u8>; HEAP_SIZE] = [MaybeUninit::uninit(); HEAP_SIZE];
+        /// Without the alignment, the allocator can leave out the first bytes.
+        #[repr(align(8))]
+        struct HeapMemory(#[allow(dead_code)] [MaybeUninit<u8>; HEAP_SIZE]);
+
+        static mut HEAP_MEM: HeapMemory = HeapMemory([MaybeUninit::uninit(); HEAP_SIZE]);
         unsafe { HEAP.init(addr_of_mut!(HEAP_MEM) as usize, HEAP_SIZE) }
     }
 

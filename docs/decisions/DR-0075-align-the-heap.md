@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Approved |
 | **Date proposed** | 2027-01-02 |
-| **Approved by** | |
+| **Approved by** | Paul Hampson, 2027-01-02 |
 | **Requirements** | SYS-03. Its status does not change |
 | **Related** | Found by HT-17 of [DR-0069](DR-0069-screen-menu-and-settings-tests.md) while testing [DR-0071](DR-0071-wait-for-a-fresh-scale-reading.md). No new dependencies |
 
