@@ -16,7 +16,7 @@
 
 use crate::coaster::Coaster;
 use crate::menu::{EntryScreen, entry_screen, open_system_menu};
-use crate::suite::{wait_until_scale_is_ready, wait_until_started};
+use crate::suite::wait_until_started;
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::time::Duration;
@@ -61,8 +61,8 @@ pub fn with_own_clock(
     /// On average, the time is half a second old when it is read, and is stored half a second after it is sent. The
     /// rest rounds it
     const DELAY: TimeDelta = TimeDelta::milliseconds(1500);
-    // The coaster has also read its clock by then
-    wait_until_scale_is_ready(coaster)?;
+    // This can wait for the coaster to read its clock. The offset is right only without such a wait
+    clock(coaster)?;
     let offset = clock_offset(coaster)?;
     let result = catch_unwind(AssertUnwindSafe(|| test(coaster)));
     let now = NaiveDateTime::default() + offset + delta(coaster.time()) + DELAY;

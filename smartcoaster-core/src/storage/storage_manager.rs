@@ -675,13 +675,13 @@ where
     }
 }
 
-pub(crate) const INITIALISATION_CHECK_INTERVAL: Duration = Duration::from_millis(200);
+const INITIALISATION_CHECK_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Checks something in a mutex without waiting for it in the mutex's own queue.
 ///
 /// That queue has room for one task. If there are two, they keep waking each other until the mutex is free. When both run
 /// at a higher priority than the task that has the mutex, and on the same core, that task never runs again.
-pub(crate) async fn is_ready<T>(
+async fn is_ready<T>(
     mutex: &Mutex<CriticalSectionRawMutex, T>,
     check: impl Fn(&T) -> bool,
 ) -> bool {

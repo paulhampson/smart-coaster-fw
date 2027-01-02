@@ -16,7 +16,7 @@
 
 use crate::coaster::Coaster;
 use crate::reference::{Reference, reference};
-use crate::suite::{WAITING, wait_until_scale_is_ready, wait_until_started};
+use crate::suite::{WAITING, wait_until_started};
 use std::time::Duration;
 
 /// Images of the menu, each with the item or option in its name highlighted.
@@ -84,7 +84,6 @@ fn go_round(coaster: &mut Coaster, page: &[Reference]) -> Result<(), String> {
 /// HT-09
 pub fn every_item(coaster: &mut Coaster) -> Result<(), String> {
     wait_until_started(coaster)?;
-    wait_until_scale_is_ready(coaster)?;
     open_menu(coaster)?;
     go_round(coaster, &SETTINGS)?;
 

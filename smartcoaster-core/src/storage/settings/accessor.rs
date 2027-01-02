@@ -16,12 +16,13 @@ use crate::logging::{error, trace};
 use crate::storage::settings::messaging::{SettingData, SettingsMessage};
 use crate::storage::settings::settings_store::{SETTINGS_STORE, StoredSettings};
 use crate::storage::settings::{SettingError, SettingValue, SettingsAccessor, SettingsAccessorId};
-use crate::storage::storage_manager::{
-    INITIALISATION_CHECK_INTERVAL, StorageManager, is_ready, wait_for_storage_initialisation,
-};
+use crate::storage::storage_manager::{StorageManager, wait_for_storage_initialisation};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
-use embassy_time::Timer;
+use embassy_time::{Duration, Timer};
+
+/// How often a task that needs a setting looks whether the settings have been read from flash
+const CHECK_INTERVAL: Duration = Duration::from_millis(5);
 
 pub struct FlashSettingsAccessor;
 
@@ -30,46 +31,45 @@ impl SettingsAccessor for FlashSettingsAccessor {
 
     async fn get_setting(&self, setting: SettingsAccessorId) -> Option<SettingValue> {
         wait_for_settings_initialisation().await;
-        let settings = SETTINGS_STORE.lock().await;
-        match setting {
-            SettingsAccessorId::SystemLedBrightness => settings.get_setting(
-                StoredSettings::SystemLedBrightness(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::SystemDisplayBrightness => settings.get_setting(
-                StoredSettings::SystemDisplayBrightness(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::WeighingSystemTareOffset => settings.get_setting(
-                StoredSettings::WeighingSystemTareOffset(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::WeighingSystemCalibrationGradient => settings.get_setting(
+        let key = match setting {
+            SettingsAccessorId::SystemLedBrightness => {
+                StoredSettings::SystemLedBrightness(SettingValue::Default)
+            }
+            SettingsAccessorId::SystemDisplayBrightness => {
+                StoredSettings::SystemDisplayBrightness(SettingValue::Default)
+            }
+            SettingsAccessorId::WeighingSystemTareOffset => {
+                StoredSettings::WeighingSystemTareOffset(SettingValue::Default)
+            }
+            SettingsAccessorId::WeighingSystemCalibrationGradient => {
                 StoredSettings::WeighingSystemCalibrationGradient(SettingValue::Default)
-                    .discriminant(),
-            ),
-            SettingsAccessorId::WeighingSystemBitsToDiscard => settings.get_setting(
-                StoredSettings::WeighingSystemBitsToDiscard(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::MonitoringTargetType => settings.get_setting(
-                StoredSettings::MonitoringTargetType(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::MonitoringTargetDaily => settings.get_setting(
-                StoredSettings::MonitoringTargetDaily(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::DisplayTimeoutMinutes => settings.get_setting(
-                StoredSettings::DisplayTimeoutMinutes(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::MonitoringDailyTargetTime => settings.get_setting(
-                StoredSettings::MonitoringDailyTargetTime(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::MonitoringTargetHourly => settings.get_setting(
-                StoredSettings::MonitoringTargetHourly(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::MonitoringDisplayIndex => settings.get_setting(
-                StoredSettings::MonitoringDisplayIndex(SettingValue::Default).discriminant(),
-            ),
-            SettingsAccessorId::EmptyCoasterLimitGrams => settings.get_setting(
-                StoredSettings::EmptyCoasterLimitGrams(SettingValue::Default).discriminant(),
-            ),
-        }
+            }
+            SettingsAccessorId::WeighingSystemBitsToDiscard => {
+                StoredSettings::WeighingSystemBitsToDiscard(SettingValue::Default)
+            }
+            SettingsAccessorId::MonitoringTargetType => {
+                StoredSettings::MonitoringTargetType(SettingValue::Default)
+            }
+            SettingsAccessorId::MonitoringTargetDaily => {
+                StoredSettings::MonitoringTargetDaily(SettingValue::Default)
+            }
+            SettingsAccessorId::DisplayTimeoutMinutes => {
+                StoredSettings::DisplayTimeoutMinutes(SettingValue::Default)
+            }
+            SettingsAccessorId::MonitoringDailyTargetTime => {
+                StoredSettings::MonitoringDailyTargetTime(SettingValue::Default)
+            }
+            SettingsAccessorId::MonitoringTargetHourly => {
+                StoredSettings::MonitoringTargetHourly(SettingValue::Default)
+            }
+            SettingsAccessorId::MonitoringDisplayIndex => {
+                StoredSettings::MonitoringDisplayIndex(SettingValue::Default)
+            }
+            SettingsAccessorId::EmptyCoasterLimitGrams => {
+                StoredSettings::EmptyCoasterLimitGrams(SettingValue::Default)
+            }
+        };
+        SETTINGS_STORE.with(|settings| settings.get_setting(key.discriminant()))
     }
 
     async fn save_setting(
@@ -112,14 +112,14 @@ impl SettingsAccessor for FlashSettingsAccessor {
             }
         };
 
-        let mut settings = SETTINGS_STORE.lock().await;
-        settings.queue_settings_save(setting_obj);
-
         let setting_data = SettingData {
             setting_id: setting,
             value,
         };
-        settings.alert_system(SettingsMessage::Change(setting_data));
+        SETTINGS_STORE.with(|settings| {
+            settings.queue_settings_save(setting_obj);
+            settings.alert_system(SettingsMessage::Change(setting_data));
+        });
 
         Ok(())
     }
@@ -127,26 +127,24 @@ impl SettingsAccessor for FlashSettingsAccessor {
 
 pub async fn initialise_settings(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
     wait_for_storage_initialisation(nv_storage).await;
-    let mut settings = SETTINGS_STORE.lock().await;
-    settings.initialise(nv_storage).await;
+    SETTINGS_STORE.initialise(nv_storage).await;
 }
 
 /// Does not need the storage itself, which can be in use for seconds while a log is read.
 async fn wait_for_settings_initialisation() {
-    while !is_ready(&SETTINGS_STORE, |settings| settings.is_initialized()).await {
-        Timer::after(INITIALISATION_CHECK_INTERVAL).await;
+    while !SETTINGS_STORE.with(|settings| settings.is_initialized()) {
+        Timer::after(CHECK_INTERVAL).await;
     }
     trace!("Settings available");
 }
 
 /// Whether a changed setting is not in flash yet. It can be read already.
 pub async fn is_save_waiting() -> bool {
-    SETTINGS_STORE.lock().await.is_save_waiting()
+    SETTINGS_STORE.with(|settings| settings.is_save_waiting())
 }
 
 pub async fn process_save_queue(nv_storage: &Mutex<CriticalSectionRawMutex, impl StorageManager>) {
-    let mut settings = SETTINGS_STORE.lock().await;
-    let _ = settings
+    let _ = SETTINGS_STORE
         .process_queued_saves(nv_storage)
         .await
         .map_err(|e| error!("Unable to process queued settings_menu saves - {:?}", e));
