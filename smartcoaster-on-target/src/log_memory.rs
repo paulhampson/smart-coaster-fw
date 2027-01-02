@@ -75,6 +75,12 @@ impl Block {
     }
 }
 
+/// Whether there is a log at this address, with something in it. Any version of the firmware writes some at each start.
+pub fn has_written_log(memory: &mut impl Memory, address: u32) -> Result<bool, String> {
+    let block = Block::read(memory, address)?;
+    Ok(block.is_some_and(|block| block.write != block.read))
+}
+
 /// The log of one image. The bootloader and the application each have their own.
 pub struct LogBuffer {
     address: u32,

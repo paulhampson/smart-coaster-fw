@@ -54,13 +54,15 @@ fn release() -> Release {
 }
 
 /// The simulated coaster has no bootloader and no USB.
-const NEED_A_REAL_COASTER: [&str; 2] = ["RT-03", "RT-09"];
+fn needs_a_real_coaster(test: &Test) -> bool {
+    matches!(test.needs, Tests::Update(_)) || ["RT-03", "RT-09"].contains(&test.id)
+}
 
 #[test]
 fn every_on_target_test_passes() {
     let mut tests = suite::TESTS.to_vec();
-    tests.retain(|test| !NEED_A_REAL_COASTER.contains(&test.id));
-    assert_eq!(tests.len(), suite::TESTS.len() - NEED_A_REAL_COASTER.len());
+    tests.retain(|test| !needs_a_real_coaster(test));
+    assert_eq!(tests.len(), suite::TESTS.len() - 7);
     let outcomes = run_on_simulated_coaster("suite", &tests);
     assert_eq!(outcomes.len(), tests.len());
     for outcome in outcomes {

@@ -16,11 +16,13 @@
 
 use crate::bootloader_screen::TASK_DATA;
 use crate::device::{Device, Image, Kind, LogLine, Screen, UsbPort};
-use crate::log_memory::{Event, ID_WORDS, LogBuffer, Memory};
+use crate::log_memory::{Event, ID_WORDS, LogBuffer, Memory, has_written_log};
 use crate::log_reader::{Found, LogReader};
 use crate::mirror;
-use crate::release::{Firmware, Release, ReleaseFiles};
+use crate::release::{Firmware, PreviousFiles, Release, ReleaseFiles, flash_contents};
 use crate::simulated::describe;
+use crate::tool::{Announced, Tool, ToolResult};
+use crate::update::{ACTIVE, Images, Installed, Updates};
 use defmt_decoder::{DecodeError, StreamDecoder, Table};
 use object::{Object, ObjectSymbol};
 use probe_rs::config::TargetSelector;
@@ -34,7 +36,7 @@ use serialport::{SerialPortType, UsbPortInfo};
 use smartcoaster_sim::{Commands, Failure, SEND_AGAIN};
 use std::fmt::Display;
 use std::io::Cursor;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -169,6 +171,13 @@ fn symbol(elf: &[u8], name: &str) -> Result<u32, String> {
     u32::try_from(address).map_err(text)
 }
 
+/// The address of the first instruction of the firmware.
+fn entry(elf: &[u8]) -> Result<u64, String> {
+    let file = object::File::parse(elf).map_err(text)?;
+    // The lowest bit is not part of the address. It says that these are Thumb instructions
+    Ok(file.entry() & !1)
+}
+
 /// Where the data of the bootloader's display task is, in whole words.
 fn bootloader_screen(elf: &[u8]) -> Result<(u64, usize), String> {
     let file = object::File::parse(elf).map_err(text)?;
@@ -201,33 +210,62 @@ struct Swd {
     /// Where the bootloader keeps its screen, and how many words that is. Only known for a release
     bootloader_screen: Option<(u64, usize)>,
     reader: LogReader,
+    /// Whether each log is that of the image that runs. Other firmware has its log elsewhere, and other messages
+    is_readable: [bool; 2],
+    /// Words that tell that something has run. Memory keeps them, so they are cleared before each start
+    cleared: Vec<(u32, usize)>,
+    /// The first instruction of the bootloader that is installed
+    bootloader_entry: u64,
 }
 
 impl Swd {
+    /// Stops the coaster where nothing writes to flash, whatever it runs.
+    fn halt(&mut self) -> Result<(), String> {
+        self.reader.stop();
+        let mut core = self.session.core(0).map_err(text)?;
+        core.reset_and_halt(HALT_LIMIT).map_err(text)?;
+        Ok(())
+    }
+
+    /// Writes these bytes to these addresses, and compares them.
+    fn program(&mut self, parts: &[(u64, &[u8])]) -> Result<(), String> {
+        let mut loader = self.session.target().flash_loader();
+        for (address, bytes) in parts {
+            loader.add_data(*address, bytes).map_err(text)?;
+        }
+        self.commit(loader)
+    }
+
+    fn commit(&mut self, loader: FlashLoader) -> Result<(), String> {
+        let mut options = DownloadOptions::default();
+        options.verify = true;
+        loader.commit(&mut self.session, options).map_err(text)
+    }
+
     fn flash(&mut self, files: &Files) -> Result<(), String> {
-        let mut loader: FlashLoader = self.session.target().flash_loader();
         match files {
             Files::Built {
                 bootloader,
                 application,
             } => {
+                let mut loader = self.session.target().flash_loader();
                 for elf in [bootloader, application] {
                     let format = ElfLoader(ElfOptions::default());
                     loader
                         .load_image(&mut self.session, &mut Cursor::new(elf), format, None)
                         .map_err(text)?;
                 }
+                self.commit(loader)?;
             }
             Files::Release(files) => {
-                for Firmware { bin, address, .. } in [&files.bootloader, &files.application] {
-                    loader.add_data(*address, bin).map_err(text)?;
-                }
+                self.program(&both(&files.bootloader, &files.application))?;
             }
         }
-        let mut options = DownloadOptions::default();
-        options.verify = true;
-        loader.commit(&mut self.session, options).map_err(text)?;
+        self.erase_stored()
+    }
 
+    /// Erases all that the coaster has stored, and the state of the bootloader.
+    fn erase_stored(&mut self) -> Result<(), String> {
         // Writing blank data would erase too, but takes minutes for the whole history
         for (start, length) in ERASED {
             let end = start + length as u64;
@@ -252,18 +290,20 @@ impl Swd {
 
     /// Erases the settings. The processor stays halted.
     fn erase_settings(&mut self) -> Result<(), String> {
-        self.reader.stop();
-        let mut core = self.session.core(0).map_err(text)?;
         // Not in the middle of a write to flash
-        core.reset_and_halt(HALT_LIMIT).map_err(text)?;
-        drop(core);
+        self.halt()?;
         let (start, length) = SETTINGS;
         let (end, progress) = (start + length as u64, &mut FlashProgress::empty());
         erase(&mut self.session, progress, start, end, false).map_err(text)
     }
 
-    /// Gives the time at which the firmware could start to run.
-    fn start(&mut self, is_button_pressed: bool) -> Result<Instant, String> {
+    /// Gives the time at which the firmware could start to run, and these parts of flash as they were before that: an
+    /// address and a size for each.
+    fn start(
+        &mut self,
+        is_button_pressed: bool,
+        parts: &[(u32, usize)],
+    ) -> Result<(Instant, Vec<Vec<u8>>), String> {
         for (_, log) in &mut self.logs {
             log.forget();
         }
@@ -278,18 +318,27 @@ impl Swd {
             core.write_32((*address).into(), &[0; ID_WORDS])
                 .map_err(text)?;
         }
+        for (address, words) in &self.cleared {
+            core.write_32((*address).into(), &vec![0; *words])
+                .map_err(text)?;
+        }
         core.enable_vector_catch(VectorCatchCondition::HardFault)
             .map_err(text)?;
         if let Some((address, words)) = self.bootloader_screen {
             core.write_32(address, &vec![0; words]).map_err(text)?;
         }
+        let read = if parts.is_empty() {
+            Vec::new()
+        } else {
+            read_flash(&mut core, self.bootloader_entry, parts)?
+        };
         if is_button_pressed {
             press_from_the_start(&mut core)?;
         }
         core.run().map_err(text)?;
         let started = Instant::now();
         self.reader.start();
-        Ok(started)
+        Ok((started, read))
     }
 
     /// Leaves the coaster running by itself. A restart also makes its log stop waiting for a reader.
@@ -323,7 +372,9 @@ impl Swd {
 
     fn poll_log(&mut self) {
         let (session, logs) = (&mut self.session, &mut self.logs);
-        self.reader.poll(|found| look_at_logs(session, logs, found));
+        let is_readable = self.is_readable;
+        self.reader
+            .poll(|found| look_at_logs(session, logs, is_readable, found));
     }
 
     fn screen(&mut self) -> Result<Option<Screen>, String> {
@@ -339,6 +390,33 @@ fn write(core: &mut Core, address: u64, word: u32) -> Result<(), String> {
     core.write_word_32(address, word).map_err(text)?;
     // Otherwise it is held back until the next read, and an input could start late and last no time at all
     core.flush().map_err(text)
+}
+
+fn both<'a>(bootloader: &'a Firmware, application: &'a Firmware) -> [(u64, &'a [u8]); 2] {
+    [bootloader, application].map(|firmware| (firmware.address, &firmware.bin[..]))
+}
+
+/// Reads these parts of flash, just before the bootloader's first instruction. The chip's own start-up code has made flash
+/// readable by then, and nothing has written to it yet. Before that code has run, flash reads as zeros.
+fn read_flash(
+    core: &mut Core,
+    bootloader_entry: u64,
+    parts: &[(u32, usize)],
+) -> Result<Vec<Vec<u8>>, String> {
+    core.set_hw_breakpoint(bootloader_entry).map_err(text)?;
+    core.run().map_err(text)?;
+    let stopped = core.wait_for_core_halted(HALT_LIMIT);
+    core.clear_hw_breakpoint(bootloader_entry).map_err(text)?;
+    stopped.map_err(|e| format!("the bootloader did not start: {e}"))?;
+
+    let mut read = Vec::new();
+    for (address, size) in parts {
+        let mut words = vec![0; size.div_ceil(4)];
+        core.read_32((*address).into(), &mut words).map_err(text)?;
+        let bytes = words.into_iter().flat_map(u32::to_le_bytes);
+        read.push(bytes.take(*size).collect());
+    }
+    Ok(read)
 }
 
 /// Lets the firmware run until it sets up the pin of the button, and then presses the button. An earlier press would be
@@ -367,13 +445,16 @@ fn press_from_the_start(core: &mut Core) -> Result<(), String> {
 fn look_at_logs(
     session: &mut Session,
     logs: &mut [(u32, LogBuffer)],
+    is_readable: [bool; 2],
     found: &mut Vec<Found>,
 ) -> Result<Option<String>, String> {
     let mut core = session.core(0).map_err(text)?;
     // Asked first, so that what the firmware logged before it stopped is still read
     let is_halted = core.core_halted().map_err(text)?;
     for (image, (_, log)) in logs.iter_mut().enumerate() {
-        if let Some(event) = log.poll(&mut CoreMemory(&mut core))? {
+        if is_readable[image]
+            && let Some(event) = log.poll(&mut CoreMemory(&mut core))?
+        {
             found.push(Found::Log(image, event));
         }
     }
@@ -409,7 +490,28 @@ impl Files {
     }
 }
 
+/// The files for the tests of updates. A test that needs one is not run without it.
+#[derive(Default)]
+pub struct UpdateFiles {
+    pub previous: Option<PreviousFiles>,
+    pub loader: Option<PathBuf>,
+    /// The ELF file of the application that never confirms that it started
+    pub never_confirms: Option<Vec<u8>>,
+}
+
+/// What that application has at its `NEVER_CONFIRMS`, followed by the count
+const NEVER_CONFIRMS_MARK: u32 = 0x4E43_4E46;
+
 pub struct RealCoaster {
+    files: Files,
+    update_files: UpdateFiles,
+    images: Images,
+    /// Where the previous application has its log, and the other one its count
+    previous_log: Option<u32>,
+    never_confirms_count: Option<u32>,
+    tool: Option<Tool>,
+    /// The next start brings back the release
+    rolls_back: bool,
     swd: Arc<Mutex<Swd>>,
     /// In the same order as the logs
     decoders: [Decoder; 2],
@@ -421,12 +523,11 @@ pub struct RealCoaster {
     earlier_log: Vec<LogLine>,
     /// The levels of the two encoder lines, once the test has taken them over
     encoder: Option<[bool; 2]>,
-    release: Option<Release>,
 }
 
 impl RealCoaster {
     /// Flashes the coaster, and erases its settings and history.
-    pub fn flash(files: Files) -> Result<Self, String> {
+    pub fn flash(files: Files, update_files: UpdateFiles) -> Result<Self, String> {
         let (bootloader, application) = match &files {
             Files::Built {
                 bootloader,
@@ -451,6 +552,29 @@ impl RealCoaster {
             (addresses[1], LogBuffer::new(addresses[1])),
         ];
         let mirror = symbol(application, "DISPLAY_MIRROR")?.into();
+        let bootloader_entry = entry(bootloader)?;
+
+        let mut images = Images::default();
+        if let Files::Release(files) = &files {
+            images.application = files.application.bin.clone();
+        }
+        let mut never_confirms_count = None;
+        if let Some(elf) = &update_files.never_confirms {
+            let failed = |e| format!("the application that never confirms its start: {e}");
+            let (address, image) = flash_contents(elf).map_err(failed)?;
+            if address != u64::from(ACTIVE) {
+                return Err(failed(format!("it is for {address:#010x}")));
+            }
+            images.never_confirms = image;
+            never_confirms_count = Some(symbol(elf, "NEVER_CONFIRMS").map_err(failed)?);
+        }
+        let previous_log = match &update_files.previous {
+            Some(files) => Some(symbol(&files.application.elf, "_SEGGER_RTT")?),
+            None => None,
+        };
+        let mut cleared = Vec::new();
+        cleared.extend(previous_log.map(|address| (address, ID_WORDS)));
+        cleared.extend(never_confirms_count.map(|address| (address, 1)));
 
         let mut probe = open_probe()?;
         probe.select_protocol(WireProtocol::Swd).map_err(text)?;
@@ -464,6 +588,9 @@ impl RealCoaster {
             mirror,
             bootloader_screen,
             reader: LogReader::default(),
+            is_readable: [true; 2],
+            cleared,
+            bootloader_entry,
         };
         swd.flash(&files)
             .map_err(|e| format!("cannot flash the coaster: {e}"))?;
@@ -488,22 +615,37 @@ impl RealCoaster {
             started: Instant::now(),
             earlier_log: Vec::new(),
             encoder: None,
-            release: match files {
-                Files::Built { .. } => None,
-                Files::Release(files) => Some(files.release),
-            },
+            files,
+            update_files,
+            images,
+            previous_log,
+            never_confirms_count,
+            tool: None,
+            rolls_back: false,
         })
     }
 
-    /// Gives the time at which the firmware could start to run.
-    fn start_firmware(&mut self, is_button_pressed: bool) -> Result<Instant, String> {
+    /// Gives the time at which the firmware could start to run, and these parts of flash. See [`Swd::start`].
+    fn start_firmware(
+        &mut self,
+        is_button_pressed: bool,
+        parts: &[(u32, usize)],
+    ) -> Result<(Instant, Vec<Vec<u8>>), String> {
         self.commands = None;
         self.encoder = None;
         for decoder in &mut self.decoders {
             decoder.restart();
             decoder.has_logged = false;
         }
-        lock(&self.swd).start(is_button_pressed)
+        let mut swd = lock(&self.swd);
+        if std::mem::take(&mut self.rolls_back) {
+            swd.is_readable[1] = true;
+        }
+        let started = swd.start(is_button_pressed, parts);
+        drop(swd);
+        // It has lost the coaster, and could take the port of the next start
+        self.tool = None;
+        started
     }
 
     /// The connection for test commands. The port goes away and comes back when the coaster starts.
@@ -585,13 +727,13 @@ impl Device for RealCoaster {
         self.started = Instant::now();
         let erased = lock(&self.swd).erase_settings();
         erased.map_err(|e| format!("cannot erase the settings: {e}"))?;
-        self.started = self.start_firmware(false)?;
+        (self.started, _) = self.start_firmware(false, &[])?;
         Ok(())
     }
 
     fn start_with_button_pressed(&mut self) -> Result<(), String> {
         self.started = Instant::now();
-        self.started = self.start_firmware(true)?;
+        (self.started, _) = self.start_firmware(true, &[])?;
         Ok(())
     }
 
@@ -636,9 +778,7 @@ impl Device for RealCoaster {
     }
 
     fn restart(&mut self) -> Result<(), String> {
-        lock(&self.swd).poll_log();
-        self.earlier_log = self.log();
-        self.start_firmware(false).map(drop)
+        self.restart_and_read(&[]).map(drop)
     }
 
     fn time(&self) -> Duration {
@@ -709,7 +849,109 @@ impl Device for RealCoaster {
     }
 
     fn release(&self) -> Option<&Release> {
-        self.release.as_ref()
+        match &self.files {
+            Files::Built { .. } => None,
+            Files::Release(files) => Some(&files.release),
+        }
+    }
+
+    fn updates(&mut self) -> Result<&mut dyn Updates, String> {
+        Ok(self)
+    }
+}
+
+impl Updates for RealCoaster {
+    fn install(&mut self, what: Installed, data: Option<(u32, Vec<u8>)>) -> Result<(), String> {
+        let Files::Release(release) = &self.files else {
+            return Err("only the files of a release can be replaced".into());
+        };
+        let previous = self.update_files.previous.as_ref();
+        let previous = previous.ok_or("the files of the release before are missing")?;
+        let bootloader = match what {
+            Installed::PreviousRelease => &previous.bootloader,
+            Installed::PreviousApplication => &release.bootloader,
+        };
+
+        let mut swd = lock(&self.swd);
+        swd.halt()?;
+        swd.program(&both(bootloader, &previous.application))?;
+        swd.erase_stored()?;
+        if let Some((address, bytes)) = data {
+            swd.program(&[(address.into(), &bytes)])?;
+        }
+        swd.is_readable = [what == Installed::PreviousApplication, false];
+        swd.bootloader_entry = entry(&bootloader.elf)?;
+        Ok(())
+    }
+
+    fn recover(&mut self) -> Result<(), String> {
+        self.tool = None;
+        self.rolls_back = false;
+        let bootloader = match &self.files {
+            Files::Built { bootloader, .. } => bootloader,
+            Files::Release(files) => &files.bootloader.elf,
+        };
+        let mut swd = lock(&self.swd);
+        swd.halt()?;
+        swd.flash(&self.files)?;
+        swd.is_readable = [true; 2];
+        swd.bootloader_entry = entry(bootloader)?;
+        Ok(())
+    }
+
+    fn images(&self) -> &Images {
+        &self.images
+    }
+
+    fn restart_and_read(&mut self, parts: &[(u32, usize)]) -> Result<Vec<Vec<u8>>, String> {
+        lock(&self.swd).poll_log();
+        self.earlier_log = self.log();
+        let (_, read) = self.start_firmware(false, parts)?;
+        Ok(read)
+    }
+
+    fn previous_application_runs(&mut self) -> Result<bool, String> {
+        let address = self
+            .previous_log
+            .ok_or("the place of its log is not known")?;
+        let mut swd = lock(&self.swd);
+        let mut core = swd.session.core(0).map_err(text)?;
+        has_written_log(&mut CoreMemory(&mut core), address)
+    }
+
+    fn never_confirms_count(&mut self) -> Result<Option<u32>, String> {
+        let address = self.never_confirms_count;
+        let address = address.ok_or("the place of its count is not known")?;
+        let mut words = [0; 2];
+        let mut swd = lock(&self.swd);
+        let mut core = swd.session.core(0).map_err(text)?;
+        core.read_32(address.into(), &mut words).map_err(text)?;
+        let [mark, count] = words;
+        Ok((mark == NEVER_CONFIRMS_MARK).then_some(count))
+    }
+
+    fn start_tool(&mut self, port: &str, image: &[u8], announced: Announced) -> Result<(), String> {
+        let loader = self.update_files.loader.as_ref();
+        let loader = loader.ok_or("the command-line tool is missing")?;
+        // The one before must let go of the port
+        self.tool = None;
+        self.tool = Some(Tool::start(loader, port, image, announced)?);
+        if announced == Announced::Right {
+            // The application that runs next is the one in this image
+            let is_release = image.starts_with(&self.images.application);
+            lock(&self.swd).is_readable[1] = is_release;
+            self.rolls_back = !is_release;
+        }
+        Ok(())
+    }
+
+    fn tool_result(&mut self) -> Result<Option<ToolResult>, String> {
+        let tool = self.tool.as_mut();
+        tool.ok_or("the tool was not started")?.result()
+    }
+
+    fn stop_tool(&mut self) {
+        self.tool = None;
     }
 }
 

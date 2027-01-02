@@ -21,12 +21,13 @@ use crate::history::{history, midnight, rates};
 use crate::layouts::monitoring_layouts;
 use crate::menu::every_item;
 use crate::reference::Reference;
-use crate::runner::{Outcome, Test, Tests};
+use crate::runner::{Outcome, Test, Tests, UpdateFile};
 use crate::settings::every_setting;
 use crate::weighing::{calibration, drink_cycle, real_scale};
 use std::time::Duration;
 
 mod release;
+mod update;
 
 pub const TESTS: &[Test] = &[
     Test {
@@ -173,6 +174,53 @@ pub const TESTS: &[Test] = &[
         limit: Duration::from_secs(60),
         expected_errors: &[],
         run: release::enter_update_mode,
+    },
+    Test {
+        id: "RT-04",
+        name: "Update over USB",
+        requirements: &[
+            "BOOT-03", "BOOT-04", "BOOT-07", "BOOT-13", "HOST-01", "HOST-02", "NVM-02",
+        ],
+        needs: Tests::Update(&[UpdateFile::Previous, UpdateFile::Loader]),
+        limit: Duration::from_secs(400),
+        expected_errors: &[],
+        run: update::from_previous_release,
+    },
+    Test {
+        id: "RT-05",
+        name: "Damaged or too large image",
+        requirements: &["BOOT-05", "BOOT-10", "HOST-04"],
+        needs: Tests::Update(&[UpdateFile::Loader, UpdateFile::NeverConfirms]),
+        limit: Duration::from_secs(150),
+        expected_errors: &["Image is too large", "Image hash does not match"],
+        run: update::refused_images,
+    },
+    Test {
+        id: "RT-06",
+        name: "Interrupted transfer",
+        requirements: &["BOOT-12"],
+        needs: Tests::Update(&[UpdateFile::Loader]),
+        limit: Duration::from_secs(450),
+        expected_errors: &[],
+        run: update::interrupted_transfer,
+    },
+    Test {
+        id: "RT-07",
+        name: "Interrupted installation",
+        requirements: &[],
+        needs: Tests::Update(&[UpdateFile::Previous, UpdateFile::Loader]),
+        limit: Duration::from_secs(300),
+        expected_errors: &[],
+        run: update::interrupted_installation,
+    },
+    Test {
+        id: "RT-08",
+        name: "Rollback",
+        requirements: &["BOOT-06"],
+        needs: Tests::Update(&[UpdateFile::Loader, UpdateFile::NeverConfirms]),
+        limit: Duration::from_secs(300),
+        expected_errors: &[],
+        run: update::rollback,
     },
     Test {
         id: "RT-09",

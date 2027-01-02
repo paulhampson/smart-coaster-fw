@@ -195,8 +195,60 @@ impl Firmware {
     }
 }
 
+/// The files of the release before, which are the same in every run.
+pub struct PreviousFiles {
+    pub bootloader: Firmware,
+    pub application: Firmware,
+}
+
+/// The SHA-256 of the files of release v2026.1.0, as GitHub shows them
+const PREVIOUS: [(&str, &str); 4] = [
+    (
+        "smartcoaster-bootloader.elf",
+        "c2b9bf8108f77dc01c498f0e05e0e425f47b02edd812c68dede3deeb2a57a075",
+    ),
+    (
+        "smartcoaster-bootloader.bin",
+        "ea3113e56e798181c54ab268eba3bfa4601343fa4eeb7eb2bbaa7234ecd8367f",
+    ),
+    (
+        "smartcoaster-application.elf",
+        "eb55fae6e7d0d0be313d8291d38a35cf21c6eed9b190c7f55183dc76a7b47f4b",
+    ),
+    (
+        "smartcoaster-application.bin",
+        "b849c6122c02ed71af5fd8017a54a416c21f2e361389b8b468010b5a6a0dda6e",
+    ),
+];
+
+impl PreviousFiles {
+    pub fn read(folder: &Path) -> Result<Self, String> {
+        let mut files = Vec::new();
+        for (name, expected) in PREVIOUS {
+            let path = folder.join(name);
+            let path_name = path.display();
+            let bytes =
+                std::fs::read(&path).map_err(|e| format!("cannot read {path_name}: {e}"))?;
+            if sha256(&bytes)? != expected {
+                return Err(format!("{path_name} is not the file of release v2026.1.0"));
+            }
+            files.push(bytes);
+        }
+        let mut files = files.into_iter();
+        let mut firmware = || {
+            let (elf, bin) = (files.next().unwrap_or_default(), files.next());
+            Firmware::new(elf, bin.unwrap_or_default())
+                .map_err(|e| format!("the files of release v2026.1.0 {e}"))
+        };
+        Ok(Self {
+            bootloader: firmware()?,
+            application: firmware()?,
+        })
+    }
+}
+
 /// What an ELF file puts in flash, and where. Gaps are zero, as `objcopy` leaves them.
-fn flash_contents(elf: &[u8]) -> Result<(u64, Vec<u8>), String> {
+pub fn flash_contents(elf: &[u8]) -> Result<(u64, Vec<u8>), String> {
     let failed = |e| format!("cannot be compared: {e}");
     let file = ElfFile::<FileHeader32<Endianness>>::parse(elf).map_err(failed)?;
     let endian = file.endian();

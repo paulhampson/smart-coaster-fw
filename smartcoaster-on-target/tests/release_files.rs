@@ -17,7 +17,7 @@
 mod common;
 
 use common::new_folder;
-use smartcoaster_on_target::release::{Release, ReleaseFiles, Versions};
+use smartcoaster_on_target::release::{PreviousFiles, Release, ReleaseFiles, Versions};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -223,4 +223,27 @@ fn only_a_release_has_a_tag_on_the_about_screen() {
     assert_ne!(tag_row("2026.2.0"), tag_row("2026.3.0"));
     assert_ne!(tag_row("2026.2.0-rc1"), tag_row("2026.2.0"));
     assert_eq!(tag_row("2026.1.999-dev"), tag_row("2026.2.999-dev"));
+}
+
+#[test]
+fn only_the_files_of_the_previous_release_are_taken_for_it() {
+    let folder = release("previous");
+    let name = folder.join("smartcoaster-bootloader.elf");
+    let Err(problem) = PreviousFiles::read(&folder) else {
+        panic!("other files were taken");
+    };
+    let name = name.display();
+    assert_eq!(
+        problem,
+        format!("{name} is not the file of release v2026.1.0")
+    );
+
+    fs::remove_file(folder.join("smartcoaster-bootloader.elf")).unwrap();
+    let Err(problem) = PreviousFiles::read(&folder) else {
+        panic!("a file is missing");
+    };
+    assert!(
+        problem.starts_with(&format!("cannot read {name}: ")),
+        "{problem}"
+    );
 }

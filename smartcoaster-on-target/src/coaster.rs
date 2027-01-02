@@ -21,6 +21,8 @@ use crate::reference::Reference;
 use crate::release::Release;
 use crate::runner::{Outcome, Test};
 use crate::screen_png::difference;
+use crate::tool::{Announced, ToolResult};
+use crate::update::{ACTIVE, Images, Installed};
 use smartcoaster_core::hmi::display_recorder::WIDTH;
 use std::ops::Range;
 use std::time::Duration;
@@ -58,6 +60,19 @@ fn look_at_bootloader(device: &mut dyn Device, expected: &[u8]) -> Result<Option
     }))
 }
 
+/// Names the first byte that is not as in the image.
+pub fn check_installed(installed: &[u8], image: &[u8]) -> Result<(), String> {
+    let wrong = installed.iter().zip(image).position(|(a, b)| a != b);
+    match wrong {
+        None if installed.len() == image.len() => Ok(()),
+        None => Err("part of the installed application was not read".into()),
+        Some(offset) => Err(format!(
+            "the installed application is wrong at {:#010x}",
+            ACTIVE as usize + offset
+        )),
+    }
+}
+
 /// The coaster during one test. Each call also reads the log, and fails if the test has to stop.
 pub struct Coaster<'a> {
     device: &'a mut dyn Device,
@@ -70,8 +85,12 @@ pub struct Coaster<'a> {
     is_stopped: bool,
     /// Which image runs, as far as the test has seen. Its log must have a message
     running: Image,
+    /// Whether the log of each image can be read. That of other firmware cannot
+    has_log: bool,
     /// The time before the last restart
     earlier: Duration,
+    /// A part of a message that the test waits for, and how many were logged since
+    awaited: Option<(&'static str, usize)>,
 }
 
 impl<'a> Coaster<'a> {
@@ -85,7 +104,9 @@ impl<'a> Coaster<'a> {
             matched: 0,
             is_stopped: false,
             running: Image::Application,
+            has_log: true,
             earlier: Duration::ZERO,
+            awaited: None,
         }
     }
 
@@ -252,6 +273,7 @@ impl<'a> Coaster<'a> {
             }))
         })?;
         self.running = Image::Application;
+        self.has_log = true;
         Ok(())
     }
 
@@ -408,6 +430,117 @@ impl<'a> Coaster<'a> {
         self.input(&format!("open {name}"), |device| device.open_usb_port(name))
     }
 
+    /// The images to install.
+    pub fn images(&mut self) -> Result<Images, String> {
+        Ok(self.device.updates()?.images().clone())
+    }
+
+    /// Writes other firmware to the coaster, and starts it. Erases what was stored, and stores `data` at an address in flash.
+    pub fn install(&mut self, what: Installed, data: Option<(u32, Vec<u8>)>) -> Result<(), String> {
+        self.check()?;
+        self.files
+            .command(self.time(), '>', format!("install {what:?}"))?;
+        self.device.updates()?.install(what, data)?;
+        self.device.restart()?;
+        self.running = Image::Application;
+        self.has_log = false;
+        self.check()
+    }
+
+    /// Restarts the coaster, and reads these parts of flash before the bootloader has done anything.
+    pub fn restart_and_read(&mut self, parts: &[(u32, usize)]) -> Result<Vec<Vec<u8>>, String> {
+        self.check()?;
+        self.read_last_log();
+        self.files
+            .command(self.time(), '>', "restart and read flash")?;
+        let read = self.device.updates()?.restart_and_read(parts);
+        self.running = Image::Bootloader;
+        self.check()?;
+        read
+    }
+
+    /// Restarts the coaster, and compares the installed application with this one, byte for byte.
+    pub fn restart_and_check_installed(&mut self, image: &[u8]) -> Result<(), String> {
+        let read = self.restart_and_read(&[(ACTIVE, image.len())])?;
+        check_installed(&read[0], image)
+    }
+
+    pub fn previous_application_runs(&mut self) -> Result<bool, String> {
+        self.check()?;
+        self.device.updates()?.previous_application_runs()
+    }
+
+    pub fn never_confirms_count(&mut self) -> Result<Option<u32>, String> {
+        self.check()?;
+        let count = self.device.updates()?.never_confirms_count()?;
+        if count.is_some() {
+            self.has_log = false;
+        }
+        Ok(count)
+    }
+
+    /// Starts the command-line tool, and does not wait for it.
+    pub fn start_tool(
+        &mut self,
+        port: &str,
+        image: &[u8],
+        announced: Announced,
+    ) -> Result<(), String> {
+        self.check()?;
+        let size = image.len();
+        let command = format!("send {size} bytes to {port}, announced: {announced:?}");
+        self.files.command(self.time(), '>', command)?;
+        self.device.updates()?.start_tool(port, image, announced)
+    }
+
+    pub fn stop_tool(&mut self) -> Result<(), String> {
+        self.files.command(self.time(), '>', "stop the tool")?;
+        self.device.updates()?.stop_tool();
+        Ok(())
+    }
+
+    /// Runs the command-line tool until it ends. The time limit of the test ends the wait too.
+    pub fn run_tool(
+        &mut self,
+        port: &str,
+        image: &[u8],
+        announced: Announced,
+    ) -> Result<ToolResult, String> {
+        self.start_tool(port, image, announced)?;
+        loop {
+            if let Some(result) = self.device.updates()?.tool_result()? {
+                self.files.command(self.time(), '<', &result.message)?;
+                return Ok(result);
+            }
+            self.pause(STEP)?;
+        }
+    }
+
+    /// Waits until this many messages with this text have been logged from now on.
+    pub fn wait_for_messages(
+        &mut self,
+        text: &'static str,
+        count: usize,
+        limit: Duration,
+    ) -> Result<(), String> {
+        let end = self.time() + limit;
+        self.check()?;
+        self.awaited = Some((text, 0));
+        loop {
+            self.pause(STEP)?;
+            let found = self.awaited.map_or(0, |(_, found)| found);
+            if found >= count {
+                return Ok(());
+            }
+            if self.time() > end {
+                let seconds = limit.as_secs_f64();
+                return Err(format!(
+                    "{found} and not {count} messages with {text:?} within {seconds} s"
+                ));
+            }
+        }
+    }
+
     /// What the tested files should be.
     pub fn release(&self) -> Result<&Release, String> {
         let release = self.device.release();
@@ -434,6 +567,11 @@ impl<'a> Coaster<'a> {
             if let Err(problem) = self.files.log(&line) {
                 self.problems.push(problem);
             }
+            if let Some((text, count)) = &mut self.awaited
+                && line.text.contains(*text)
+            {
+                *count += 1;
+            }
             let is_expected = |part: &&str| line.text.contains(*part);
             match line.kind {
                 Kind::Error if !self.test.expected_errors.iter().any(is_expected) => {
@@ -459,7 +597,7 @@ impl<'a> Coaster<'a> {
     }
 
     fn check_has_logged(&mut self) {
-        if !self.device.has_logged(self.running) {
+        if self.has_log && !self.device.has_logged(self.running) {
             // Every start logs something, so the log was not found, or the firmware was built without it
             let image = match self.running {
                 Image::Application => "application",

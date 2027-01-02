@@ -448,3 +448,95 @@ fn only_the_ends_of_a_long_reply_are_kept() {
         assert!(long.contains(kept), "{kept}");
     }
 }
+
+/// Ends in each way, and replaces the firmware.
+fn updates() -> [Test; 3] {
+    let test = Test {
+        needs: Tests::Update(&[]),
+        ..PASSES
+    };
+    let fails = Test {
+        run: |_| Err("the wrong colour".into()),
+        ..test
+    };
+    let panics = Test {
+        run: |_| panic!("not what was expected"),
+        ..test
+    };
+    [test, fails, panics]
+}
+
+fn run_updates(folder: &str, device: &mut Pretend) -> (Vec<Outcome>, Vec<String>) {
+    let evidence = Evidence::create(&new_folder(folder)).unwrap();
+    let mut lines = Vec::new();
+    let mut report = |line: &str| lines.push(line.to_string());
+    let outcomes = run(&updates(), device, &evidence, &mut report);
+    (outcomes, lines)
+}
+
+#[test]
+fn the_coaster_is_recovered_after_a_pass_a_failure_and_a_panic() {
+    let mut device = Pretend {
+        screens: vec![(Duration::ZERO, suite::WAITING.screen())],
+        ..Default::default()
+    };
+    let (outcomes, _) = run_updates("recovers", &mut device);
+    assert_eq!(device.recoveries, 3);
+    let problems: Vec<_> = outcomes.iter().map(|o| o.problems.join("; ")).collect();
+    let panic = "the test panicked: not what was expected";
+    assert_eq!(problems, ["", "the wrong colour", panic]);
+    for outcome in outcomes {
+        assert_eq!(outcome.notes, ["the coaster was recovered in 0 s"]);
+    }
+
+    let mut device = Pretend::default();
+    run_one("no-recovery", PASSES, &mut device);
+    assert_eq!(
+        device.recoveries, 0,
+        "other tests do not replace the firmware"
+    );
+}
+
+#[test]
+fn a_test_that_cannot_start_recovers_the_coaster_too() {
+    let mut device = Pretend {
+        cannot_start: true,
+        ..Default::default()
+    };
+    let (outcomes, _) = run_updates("update-no-start", &mut device);
+    assert_eq!(device.recoveries, 1);
+    assert_eq!(
+        outcomes[0].problems,
+        [
+            "the coaster did not start: there is no probe",
+            "the coaster was not recovered: the coaster did not start: there is no probe",
+        ]
+    );
+}
+
+#[test]
+fn nothing_runs_after_a_coaster_that_was_not_recovered() {
+    let shows_nothing = Pretend::default();
+    let cannot_be_flashed = Pretend {
+        cannot_recover: true,
+        ..Default::default()
+    };
+    for (folder, mut device, reason) in [
+        (
+            "no-screen",
+            shows_nothing,
+            "no wait screen within 5 s. No whole screen was read",
+        ),
+        ("no-flash", cannot_be_flashed, "the flash is broken"),
+    ] {
+        let (outcomes, lines) = run_updates(folder, &mut device);
+        assert_eq!(device.recoveries, 1);
+        assert_eq!(outcomes.len(), 3);
+        let problem = format!("the coaster was not recovered: {reason}");
+        assert_eq!(outcomes[0].problems, [problem]);
+        let not_run = "not run, because the coaster was not recovered";
+        assert_eq!(outcomes[1].problems, [not_run]);
+        assert_eq!(lines.last().unwrap(), &format!("T-01 Passes: {not_run}"));
+        assert!(!outcomes[2].passed());
+    }
+}

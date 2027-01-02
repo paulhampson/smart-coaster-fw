@@ -17,9 +17,9 @@
 use chrono::DateTime;
 use smartcoaster_on_target::evidence::Evidence;
 use smartcoaster_on_target::options::{Action, Options, USAGE};
-use smartcoaster_on_target::real::{Files, RealCoaster};
-use smartcoaster_on_target::release::ReleaseFiles;
-use smartcoaster_on_target::runner::{Outcome, run};
+use smartcoaster_on_target::real::{Files, RealCoaster, UpdateFiles};
+use smartcoaster_on_target::release::{PreviousFiles, ReleaseFiles};
+use smartcoaster_on_target::runner::{Outcome, UpdateFile, run};
 use smartcoaster_on_target::suite;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -86,10 +86,11 @@ fn test_coaster(options: &Options) -> Result<bool, String> {
             )
         }
     };
+    let update_files = read_update_files(options)?;
     println!("Evidence:   {}", folder.display());
 
     println!("Flashing the coaster and erasing its settings and history");
-    let mut coaster = RealCoaster::flash(files)?;
+    let mut coaster = RealCoaster::flash(files, update_files)?;
     let outcomes = run(&options.tests(), &mut coaster, &evidence, &mut |line| {
         println!("{line}");
     });
@@ -106,6 +107,24 @@ fn test_coaster(options: &Options) -> Result<bool, String> {
     };
     println!("This is a trial run. {POWER}");
     Ok(is_right)
+}
+
+/// Those that were given.
+fn read_update_files(options: &Options) -> Result<UpdateFiles, String> {
+    let mut files = UpdateFiles::default();
+    if let Some(folder) = options.update_file(UpdateFile::Previous) {
+        files.previous = Some(PreviousFiles::read(folder)?);
+        println!("Previous:   {}", folder.display());
+    }
+    if let Some(loader) = options.update_file(UpdateFile::Loader) {
+        let failed = |e| format!("cannot read {}: {e}", loader.display());
+        files.loader = Some(loader.canonicalize().map_err(failed)?);
+    }
+    if let Some(elf) = options.update_file(UpdateFile::NeverConfirms) {
+        let failed = |e| format!("cannot read {}: {e}", elf.display());
+        files.never_confirms = Some(std::fs::read(elf).map_err(failed)?);
+    }
+    Ok(files)
 }
 
 fn report_self_check(outcomes: &[Outcome]) -> bool {

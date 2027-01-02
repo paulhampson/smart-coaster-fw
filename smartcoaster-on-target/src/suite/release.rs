@@ -22,9 +22,9 @@ use std::time::Duration;
 
 type Result<T = ()> = std::result::Result<T, String>;
 
-const START_LIMIT: Duration = Duration::from_secs(5);
+pub(super) const START_LIMIT: Duration = Duration::from_secs(5);
 /// For a screen to follow an input
-const SCREEN_LIMIT: Duration = Duration::from_secs(1);
+pub(super) const SCREEN_LIMIT: Duration = Duration::from_secs(1);
 
 macro_rules! reference {
     ($name:literal, $file:literal) => {
@@ -41,21 +41,30 @@ macro_rules! reference {
 }
 
 /// The first page of the menu, with each of its items highlighted
-const MENU: [Reference; 4] = [
+pub(super) const MENU: [Reference; 4] = [
     reference!("drink-monitoring", "menu/settings-drink-monitoring"),
     reference!("device-and-system", "menu/settings-device-and-system"),
     reference!("about", "menu/settings-about"),
     reference!("exit", "menu/settings-exit"),
 ];
-const DEVICE_AND_SYSTEM: usize = 1;
+pub(super) const DEVICE_AND_SYSTEM: usize = 1;
 const ABOUT: usize = 2;
 
 /// The first item of Device & System, as it is with no stored settings
 const FIRST_DEVICE_ITEM: Reference =
     reference!("led-brightness", "menu/device-led-brightness-medium");
 const UPDATE_MODE_ITEM: Reference = reference!("update-mode-item", "menu/device-update-mode");
+/// The first item with a stored setting, and the one in the place of update mode if the bootloader is too old for it
+pub(super) const BRIGHTNESS_HIGH: Reference = reference!(
+    "device-led-brightness-high",
+    "menu/device-led-brightness-high"
+);
+pub(super) const BACK_ITEM: Reference = reference!(
+    "device-back-old-bootloader",
+    "menu/device-back-old-bootloader"
+);
 /// Its place in Device & System
-const UPDATE_MODE_STEPS: usize = 10;
+pub(super) const UPDATE_MODE_STEPS: usize = 10;
 const UPDATE_MODE_NO: Reference = reference!("update-mode-no", "settings/update-mode-no");
 const UPDATE_MODE_YES: Reference = reference!("update-mode-yes", "settings/update-mode-yes");
 
@@ -65,7 +74,7 @@ const UPDATE_MODE: Reference =
 
 /// Waits for the wait screen, and until the coaster takes input. It ignores a button that is already pressed when it first
 /// reads it, which is about when the screen appears (DR-0029).
-fn wait_until_ready(coaster: &mut Coaster) -> Result {
+pub(super) fn wait_until_ready(coaster: &mut Coaster) -> Result {
     coaster.wait_for_screen(&WAITING, START_LIMIT)?;
     coaster.pause(Duration::from_millis(100))
 }
@@ -197,6 +206,14 @@ pub fn usb_identity(coaster: &mut Coaster) -> Result {
     }
 
     hold_button(coaster)?;
+    let port = find_port(coaster)?;
+    check_names(&port)
+}
+
+/// Waits for the bootloader's port, and until it can be opened.
+pub(super) fn find_port(coaster: &mut Coaster) -> Result<UsbPort> {
+    let (vendor, product) = USB_ID;
+    let id = format!("USB IDs {vendor:04x}:{product:04x}");
     let end = coaster.time() + USB_LIMIT;
     let port = loop {
         let mut ports = coaster.usb_ports(USB_ID)?;
@@ -211,16 +228,15 @@ pub fn usb_identity(coaster: &mut Coaster) -> Result {
         }
         coaster.pause(USB_STEP)?;
     };
-    check_names(&port)?;
     // The computer may need a moment before it lets anyone open a new port
     while let Err(reason) = coaster.open_usb_port(&port.name) {
         if coaster.time() > end {
-            let name = port.name;
+            let name = &port.name;
             return Err(format!("{name} did not open within 5 s: {reason}"));
         }
         coaster.pause(USB_STEP)?;
     }
-    Ok(())
+    Ok(port)
 }
 
 fn check_names(port: &UsbPort) -> Result {

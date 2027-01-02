@@ -14,7 +14,7 @@
 
 //! The log is read from memory without losing anything, and without a write that could do harm.
 
-use smartcoaster_on_target::log_memory::{Event, LogBuffer, Memory};
+use smartcoaster_on_target::log_memory::{Event, LogBuffer, Memory, has_written_log};
 use std::collections::BTreeMap;
 
 const BLOCK: u32 = 0x2000_00D8;
@@ -169,4 +169,15 @@ fn a_block_that_makes_no_sense_is_not_used() {
         assert_eq!(LogBuffer::new(BLOCK).poll(&mut ram).unwrap(), None);
         assert_eq!(ram.written, [0; 0]);
     }
+}
+
+#[test]
+fn a_log_with_something_in_it_shows_that_the_firmware_runs() {
+    let mut ram = Ram::default();
+    assert_eq!(has_written_log(&mut ram, BLOCK), Ok(false));
+    ram.start();
+    assert_eq!(has_written_log(&mut ram, BLOCK), Ok(false));
+    ram.words.insert(WRITE, 5);
+    assert_eq!(has_written_log(&mut ram, BLOCK), Ok(true));
+    assert_eq!(ram.written, [0; 0]);
 }
