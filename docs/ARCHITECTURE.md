@@ -133,6 +133,7 @@ flowchart TD
     blsim["smartcoaster-bootloader-sim<br/>simulated coaster in update mode, for tests"]
     appsim["smartcoaster-sim<br/>simulated coaster that runs the application, for tests"]
     ot["smartcoaster-on-target<br/>tests on a real coaster"]
+    tt["smartcoaster-timer-tests<br/>tests with the coaster's executor and timer queue"]
 
     app --> appcore
     app -- "image version" --> msgs
@@ -146,6 +147,7 @@ flowchart TD
     appsim --> appcore
     ot --> appcore
     ot -- "test commands" --> appsim
+    tt --> appcore
     core --> msgs
     cli --> core
     web -- "WASM build" --> core
@@ -173,6 +175,10 @@ flash. Tests control it through a serial port, with the commands in section 4 of
 
 `smartcoaster-on-target` runs tests on a real coaster, through a debug probe and USB (section 6 of the verification plan).
 It shares the host's end of the test commands with `smartcoaster-sim`.
+
+`smartcoaster-timer-tests` holds only tests. They run a task with the executor and the timer queue that the coaster uses.
+The tests of the other crates use a simpler timer queue, which works without that executor. Cargo can build only one of
+the two at a time, so test this crate with a command of its own.
 
 ### 3.2 Application modules
 
@@ -1220,7 +1226,8 @@ release tag of that package version.
   always has level `info`. Code in `smartcoaster-core` logs through `CORE/logging.rs`, which is `defmt` on the coaster and the `log` crate
   on a computer.
 - **Testing:** CI runs unit tests for `smartcoaster-core`, the messages, the host session and the shared drawing helpers.
-  It runs each task of the application by itself with a virtual clock, and stops the storage part-way
+  It runs each task of the application by itself with a virtual clock, and the display task also with the coaster's
+  executor and timer queue. It stops the storage part-way
   through every flash write and erase. It also compares every
   screen, including those of the bootloader, with a reference image, and runs whole firmware transfers between the
   bootloader's download loop and the host session. The command-line tool, and the web page in a browser, are run against

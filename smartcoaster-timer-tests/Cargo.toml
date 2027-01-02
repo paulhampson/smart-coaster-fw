@@ -1,0 +1,23 @@
+[package]
+name = "smartcoaster-timer-tests"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Runs tasks on the executor and timer queue that the coaster uses, for tests"
+
+# Test this crate in a command of its own. Other crates' tests turn on the generic timer queue, and bring a second clock
+
+[dev-dependencies]
+critical-section = { version = "1.2.0", features = ["std"] }
+embassy-executor = "0.9.1"
+embassy-sync = "0.7.2"
+embassy-time = "0.5.0"
+embassy-time-driver = "0.2.1"
+# At least 0.3.2, for the whole workspace. Older versions can lose the timers of a task (issue #153)
+embassy-time-queue-utils = "0.3.2"
+sh1106 = "0.5.0"
+smartcoaster-core = { path = "../smartcoaster-core" }
+smartcoaster-test-macros = { version = "0.1.0", path = "../smartcoaster-test-macros" }
+
+[lints.clippy]
+should_panic_without_expect = "warn"

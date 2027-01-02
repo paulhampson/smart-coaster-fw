@@ -104,7 +104,8 @@ settings can be faked without further change.
 **Rules for tests:**
 
 - **Virtual clock:** use the `mock-driver` feature of `embassy-time`. A quick trial ran an hour of a repeating
-  60-second timer in about 2 ms.
+  60-second timer in about 2 ms. It uses a different timer queue from the coaster's. A test that needs the coaster's own
+  goes in `smartcoaster-timer-tests`, which has its own fake clock and is tested with a command of its own.
 - **Clean start for each test:** the application's channels and stores are `static`. A test program in `tests/` that uses
   them holds one test, because `cargo test` starts a process for each program. It may hold more if every test in it first
   empties the stores and channels it uses, and the tests take turns.
@@ -160,7 +161,7 @@ Each test runs one real task with fake neighbours and the virtual clock.
 | CT-LED | LED manager and controller | Pattern for each state, and for a scale error while monitoring; colour at each threshold, and as soon as the monitoring screen opens; brightness; smooth fades at low brightness; 240 frames per second |
 | CT-HMI | Debouncer and encoder | Clean and bouncing edges; spikes and part steps; both directions; turning at up to 200 steps per second; long press; button held at start-up; button and encoder used together |
 | CT-RTC | Clock task | Set, read, update once per second, read failure; errors have the right time and are logged; a bus on which no transfer finishes does not stop other tasks |
-| CT-DSP | Display manager and changed rows | An input just after a redraw is shown once 33 ms have passed; several share one redraw; only changed rows and one more are sent; a disturbed row and a failed write are repaired; it says when the display turns off and on |
+| CT-DSP | Display manager and changed rows | An input just after a redraw is shown once 33 ms have passed; several share one redraw; redraws go on after input at any time, with the coaster's executor and timer queue; only changed rows and one more are sent; a disturbed row and a failed write are repaired; it says when the display turns off and on |
 
 ### 3.4 L2: golden screen images
 

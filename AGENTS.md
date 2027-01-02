@@ -135,6 +135,7 @@ Dependencies already in use when this rule was added have not been reviewed.
 | Task | Command |
 |---|---|
 | Test a crate that runs on a computer | `cargo test -p smartcoaster-core` (also `smartcoaster-bootloader-core`, `smartcoaster-messages`, `smartcoaster-host-core`, `smartcoaster-shared-utils`, `smartcoaster-test-macros`) |
+| Test the display task with the coaster's timer queue | `cargo test -p smartcoaster-timer-tests`. Do not name another crate in the same command |
 | Test the on-target test program, without a coaster | `cargo test --profile sim -p smartcoaster-on-target`, on Linux |
 | Test the command-line tool | `cargo test -p firmware-loader-cli`, on Linux |
 | Test the whole application in a simulated coaster | `cargo test --profile sim -p smartcoaster-sim`, on Linux. The soak test takes about 5 minutes. To leave it out, add `-- --skip soak` |
